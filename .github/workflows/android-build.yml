@@ -50,6 +50,10 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # Override setup-android's legacy default (`tools platform-tools`).
+          # The deprecated `tools` SDK package is no longer published.
+          packages: platform-tools
 
       - name: Install Android platform, build tools and NDK
         run: |
