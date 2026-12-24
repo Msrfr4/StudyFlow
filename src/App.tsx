@@ -307,8 +307,8 @@ function FocusPage({focus,remaining,tasks,sessions,onStart,onPause,onResume,onFi
  const recent=sessions.slice(0,4);
  const audioRef=useRef<SoundscapeHandle|null>(null);
  const [soundOn,setSoundOn]=useState(false);
- const [soundProfile,setSoundProfile]=useState<SoundscapeProfile>(()=>{try{return (localStorage.getItem("studyflow-soundscape") as SoundscapeProfile)||"rain";}catch{return "rain";}});
- const [volume,setVolume]=useState(()=>{try{const n=Number(localStorage.getItem("studyflow-sound-volume"));return Number.isFinite(n)?Math.min(0.7,Math.max(0,n)):0.24;}catch{return 0.24;}});
+ const [soundProfile,setSoundProfile]=useState<SoundscapeProfile>(()=>{try{const saved=localStorage.getItem("studyflow-soundscape");return SOUNDSCAPES.some(item=>item.id===saved)?saved as SoundscapeProfile:"rain";}catch{return "rain";}});
+ const [volume,setVolume]=useState(()=>{try{const saved=localStorage.getItem("studyflow-sound-volume");if(saved===null)return 0.24;const n=Number(saved);return Number.isFinite(n)?Math.min(0.7,Math.max(0,n)):0.24;}catch{return 0.24;}});
  const [audioError,setAudioError]=useState("");
  useEffect(()=>()=>{audioRef.current?.stop();audioRef.current=null;},[]);
  function startAmbience(profile=soundProfile){
