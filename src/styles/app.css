@@ -139,6 +139,9 @@ button{transition:transform .16s ease,background .18s ease,border-color .18s eas
 .soundscape-art.ocean{background:linear-gradient(145deg,#315a73,#263d55)}
 .soundscape-art.forest{background:linear-gradient(145deg,#466346,#293f3a)}
 .soundscape-art.soft-keys{background:linear-gradient(145deg,#625b86,#393d57)}
+.soundscape-art.fireplace{background:linear-gradient(145deg,#7a4a2e,#4a2c22)}
+.soundscape-art.wind{background:linear-gradient(145deg,#4a6b74,#2e444e)}
+.soundscape-art.night{background:linear-gradient(145deg,#2e3358,#1d2138)}
 .soundscape-choice strong{font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .soundscape-choice small{font-size:8px;color:var(--subtle);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ambience-controls{display:flex;align-items:center;gap:12px;margin-top:13px}
@@ -173,7 +176,8 @@ button{transition:transform .16s ease,background .18s ease,border-color .18s eas
 .profile-identity p{font-size:10px;color:var(--muted);margin:0;overflow-wrap:anywhere}
 .network-pill{display:inline-flex;align-items:center;gap:7px;border-radius:20px;padding:8px 11px;font-size:9px;font-weight:800;letter-spacing:.45px;white-space:nowrap}
 .network-pill.online{background:var(--mint-soft);color:var(--mint-2)}
-.network-pill.offline{background:rgba(227,181,121,.12);color:var(--amber)}
+.network-pill.offline,.network-pill.network-only{background:rgba(227,181,121,.12);color:var(--amber)}
+.network-pill.checking{background:var(--surface-2);color:var(--muted)}
 .profile-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;max-width:1120px}
 .integration-card{min-width:0;padding:19px 20px;display:flex;flex-direction:column;align-items:flex-start}
 .integration-top{display:flex;align-items:center;justify-content:space-between;width:100%;gap:12px;margin-bottom:12px}

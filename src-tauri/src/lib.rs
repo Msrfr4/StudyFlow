@@ -1,13 +1,10 @@
+mod oauth;
+
 use rusqlite::{params_from_iter, types::Value as SqlValue, Connection};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::Value;
 use std::fs;
-use std::io::{Read, Write};
-use std::net::TcpListener;
-use std::thread;
-use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager};
-use url::Url;
+use tauri::{AppHandle, Manager};
 use tauri_plugin_sql::{Migration, MigrationKind};
 
 fn json_to_sql(value: &Value) -> SqlValue {
@@ -147,94 +144,6 @@ fn restore_backup(app: AppHandle, backup_json: String) -> Result<(), String> {
     Ok(())
 }
 
-#[derive(Serialize, Clone)]
-struct GoogleOAuthCallback {
-    state: String,
-    code: Option<String>,
-    error: Option<String>,
-}
-
-#[tauri::command]
-fn google_oauth_start(app: AppHandle, expected_state: String) -> Result<String, String> {
-    if expected_state.len() < 40 || expected_state.len() > 128 {
-        return Err("The Google sign-in state is invalid.".into());
-    }
-    let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| format!("Could not start the local Google sign-in callback: {e}"))?;
-    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
-
-    thread::spawn(move || {
-        let started = Instant::now();
-        while started.elapsed() < Duration::from_secs(180) {
-            match listener.accept() {
-                Ok((mut stream, _peer)) => {
-                    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-                    let mut buffer = [0_u8; 8192];
-                    let read = stream.read(&mut buffer).unwrap_or(0);
-                    let request = String::from_utf8_lossy(&buffer[..read]);
-                    let target = request.lines().next().and_then(|line| line.split_whitespace().nth(1)).unwrap_or("/");
-                    let parsed = Url::parse(&format!("http://127.0.0.1:{port}{target}"));
-                    let parsed = match parsed {
-                        Ok(value) if (value.path() == "/" || value.path() == "/oauth2/callback") => value,
-                        _ => {
-                            let body = "<!doctype html><title>StudyFlow</title><p>Return to StudyFlow to finish signing in.</p>";
-                            let response = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
-                            let _ = stream.write_all(response.as_bytes());
-                            continue;
-                        }
-                    };
-                    let values: std::collections::HashMap<String, String> = parsed.query_pairs().map(|(key, value)| (key.into_owned(), value.into_owned())).collect();
-                    let returned_state = values.get("state").cloned().unwrap_or_default();
-                    if returned_state != expected_state {
-                        let body = "<!doctype html><title>StudyFlow</title><p>This sign-in response could not be verified. Return to StudyFlow and try again.</p>";
-                        let response = format!("HTTP/1.1 400 Bad Request\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
-                        let _ = stream.write_all(response.as_bytes());
-                        continue;
-                    }
-                    let callback = GoogleOAuthCallback {
-                        state: returned_state,
-                        code: values.get("code").cloned(),
-                        error: values.get("error").cloned(),
-                    };
-                    let body = "<!doctype html><html><head><meta charset='utf-8'><title>StudyFlow</title></head><body style='font-family:Segoe UI,Arial,sans-serif;background:#10171d;color:#eaf3ee;display:grid;place-items:center;min-height:90vh'><main style='text-align:center'><h2>You're all set</h2><p>You can close this tab and return to StudyFlow.</p></main></body></html>";
-                    let response = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
-                    let _ = stream.write_all(response.as_bytes());
-                    let _ = app.emit("google-oauth-callback", callback);
-                    return;
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(80)),
-                Err(_) => return,
-            }
-        }
-        let _ = app.emit("google-oauth-callback", GoogleOAuthCallback {
-            state: expected_state,
-            code: None,
-            error: Some("timeout".into()),
-        });
-    });
-
-    Ok(format!("http://127.0.0.1:{port}/"))
-}
-
-#[tauri::command]
-fn open_external_url(url: String) -> Result<(), String> {
-    let parsed = Url::parse(&url).map_err(|_| "The destination URL is invalid.".to_string())?;
-    let allowed_hosts = [
-        "accounts.google.com",
-        "console.cloud.google.com",
-        "music.youtube.com",
-        "youtube.com",
-        "www.youtube.com",
-        "youtu.be",
-        "calendar.google.com",
-    ];
-    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some()
-        || !parsed.host_str().map(|host| allowed_hosts.contains(&host)).unwrap_or(false) {
-        return Err("StudyFlow blocked this external destination for safety.".into());
-    }
-    open::that(parsed.as_str()).map_err(|e| format!("Could not open your default browser: {e}"))
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let migrations = vec![
@@ -258,7 +167,15 @@ pub fn run() {
                 .add_migrations("sqlite:studyflow.db", migrations)
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![restore_backup, apply_generated_plan, google_oauth_start, open_external_url])
+        .invoke_handler(tauri::generate_handler![
+            restore_backup,
+            apply_generated_plan,
+            oauth::google_connect,
+            oauth::google_disconnect,
+            oauth::google_connection_status,
+            oauth::open_external_url,
+            oauth::check_connectivity
+        ])
         .run(tauri::generate_context!())
         .expect("error while running StudyFlow");
 }

@@ -16,8 +16,8 @@ import { buildAvailability, generateStudyPlan, generateStudyWeek } from "./engin
 import { createSoundscape, SOUNDSCAPES } from "./engine/soundscape.js";
 import type { SoundscapeHandle, SoundscapeProfile } from "./engine/soundscape.js";
 import { checkpointFocusState, recoverFocusState } from "./engine/focus.js";
-import { connectGoogleAccount, openExternalUrl, validateYouTubeUrl } from "./lib/integrations";
-import type { GoogleProfile } from "./lib/integrations";
+import { checkConnectivity, connectGoogleAccount, disconnectGoogleAccount, getGoogleConnectionStatus, openExternalUrl, validateYouTubeUrl } from "./lib/integrations";
+import type { ConnectivityState, GoogleProfile } from "./lib/integrations";
 import { daysUntil, formatDate, formatDuration, formatTime, localDateKey, formatClock } from "./lib/format";
 import type { Exam, ExamTopic, FocusSession, Habit, Lecture, PlannedBlock, ScheduleProposal, Settings, Subject, Subtask, Task } from "./lib/types";
 
@@ -77,7 +77,7 @@ export default function App() {
   const [googleClientId,setGoogleClientId]=useState(()=>localStorage.getItem("studyflow-google-client-id")||"");
   const [profileBusy,setProfileBusy]=useState(false);
   const [profileError,setProfileError]=useState("");
-  const [isOnline,setIsOnline]=useState(()=>navigator.onLine);
+  const [connectivity,setConnectivity]=useState<ConnectivityState>("checking");
 
   const refresh=useCallback(async()=>{
     const [s,t,st,e,b,l,h,f,a,prefs]=await Promise.all([listSubjects(),listTasks(),listSubtasks(),listExams(),listBlocks(),listLectures(),listHabits(),listFocusSessions(),getAnalytics(),getSettings()]);
@@ -96,7 +96,34 @@ export default function App() {
   const persistenceBucket=Math.floor(now/5000);
   useEffect(()=>{const snapshot=focus.running?checkpointFocusState(focus,Date.now()):focus;localStorage.setItem("studyflow-focus",JSON.stringify(snapshot));},[focus,persistenceBucket]);
   useEffect(()=>{document.documentElement.dataset.theme=settings.theme;},[settings.theme]);
-  useEffect(()=>{const online=()=>setIsOnline(true);const offline=()=>setIsOnline(false);window.addEventListener("online",online);window.addEventListener("offline",offline);return()=>{window.removeEventListener("online",online);window.removeEventListener("offline",offline);};},[]);
+  useEffect(()=>{
+    let cancelled=false;
+    const probe=async()=>{
+      if(!navigator.onLine){if(!cancelled)setConnectivity("offline");return;}
+      const reachable=await checkConnectivity();
+      if(cancelled)return;
+      setConnectivity(!navigator.onLine?"offline":reachable?"online":"network-only");
+    };
+    const onOnline=()=>{void probe();};
+    const onOffline=()=>setConnectivity("offline");
+    void probe();
+    window.addEventListener("online",onOnline);
+    window.addEventListener("offline",onOffline);
+    const timer=window.setInterval(()=>{if(document.visibilityState==="visible")void probe();},60_000);
+    return()=>{cancelled=true;window.removeEventListener("online",onOnline);window.removeEventListener("offline",onOffline);window.clearInterval(timer);};
+  },[]);
+  useEffect(()=>{
+    if(googleProfile)return;
+    let cancelled=false;
+    getGoogleConnectionStatus().then(profile=>{
+      if(cancelled||!profile||localStorage.getItem("studyflow-google-profile"))return;
+      localStorage.setItem("studyflow-google-profile",JSON.stringify(profile));
+      setGoogleProfile(profile);
+    }).catch(()=>undefined);
+    return()=>{cancelled=true;};
+    // Restore once on mount only; later disconnects must not re-restore.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[]);
 
   async function handleCreateDemo(){try{await createDemoData();await refresh();}catch(e){setError(String(e));}}
   async function handleSaveTask(data:Partial<Task>&Pick<Task,"title">){await saveTask(selectedTask?{...selectedTask,...data,id:selectedTask.id}:data);setModal(null);setSelectedTask(null);await refresh();}
@@ -160,7 +187,11 @@ export default function App() {
   async function updateSettings(key:string,value:string){await setSetting(key,value);setSettings(await getSettings());}
   function saveGoogleClientId(value:string){setGoogleClientId(value);localStorage.setItem("studyflow-google-client-id",value.trim());}
   async function handleGoogleConnect(){setProfileBusy(true);setProfileError("");try{const profile=await connectGoogleAccount(googleClientId.trim());localStorage.setItem("studyflow-google-profile",JSON.stringify(profile));setGoogleProfile(profile);}catch(error){setProfileError(error instanceof Error?error.message:String(error));}finally{setProfileBusy(false);}}
-  function handleGoogleDisconnect(){localStorage.removeItem("studyflow-google-profile");setGoogleProfile(null);setProfileError("");}
+  async function handleGoogleDisconnect(){
+    try{await disconnectGoogleAccount();setProfileError("");}
+    catch(error){setProfileError(`Removed from this device, but the stored connection could not be cleared: ${error instanceof Error?error.message:String(error)}`);}
+    finally{localStorage.removeItem("studyflow-google-profile");setGoogleProfile(null);}
+  }
   async function handleOpenMusic(url?:string){await openExternalUrl(url?validateYouTubeUrl(url):"https://music.youtube.com/");}
   async function handleOpenCalendar(){await openExternalUrl("https://calendar.google.com/");}
   async function handleOpenGoogleConsole(){await openExternalUrl("https://console.cloud.google.com/auth/clients");}
@@ -202,7 +233,7 @@ export default function App() {
         {page==="focus"&&<FocusPage focus={{...focus,elapsedSeconds:focusElapsed}} remaining={focusRemaining} tasks={currentTasks} sessions={sessions} onStart={startFocus} onPause={pauseFocus} onResume={resumeFocus} onFinish={finishFocus} onDiscard={discardFocus} onTask={taskId=>setFocus(current=>({...current,taskId}))} onMode={mode=>setFocus(current=>({...current,mode,targetSeconds:mode==="pomodoro"?25*60:mode==="deep"?50*60:mode==="short"?settings.short_break_minutes*60:settings.long_break_minutes*60}))} onDuration={minutes=>setFocus(current=>({...current,targetSeconds:minutes*60}))}/>}
         {page==="habits"&&<HabitsPage habits={habits} onAdd={()=>setModal("habit")} onToggle={async(habit,checked)=>{await toggleHabit(habit.id,checked);await refresh();}}/>}
         {page==="statistics"&&<StatisticsPage analytics={analytics} sessions={sessions}/>}
-        {page==="settings"&&<SettingsPage settings={settings} onUpdate={updateSettings} onDemo={handleCreateDemo} onExport={handleExport} onImport={handleImport}/>}\n        {page==="profile"&&<ProfilePage profile={googleProfile} clientId={googleClientId} online={isOnline} busy={profileBusy} error={profileError} onClientId={saveGoogleClientId} onConnect={handleGoogleConnect} onDisconnect={handleGoogleDisconnect} onOpenMusic={handleOpenMusic} onOpenCalendar={handleOpenCalendar} onOpenGoogleConsole={handleOpenGoogleConsole}/>}
+        {page==="settings"&&<SettingsPage settings={settings} onUpdate={updateSettings} onDemo={handleCreateDemo} onExport={handleExport} onImport={handleImport}/>}\n        {page==="profile"&&<ProfilePage profile={googleProfile} clientId={googleClientId} connectivity={connectivity} busy={profileBusy} error={profileError} onClientId={saveGoogleClientId} onConnect={handleGoogleConnect} onDisconnect={handleGoogleDisconnect} onOpenMusic={handleOpenMusic} onOpenCalendar={handleOpenCalendar} onOpenGoogleConsole={handleOpenGoogleConsole}/>}
       </div>
     </main>
     {modal&&<Modal title={{task:selectedTask?"Edit task":"Create a task",subject:"Add a subject",exam:"Add an exam",lecture:"Add a lecture",habit:"Create a habit",topic:"Add an exam topic"}[modal]} onClose={()=>{setModal(null);setSelectedTask(null);}}>
@@ -348,7 +379,7 @@ function FocusPage({focus,remaining,tasks,sessions,onStart,onPause,onResume,onFi
    <section className="panel ambience-panel">
     <div className="ambience-heading"><div><div className="eyebrow">SET THE ATMOSPHERE</div><h3>Ambient soundscapes</h3></div><div className={`ambience-status ${soundOn?"on":""}`}>{soundOn?"ON":"OFF"}</div></div>
     <p className="ambience-copy">Original sounds generated on your device, including a gentle piano. No streaming or downloads needed.</p>
-    <div className="soundscape-grid">{SOUNDSCAPES.map(profile=><button key={profile.id} className={`soundscape-choice ${soundProfile===profile.id?"selected":""}`} onClick={()=>chooseAmbience(profile.id)}><span className={`soundscape-art ${profile.id}`}>{profile.id==="rain"?"☔":profile.id==="ocean"?"〰":profile.id==="forest"?"✳":profile.id==="piano"?"♬":"♫"}</span><strong>{profile.label}</strong><small>{profile.subtitle}</small></button>)}</div>
+    <div className="soundscape-grid">{SOUNDSCAPES.map(profile=><button key={profile.id} className={`soundscape-choice ${soundProfile===profile.id?"selected":""}`} onClick={()=>chooseAmbience(profile.id)}><span className={`soundscape-art ${profile.id}`}>{profile.id==="rain"?"☔":profile.id==="ocean"?"〰":profile.id==="forest"?"✳":profile.id==="piano"?"♬":profile.id==="fireplace"?"♨":profile.id==="wind"?"≋":profile.id==="night"?"☾":"♫"}</span><strong>{profile.label}</strong><small>{profile.subtitle}</small></button>)}</div>
     <div className="ambience-controls"><button className={`ambience-toggle ${soundOn?"playing":""}`} onClick={toggleAmbience}>{soundOn?<><span>Ⅱ</span> Stop ambience</>:<><span>▶</span> Play ambience</>}</button><label className="volume-control"><span>Volume</span><input type="range" min="0" max="70" step="1" value={Math.round(volume*100)} onChange={e=>changeVolume(Number(e.target.value)/100)}/><strong>{Math.round(volume*100)}%</strong></label></div>
     {audioError&&<div className="audio-error">{audioError}</div>}
     <div className="audio-footnote"><Headphones size={13}/> Sound stops automatically when you leave Focus Room.</div>
@@ -384,13 +415,13 @@ function SettingsPage({settings,onUpdate,onDemo,onExport,onImport}:{settings:Set
  <section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><Download size={18}/></div><div><h2>Workspace data</h2><p>Your records are stored locally in SQLite on this device.</p></div></div><div className="settings-row"><div><strong>Back up your workspace</strong><span>Export subjects, tasks, exams, sessions, habits, and preferences to a portable JSON file.</span></div><button className="button secondary small" onClick={onExport}><Download size={14}/> Export backup</button></div><div className="settings-row"><div><strong>Restore a backup</strong><span>Restore a previous StudyFlow backup. This replaces the current workspace.</span></div><label className="button secondary small">Import backup<input type="file" accept="application/json,.json" hidden onChange={e=>{const file=e.target.files?.[0];if(file)onImport(file);e.currentTarget.value="";}}/></label></div><div className="settings-row"><div><strong>Explore sample data</strong><span>Add sample subjects, tasks, and habits to understand the workflow. Only works when the workspace is empty.</span></div><button className="button secondary small" onClick={onDemo}>Load sample data</button></div><div className="privacy-note"><ShieldIcon/> Google sign-in is optional. Core planning and focus features continue to work offline.</div></section></div></>;
 }
 
-function ProfilePage({profile,clientId,online,busy,error,onClientId,onConnect,onDisconnect,onOpenMusic,onOpenCalendar,onOpenGoogleConsole}:{profile:GoogleProfile|null;clientId:string;online:boolean;busy:boolean;error:string;onClientId:(value:string)=>void;onConnect:()=>void;onDisconnect:()=>void;onOpenMusic:(url?:string)=>void;onOpenCalendar:()=>void;onOpenGoogleConsole:()=>void}){
+function ProfilePage({profile,clientId,connectivity,busy,error,onClientId,onConnect,onDisconnect,onOpenMusic,onOpenCalendar,onOpenGoogleConsole}:{profile:GoogleProfile|null;clientId:string;connectivity:ConnectivityState;busy:boolean;error:string;onClientId:(value:string)=>void;onConnect:()=>void;onDisconnect:()=>void;onOpenMusic:(url?:string)=>void;onOpenCalendar:()=>void;onOpenGoogleConsole:()=>void}){
  const [playlist,setPlaylist]=useState(()=>localStorage.getItem("studyflow-youtube-playlist")||"");
  const [playlistMessage,setPlaylistMessage]=useState("");
  function savePlaylist(){try{const normalized=validateYouTubeUrl(playlist);localStorage.setItem("studyflow-youtube-playlist",normalized);setPlaylist(normalized);setPlaylistMessage("Playlist link saved on this device.");}catch(e){setPlaylistMessage(e instanceof Error?e.message:"Enter a valid YouTube Music or YouTube playlist URL.");}}
  return <>
   <PageHeading eyebrow="YOUR PERSONAL SPACE" title="Profile & connections" description="Choose which online services StudyFlow can work with. Your study workspace remains local and yours."/>
-  <section className="profile-hero panel"><div className="profile-avatar">{profile?.picture?<img src={profile.picture} alt="Google profile"/>:<UserRound size={27}/>}</div><div className="profile-identity"><div className="eyebrow">STUDYFLOW PROFILE</div><h2>{profile?.name||"Your personal workspace"}</h2><p>{profile?.email||"Sign in with Google to attach an identity to this device."}</p></div><div className={`network-pill ${online?"online":"offline"}`}>{online?<Wifi size={14}/>:<WifiOff size={14}/>} {online?"Network available":"Offline"}</div></section>
+  <section className="profile-hero panel"><div className="profile-avatar">{profile?.picture?<img src={profile.picture} alt="Google profile"/>:<UserRound size={27}/>}</div><div className="profile-identity"><div className="eyebrow">STUDYFLOW PROFILE</div><h2>{profile?.name||"Your personal workspace"}</h2><p>{profile?.email||"Sign in with Google to attach an identity to this device."}</p></div><div className={`network-pill ${connectivity}`}>{connectivity==="online"?<Wifi size={14}/>:<WifiOff size={14}/>} {connectivity==="online"?"Online":connectivity==="network-only"?"Network available, no internet":connectivity==="offline"?"Offline":"Checking…"}</div></section>
   <div className="profile-grid">
    <section className="panel integration-card"><div className="integration-top"><div className="integration-icon google-g">G</div><span className={`integration-state ${profile?"connected":""}`}>{profile?"PROFILE SAVED":"NOT CONNECTED"}</span></div>
     <h3>Google account</h3><p>Sign in securely in your default browser. StudyFlow requests basic profile information only; it does not read Gmail, Drive, or Calendar data.</p>
@@ -399,7 +430,7 @@ function ProfilePage({profile,clientId,online,busy,error,onClientId,onConnect,on
      <div className="integration-actions"><button className="button primary" onClick={onConnect} disabled={busy||!clientId.trim()}>{busy?"Waiting for Google…":"Continue with Google"} <ExternalLink size={14}/></button><button className="text-button" onClick={onOpenGoogleConsole}>Create client ID <ArrowRight size={13}/></button></div>
      <ol className="setup-steps"><li>Create an OAuth client in Google Cloud.</li><li>Choose <strong>Desktop app</strong> as the application type.</li><li>Paste the Client ID here, then connect.</li></ol>
     </>}
-    {error&&<div className="integration-error" role="alert">{error}</div>}<div className="integration-footnote"><ShieldIcon/> PKCE sign-in. Access tokens are used only in memory and are not saved.</div>
+    {error&&<div className="integration-error" role="alert">{error}</div>}<div className="integration-footnote"><ShieldIcon/> PKCE sign-in handled natively by StudyFlow; this interface never receives access tokens.</div>
    </section>
    <section className="panel integration-card"><div className="integration-top"><div className="integration-icon music-icon"><Music size={19}/></div><span className="integration-state external-state">BROWSER APP</span></div>
     <h3>YouTube Music</h3><p>Open your music library or save a playlist shortcut for your focus sessions. YouTube keeps playback in its own official player.</p>
@@ -408,7 +439,7 @@ function ProfilePage({profile,clientId,online,busy,error,onClientId,onConnect,on
     <button className="text-button save-link-button" onClick={savePlaylist} disabled={!playlist.trim()}>Save playlist link <Check size={13}/></button>{playlistMessage&&<div className="playlist-message">{playlistMessage}</div>}
     <div className="integration-footnote"><ShieldIcon/> The playlist URL is stored locally. Music opens in your default browser.</div>
    </section>
-   <section className="panel integration-card"><div className="integration-top"><div className="integration-icon calendar-icon"><CalendarDays size={19}/></div><span className="integration-state external-state">QUICK ACCESS</span></div>
+   <section className="panel integration-card"><div className="integration-top"><div className="integration-icon calendar-icon"><CalendarDays size={19}/></div><span className="integration-state external-state">SHORTCUT ONLY — NOT SYNCHRONIZED</span></div>
     <h3>Google Calendar</h3><p>Keep your university calendar one click away. Calendar sync is not enabled in this version.</p><button className="button secondary" onClick={onOpenCalendar}><ExternalLink size={14}/> Open Google Calendar</button>
    </section>
    <section className="panel integration-card"><div className="integration-top"><div className="integration-icon local-icon"><ShieldIcon/></div><span className="integration-state connected">ALWAYS AVAILABLE</span></div>

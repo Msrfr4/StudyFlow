@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+
+export { validateYouTubeUrl } from "../engine/integrations.js";
 
 export interface GoogleProfile {
   id: string;
@@ -8,107 +9,76 @@ export interface GoogleProfile {
   picture?: string;
 }
 
-interface OAuthCallback {
-  state: string;
-  code?: string | null;
-  error?: string | null;
+/** Connectivity as shown in the UI; see App.tsx for how it is derived. */
+export type ConnectivityState = "checking" | "online" | "offline" | "network-only";
+
+/** Shape returned by the Rust `google_connect` / `google_connection_status` commands. */
+interface GoogleConnection {
+  id: string;
+  name: string;
+  email: string;
+  picture?: string | null;
+  connectedAt?: string;
+  clientId?: string;
 }
 
-function base64Url(bytes: Uint8Array): string {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+function toGoogleProfile(connection: GoogleConnection): GoogleProfile {
+  return {
+    id: connection.id,
+    name: connection.name || connection.email,
+    email: connection.email,
+    picture: connection.picture ?? undefined,
+  };
 }
 
-function randomToken(): string {
-  return base64Url(crypto.getRandomValues(new Uint8Array(32)));
-}
-
+/**
+ * Connect a Google account. The whole OAuth flow (PKCE, loopback callback,
+ * token exchange, and userinfo lookup) runs in the Rust backend via the
+ * `google_connect` command; the frontend never talks to Google directly
+ * and never sees an access token.
+ */
 export async function connectGoogleAccount(clientId: string): Promise<GoogleProfile> {
-  if (!clientId || !clientId.endsWith(".apps.googleusercontent.com")) {
+  const trimmed = clientId?.trim() ?? "";
+  if (!trimmed.endsWith(".apps.googleusercontent.com")) {
     throw new Error("Enter a valid Google Desktop OAuth Client ID first.");
   }
-  if (!crypto.subtle) throw new Error("Secure cryptography is unavailable in this app runtime.");
+  const connection = await invoke<GoogleConnection>("google_connect", { clientId: trimmed });
+  return toGoogleProfile(connection);
+}
 
-  const verifier = randomToken();
-  const state = randomToken();
-  const challenge = base64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
+/** Remove the stored Google connection in the Rust backend. */
+export async function disconnectGoogleAccount(): Promise<void> {
+  await invoke("google_disconnect");
+}
 
-  let callbackResolver: ((value: OAuthCallback) => void) | null = null;
-  const unlisten = await listen<OAuthCallback>("google-oauth-callback", event => {
-    callbackResolver?.(event.payload);
-  });
-  const callbackPromise = new Promise<OAuthCallback>(resolve => { callbackResolver = resolve; });
-
+/**
+ * Return the previously connected Google profile, if the backend still has
+ * one stored, so the UI can restore it when no local copy exists.
+ * Returns null when there is no connection or it cannot be read.
+ */
+export async function getGoogleConnectionStatus(): Promise<GoogleProfile | null> {
   try {
-    const redirectUri = await invoke<string>("google_oauth_start", { expectedState: state });
-    const authorizationUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
-    authorizationUrl.search = new URLSearchParams({
-      client_id: clientId,
-      redirect_uri: redirectUri,
-      response_type: "code",
-      scope: "openid email profile",
-      code_challenge: challenge,
-      code_challenge_method: "S256",
-      state,
-      prompt: "select_account",
-      access_type: "online",
-    }).toString();
+    const connection = await invoke<GoogleConnection | null>("google_connection_status");
+    return connection ? toGoogleProfile(connection) : null;
+  } catch {
+    return null;
+  }
+}
 
-    await invoke("open_external_url", { url: authorizationUrl.toString() });
-    let timeoutId = 0;
-    const timeout = new Promise<never>((_, reject) => {
-      timeoutId = window.setTimeout(() => reject(new Error("Google sign-in timed out. Please try again.")), 180_000);
-    });
-    const callback = await Promise.race([callbackPromise, timeout]);
-    window.clearTimeout(timeoutId);
-
-    if (callback.state !== state) throw new Error("Google sign-in could not be verified. Please try again.");
-    if (callback.error) {
-      throw new Error(callback.error === "access_denied" ? "Google sign-in was cancelled." : `Google sign-in failed: ${callback.error}`);
-    }
-    if (!callback.code) throw new Error("Google did not return an authorization code.");
-
-    const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        client_id: clientId,
-        code: callback.code,
-        code_verifier: verifier,
-        redirect_uri: redirectUri,
-        grant_type: "authorization_code",
-      }),
-    });
-    const tokenBody = await tokenResponse.json() as { access_token?: string; error_description?: string; error?: string };
-    if (!tokenResponse.ok || !tokenBody.access_token) {
-      throw new Error(tokenBody.error_description || tokenBody.error || "Google token exchange failed.");
-    }
-
-    const profileResponse = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
-      headers: { Authorization: `Bearer ${tokenBody.access_token}` },
-    });
-    if (!profileResponse.ok) throw new Error("Google account details could not be loaded.");
-    const data = await profileResponse.json() as { sub?: string; name?: string; email?: string; picture?: string };
-    if (!data.sub || !data.email) throw new Error("Google returned an incomplete account profile.");
-    return { id: data.sub, name: data.name || data.email, email: data.email, picture: data.picture };
-  } finally {
-    callbackResolver = null;
-    unlisten();
+/**
+ * Probe real internet reachability in the Rust backend. `navigator.onLine`
+ * alone only proves a network interface is up, so this distinguishes
+ * "online" from "network available, no internet". Any failure means the
+ * probe did not confirm reachability, so it resolves to false.
+ */
+export async function checkConnectivity(): Promise<boolean> {
+  try {
+    return (await invoke<boolean>("check_connectivity")) === true;
+  } catch {
+    return false;
   }
 }
 
 export async function openExternalUrl(url: string): Promise<void> {
   await invoke("open_external_url", { url });
-}
-
-export function validateYouTubeUrl(input: string): string {
-  let url: URL;
-  try { url = new URL(input.trim()); }
-  catch { throw new Error("Enter a valid YouTube or YouTube Music URL."); }
-  const hosts = new Set(["music.youtube.com", "youtube.com", "www.youtube.com", "youtu.be"]);
-  if (url.protocol !== "https:" || !hosts.has(url.hostname)) {
-    throw new Error("For safety, only YouTube and YouTube Music playlist links are accepted.");
-  }
-  return url.toString();
 }

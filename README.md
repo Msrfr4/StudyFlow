@@ -2,7 +2,7 @@
 
 StudyFlow is a local-first Windows desktop application for academic planning, tasks, focus sessions, habits, and study analytics.
 
-> **Current status:** Windows releases are built on GitHub Actions. This branch adds a redesigned Focus Room, original offline soundscapes including gentle piano, a seven-day planning engine, and optional profile / service connections; see Actions for the latest tested build.
+> **Current status:** Windows releases are built on GitHub Actions. This branch adds a redesigned Focus Room, eight original offline soundscapes including gentle piano, fireplace, wind, and night, a seven-day planning engine, and optional profile / service connections with native (Rust) Google sign-in and a real connectivity probe; see Actions for the latest tested build.
 
 ## Technology
 
@@ -27,16 +27,16 @@ The project is designed to live at `study/StudyFlow/`.
 - Rolling weekly planning that carries unfinished task and exam-topic time forward across days
 - Atomic multi-day plan application that preserves manual and locked calendar blocks
 - Focus timer with pause/resume, selectable 25/40/50/60-minute focus presets, and local recovery state
-- Focus Room ambient soundscapes (rain, ocean, forest, soft keys, and gentle piano) synthesized locally with volume control; no streaming or downloaded music required
-- Optional Google account profile sign-in using the system browser and PKCE
-- Profile & Connections page with internet status, YouTube Music launch / saved playlist shortcut, and Google Calendar quick access
+- Focus Room ambient soundscapes (rain, ocean, forest, soft keys, gentle piano, fireplace, slow wind, and quiet night) synthesized locally with volume control; no streaming or downloaded music required
+- Optional Google account profile sign-in using the system browser and PKCE, with the OAuth flow (including token exchange and profile lookup) handled in the Rust backend — the frontend never contacts Google or sees access tokens
+- Profile & Connections page with a probed internet status (Online / network available but no internet / Offline), YouTube Music launch / saved playlist shortcut with validated, tracking-stripped URLs, and a Google Calendar browser shortcut (shortcut only — not synchronized)
 - Habits and daily completion tracking
 - Analytics from recorded focus sessions
 - Dark and light themes
 - JSON workspace backup and transactional restore
 - Offline-first local SQLite storage
 
-Google sign-in is for the local profile only in this release. Academic records are not uploaded or synchronized. YouTube Music opens in the user’s browser; there is no official YouTube Music playback API in this app, and YouTube playback is not extracted or run in the background. Google Calendar is a browser shortcut, not a sync integration. Some wider product features are still planned, including Windows native notifications/tray/global shortcuts, AI integrations, ICS calendar import/export, cloud calendar sync, rotating timetable cycles, recurring tasks, and richer editing for every academic record. Ambient audio is synthesized locally and is not a catalog of licensed commercial songs. See `docs/TEST_REPORT.md` before treating any release as production-ready.
+Google sign-in is for the local profile only in this release and requires the user's own Google Desktop OAuth Client ID; real sign-in has not yet been tested end to end. Academic records are not uploaded or synchronized. YouTube Music opens in the user’s browser; there is no official YouTube Music playback API in this app, and YouTube playback is not extracted or run in the background. Saved YouTube links are validated (HTTPS, exact YouTube hosts) and stripped of tracking parameters before storage. Google Calendar is a browser shortcut only — it is not synchronized with StudyFlow. Some wider product features are still planned, including Windows native notifications/tray/global shortcuts, AI integrations, ICS calendar import/export, cloud calendar sync, rotating timetable cycles, recurring tasks, and richer editing for every academic record. Ambient audio is synthesized locally and is not a catalog of licensed commercial songs. See `docs/TEST_REPORT.md` before treating any release as production-ready.
 
 ## Build on GitHub Actions (recommended)
 
@@ -86,7 +86,7 @@ The scheduler is deterministic and runs locally. It ranks unfinished tasks using
 
 ## Privacy
 
-The core app remains local-first and works without a Google account. Optional Google sign-in sends only the OAuth authorization request and basic profile lookup; StudyFlow does not upload academic records. Access tokens are kept in memory only. YouTube Music and Google Calendar open in the system browser. AI integration and cloud calendar synchronization are not part of this build.
+The core app remains local-first and works without a Google account. Optional Google sign-in runs in the Rust backend and requests only basic profile information; StudyFlow does not upload academic records, and the frontend never receives access tokens. YouTube Music and Google Calendar open in the system browser; the Calendar card is a shortcut only and does not synchronize data. AI integration and cloud calendar synchronization are not part of this build.
 
 ## License
 

@@ -1,4 +1,4 @@
-export type SoundscapeProfile = "rain" | "ocean" | "forest" | "soft-keys" | "piano";
+export type SoundscapeProfile = "rain" | "ocean" | "forest" | "soft-keys" | "piano" | "fireplace" | "wind" | "night";
 
 export interface SoundscapeHandle {
   setVolume(value: number): void;

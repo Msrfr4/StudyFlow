@@ -4,6 +4,9 @@ const PROFILES = [
   { id: "forest", label: "Forest dusk", subtitle: "Warm natural ambience" },
   { id: "soft-keys", label: "Soft keys", subtitle: "Original ambient music" },
   { id: "piano", label: "Gentle piano", subtitle: "Soft, slow piano notes" },
+  { id: "fireplace", label: "Fireplace", subtitle: "Warm crackling fire" },
+  { id: "wind", label: "Slow wind", subtitle: "Soft moving air" },
+  { id: "night", label: "Quiet night", subtitle: "Crickets under still air" },
 ];
 
 export const SOUNDSCAPES = PROFILES;
@@ -33,6 +36,7 @@ function addNoiseLayer(context, destination, options = {}) {
   source.loop = true;
 
   let previous = source;
+  const filters = [];
   for (const definition of options.filters || []) {
     const filter = context.createBiquadFilter();
     filter.type = definition.type;
@@ -40,6 +44,7 @@ function addNoiseLayer(context, destination, options = {}) {
     if (definition.q) filter.Q.value = definition.q;
     previous.connect(filter);
     previous = filter;
+    filters.push(filter);
   }
 
   const layerGain = context.createGain();
@@ -47,7 +52,7 @@ function addNoiseLayer(context, destination, options = {}) {
   previous.connect(layerGain);
   layerGain.connect(destination);
   source.start();
-  return { source, layerGain };
+  return { source, layerGain, filters };
 }
 
 function addSlowPulse(context, gain, depth, speed, nodes) {
@@ -58,6 +63,20 @@ function addSlowPulse(context, gain, depth, speed, nodes) {
   modulation.gain.value = depth;
   oscillator.connect(modulation);
   modulation.connect(gain.gain);
+  oscillator.start();
+  nodes.push(oscillator, modulation);
+}
+
+// Slow sine LFO onto any AudioParam (e.g. a filter frequency), centred on
+// the param's current value with the given +/- depth.
+function addSlowLfo(context, param, depth, speed, nodes) {
+  const oscillator = context.createOscillator();
+  const modulation = context.createGain();
+  oscillator.type = "sine";
+  oscillator.frequency.value = speed;
+  modulation.gain.value = depth;
+  oscillator.connect(modulation);
+  modulation.connect(param);
   oscillator.start();
   nodes.push(oscillator, modulation);
 }
@@ -214,6 +233,86 @@ export function createSoundscape(profile, initialVolume = 0.28) {
     };
     playNote();
     addPad(context, master, [65.41, 130.81, 196.00], 0.018, nodes);
+  } else if (profile === "fireplace") {
+    // Low brown-noise rumble for the fire body...
+    const fire = addNoiseLayer(context, master, {
+      color: "brown",
+      gain: 0.3,
+      filters: [
+        { type: "highpass", frequency: 55 },
+        { type: "lowpass", frequency: 420 },
+      ],
+    });
+    addSlowPulse(context, fire.layerGain, 0.05, 0.13, nodes);
+    // ...plus short, randomly timed noise crackles and the odd louder pop.
+    const crackle = () => {
+      if (stopped || context.state === "closed") return;
+      const now = context.currentTime;
+      const pop = Math.random() < 0.12;
+      const source = context.createBufferSource();
+      source.buffer = createNoiseBuffer(context, "white");
+      const band = context.createBiquadFilter();
+      band.type = "bandpass";
+      band.frequency.value = 900 + Math.random() * 2600;
+      band.Q.value = 0.9;
+      const envelope = context.createGain();
+      const peak = pop ? 0.16 + Math.random() * 0.1 : 0.025 + Math.random() * 0.05;
+      const decay = pop ? 0.09 : 0.03 + Math.random() * 0.04;
+      envelope.gain.setValueAtTime(0.0001, now);
+      envelope.gain.exponentialRampToValueAtTime(peak, now + 0.004);
+      envelope.gain.exponentialRampToValueAtTime(0.0001, now + decay);
+      source.connect(band);
+      band.connect(envelope);
+      envelope.connect(master);
+      source.start(now, Math.random() * 2);
+      source.stop(now + decay + 0.05);
+      source.onended = () => { source.disconnect(); band.disconnect(); envelope.disconnect(); };
+      timers.push(window.setTimeout(crackle, 60 + Math.random() * 850));
+    };
+    crackle();
+  } else if (profile === "wind") {
+    // Band-passed noise whose centre frequency and level drift slowly,
+    // like gusts moving past.
+    const gusts = addNoiseLayer(context, master, {
+      gain: 0.16,
+      filters: [
+        { type: "bandpass", frequency: 480, q: 0.55 },
+        { type: "lowpass", frequency: 1600 },
+      ],
+    });
+    addSlowLfo(context, gusts.filters[0].frequency, 260, 0.045, nodes);
+    addSlowPulse(context, gusts.layerGain, 0.07, 0.06, nodes);
+    const highAir = addNoiseLayer(context, master, {
+      gain: 0.03,
+      filters: [{ type: "bandpass", frequency: 1400, q: 0.7 }],
+    });
+    addSlowLfo(context, highAir.filters[0].frequency, 500, 0.03, nodes);
+    addSlowPulse(context, highAir.layerGain, 0.016, 0.09, nodes);
+  } else if (profile === "night") {
+    // Very quiet brown-noise stillness...
+    const stillness = addNoiseLayer(context, master, {
+      color: "brown",
+      gain: 0.07,
+      filters: [{ type: "lowpass", frequency: 380 }],
+    });
+    addSlowPulse(context, stillness.layerGain, 0.014, 0.04, nodes);
+    // ...with soft high sine crickets, each pulsed by its own fast LFO and
+    // slowly swelling in and out so they do not sit at one constant level.
+    [4200, 4750, 5300].forEach((frequency, index) => {
+      const cricket = context.createOscillator();
+      const gain = context.createGain();
+      cricket.type = "sine";
+      cricket.frequency.value = frequency;
+      gain.gain.value = 0.0045;
+      cricket.connect(gain);
+      gain.connect(master);
+      cricket.start();
+      nodes.push(cricket, gain);
+      // Chirp pulsing (~11-15 Hz) and a slow swell at a different rate
+      // per cricket; depths stay within the base gain so it never inverts.
+      addSlowLfo(context, gain.gain, 0.0032, 11 + index * 2.1, nodes);
+      addSlowLfo(context, gain.gain, 0.0012, 0.07 + index * 0.045, nodes);
+    });
   } else {
     addPad(context, master, [110, 146.83, 196, 220], 0.12, nodes);
     const lowAir = addNoiseLayer(context, master, {

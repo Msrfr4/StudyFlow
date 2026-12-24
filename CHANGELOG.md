@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 — Native Google Sign-In, Connectivity Probe & More Soundscapes
+
+- Moved the Google OAuth flow into the Rust backend (`google_connect`): PKCE, the loopback callback, the token exchange, and the profile lookup now happen natively, and the frontend never fetches Google endpoints or handles access tokens. Added matching `google_disconnect` and `google_connection_status` commands; the profile page restores a stored connection on launch and disconnect clears it.
+- Replaced the `navigator.onLine`-only indicator with a real connectivity probe (`check_connectivity`, re-checked on network changes and every 60 seconds while the window is visible). The profile pill now distinguishes Online, "Network available, no internet", Offline, and Checking….
+- Strengthened YouTube / YouTube Music URL validation: HTTPS only on exact allow-listed hosts, `www.youtube.com` canonicalized to `youtube.com`, tracking parameters (`si`, `feature`, `utm_*`, …) stripped while `list`/`v`/`t` are kept, and links with embedded credentials or non-443 ports rejected. Covered by new unit tests.
+- Added three locally synthesized Focus Room soundscapes — fireplace (brown-noise rumble with random crackles), slow wind (band-passed noise with drifting filter), and quiet night (still air with pulsing crickets) — for eight profiles total.
+- Relabeled the Google Calendar card "SHORTCUT ONLY — NOT SYNCHRONIZED" to be explicit that it opens the browser and does not sync calendar data.
+- Note: real Google sign-in has not yet been tested end to end; it requires the user's own Google Desktop OAuth Client ID.
+
 ## 0.3.0 — Profile, Online Connections & Piano
 
 - Added a dedicated Profile & Connections page with optional Google desktop OAuth sign-in using PKCE and a loopback callback.
