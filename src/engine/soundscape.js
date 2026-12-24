@@ -77,7 +77,7 @@ function addPad(context, destination, frequencies, level, nodes) {
 }
 
 export function createSoundscape(profile, initialVolume = 0.28) {
-  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  const AudioContextClass = window.AudioContext;
   if (!AudioContextClass) throw new Error("Audio playback is not supported by this WebView.");
 
   const context = new AudioContextClass();
