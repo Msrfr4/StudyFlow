@@ -48,3 +48,30 @@ export function generateStudyPlan(input: {
   minSessionMinutes?: number;
 }): ScheduleResult;
 export function buildAvailability(date: string, settings: Settings, lectures?: Lecture[], existingBlocks?: PlannedBlock[], events?: BusyBlock[]): { availability: AvailabilitySlot[]; busyBlocks: BusyBlock[] };
+
+export interface WeeklyDailySummary {
+  date: string;
+  plannedMinutes: number;
+  sessionCount: number;
+  unscheduledMinutes: number;
+}
+export interface WeeklyScheduleResult {
+  proposals: ScheduleProposal[];
+  dailySummaries: WeeklyDailySummary[];
+  plannedMinutes: number;
+  sessionCount: number;
+  remainingTasks: { id: string; kind: "task" | "exam_topic"; title: string; remainingMinutes: number; score: number }[];
+  unscheduledMinutes: number;
+  startDate: string;
+  endDate: string;
+  days: number;
+}
+export function generateStudyWeek(input: {
+  startDate: string;
+  days?: number;
+  tasks: SchedulerTask[];
+  examTopics?: SchedulerExamTopic[];
+  settings: Settings;
+  lectures?: Lecture[];
+  existingBlocks?: PlannedBlock[];
+}): WeeklyScheduleResult;
