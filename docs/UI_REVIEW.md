@@ -19,3 +19,7 @@ A live visual review of the native Windows window is still required before relea
 ## 0.4.0 note
 
 No new visual QA was performed for the 0.4.0 change (native Google sign-in, connectivity probe states, YouTube URL validation, fireplace/wind/night soundscapes, and the Calendar "SHORTCUT ONLY — NOT SYNCHRONIZED" label). The responsive layout and `prefers-reduced-motion` support noted in the 0.3.0 source review are already present and were not re-verified live; a visual check of the running Windows app — including the new connectivity pill states and soundscape tiles — is still required before release.
+
+## Account-free update
+
+Google sign-in has been removed from the interface and native commands. Windows and Android visual QA remains necessary. The profile page retains external music and calendar shortcuts.
