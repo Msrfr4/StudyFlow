@@ -46,6 +46,9 @@
         ],
         "installMode": "currentUser"
       }
+    },
+    "android": {
+      "minSdkVersion": 24
     }
   }
 }

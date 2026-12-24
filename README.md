@@ -1,8 +1,8 @@
 # StudyFlow
 
-StudyFlow is a local-first Windows desktop application for academic planning, tasks, focus sessions, habits, and study analytics.
+StudyFlow is a local-first application for academic planning, tasks, focus sessions, habits, and study analytics — Windows desktop first, with an Android build from the same codebase.
 
-> **Current status:** Windows releases are built on GitHub Actions. This branch adds a redesigned Focus Room, eight original offline soundscapes including gentle piano, fireplace, wind, and night, a seven-day planning engine, and optional profile / service connections with native (Rust) Google sign-in and a real connectivity probe; see Actions for the latest tested build.
+> **Current status:** Windows releases and a debug-signed Android APK are built on GitHub Actions. This branch adds a redesigned Focus Room, eight original offline soundscapes including gentle piano, fireplace, wind, and night, a seven-day planning engine, and optional profile / service connections with native (Rust) Google sign-in and a real connectivity probe; see Actions for the latest tested build.
 
 ## Technology
 
@@ -42,6 +42,25 @@ Google sign-in is for the local profile only in this release and requires the us
 
 You can build the Windows installer in GitHub Actions without installing Visual Studio or the MSVC linker on your own PC. Follow [docs/BUILD_WITH_GITHUB.md](docs/BUILD_WITH_GITHUB.md).
 
+## Android
+
+The same Tauri codebase builds for Android (minimum Android 7.0 / API 24). The **Build StudyFlow for Android** workflow (`.github/workflows/android-build.yml`) runs on pushes to `upgrade/**` branches and on manual dispatch, and uploads a `StudyFlow-Android-APK` artifact.
+
+To install it on your phone:
+
+1. Open the workflow run in GitHub Actions and download the **StudyFlow-Android-APK** artifact (a zip containing the `.apk`).
+2. Copy the APK to your phone (or download it directly on the phone) and tap it.
+3. Android will ask to allow installing unknown apps for your browser/file manager — allow it for this install, then confirm **Install**.
+
+Notes and differences from Windows:
+
+- The APK is **debug-signed** (installable for personal/sideload use, no Play Store). A public/Play release needs a release keystore owned by Mohamed; see the signing note at the top of the workflow file. Because debug builds share Android's debug key, reinstalling a newer debug APK over an older one works as an update.
+- **Google sign-in is desktop-only for now.** The desktop flow uses a loopback redirect that mobile cannot deliver back to the app, so on Android the Connect action explains this instead of attempting sign-in. Everything else — planning, focus, habits, analytics, backup/restore, the connectivity indicator, and YouTube Music / Google Calendar browser shortcuts — works on Android, fully offline-first with the same local SQLite database.
+- Data is **not synced** between Windows and Android; each device has its own local database. Use Settings → Workspace data backup/restore to move a workspace manually.
+- **iOS is out of scope for now**: building for iOS requires macOS with Xcode, which the current CI does not provide.
+
+To build the APK locally instead, install JDK 17, the Android SDK + NDK (set `ANDROID_HOME` and `NDK_HOME`), and the Rust Android targets (`rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android`), then run `npm run tauri:android:build`. The generated Android project is committed at `src-tauri/gen/android`; only re-run `npm run tauri:android:init` if that folder is deleted (it regenerates defaults and would drop any hand edits).
+
 ## Development
 
 Requirements:
@@ -74,7 +93,7 @@ The script copies the generated NSIS setup and, when present, the app executable
 
 ## Data location
 
-The SQLite database is stored relative to Tauri's `AppConfig` directory for `com.studyflow.desktop`. On Windows, this is under the current user's roaming application data directory. The Rust scheduling and restore commands intentionally resolve that same directory so all components operate on one database file.
+The SQLite database is stored relative to Tauri's `AppConfig` directory for `com.studyflow.desktop` (the identifier is kept on Android too, where it becomes the application ID, so desktop update identity is unchanged). On Windows, this is under the current user's roaming application data directory; on Android it is inside the app's private internal storage. The Rust scheduling and restore commands intentionally resolve that same directory so all components operate on one database file.
 
 ## Backup and restore
 

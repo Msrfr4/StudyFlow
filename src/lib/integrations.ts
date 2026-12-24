@@ -9,6 +9,16 @@ export interface GoogleProfile {
   picture?: string;
 }
 
+/**
+ * True on Android/iOS (phone or tablet) based on the user agent.
+ * Google sign-in uses a desktop loopback (localhost) OAuth callback that
+ * mobile operating systems cannot complete, so the UI disables connecting
+ * on mobile instead of starting a flow that can never finish.
+ */
+export function isMobilePlatform(userAgent: string = typeof navigator !== "undefined" ? navigator.userAgent : ""): boolean {
+  return /Android|iPhone|iPad|iPod/i.test(userAgent);
+}
+
 /** Connectivity as shown in the UI; see App.tsx for how it is derived. */
 export type ConnectivityState = "checking" | "online" | "offline" | "network-only";
 
