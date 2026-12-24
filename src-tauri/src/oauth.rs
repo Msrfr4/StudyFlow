@@ -17,6 +17,13 @@
 //!      the profile header and gates nothing locally.
 //!
 //! Scopes are exactly `openid email profile` — no Drive/Calendar access.
+//!
+//! Platform note: the loopback-redirect flow above is desktop-only. On
+//! Android/iOS `google_connect` returns a clear "desktop-only for now"
+//! error instead of attempting it (a mobile flow would need a custom-scheme
+//! / App Links redirect and a native OAuth client). The other commands —
+//! `google_connection_status`, `google_disconnect`, `open_external_url`
+//! (via tauri-plugin-opener) and `check_connectivity` — work on mobile.
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use rand::{rngs::OsRng, RngCore};
@@ -27,6 +34,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tauri::Manager;
+use tauri_plugin_opener::OpenerExt;
 
 const AUTH_ENDPOINT: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_ENDPOINT: &str = "https://oauth2.googleapis.com/token";
@@ -654,6 +662,12 @@ fn app_data_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 
 /// Run the full browser sign-in flow and persist the resulting profile.
 /// Blocks (async) for up to 3 minutes while the user signs in.
+///
+/// Desktop only: the redirect target is a loopback listener, which mobile
+/// browsers/app sandboxing cannot deliver back to the app. The mobile stub
+/// below keeps the command registered (so the frontend gets a readable
+/// error, not a missing-command failure) without pretending to sign in.
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn google_connect(
     app: tauri::AppHandle,
@@ -676,7 +690,8 @@ pub async fn google_connect(
     let redirect_uri = format!("http://127.0.0.1:{port}/");
 
     let auth_url = build_authorization_url(&client_id, &redirect_uri, &state, &challenge);
-    open::that(&auth_url)
+    app.opener()
+        .open_url(&auth_url, None::<&str>)
         .map_err(|e| format!("Could not open your browser for Google sign-in: {e}"))?;
 
     // The accept loop blocks; keep it off the async runtime's workers.
@@ -691,6 +706,19 @@ pub async fn google_connect(
         exchange_code_and_fetch_profile(&client_id, &code, &redirect_uri, &verifier).await?;
     save_profile(&data_dir, &profile)?;
     Ok(profile)
+}
+
+/// Mobile stub: same command name/signature as desktop, clear error.
+/// `google_connection_status` / `google_disconnect` stay functional on
+/// mobile (purely local file operations; status simply reports `None`
+/// unless a profile file somehow exists).
+#[cfg(mobile)]
+#[tauri::command]
+pub async fn google_connect(
+    _app: tauri::AppHandle,
+    _client_id: String,
+) -> Result<GoogleProfile, String> {
+    Err("Google sign-in is desktop-only for now. Connect your Google profile in StudyFlow on Windows; everything else in the app works on this device without it.".into())
 }
 
 /// Forget the connected profile. Nothing else is stored, so deleting the
@@ -709,10 +737,17 @@ pub fn google_connection_status(app: tauri::AppHandle) -> Result<Option<GooglePr
 
 /// Open an allowlisted https link (YouTube / YouTube Music / Google
 /// Calendar / Google account pages) in the system browser.
+///
+/// Goes through tauri-plugin-opener from Rust (works on desktop and
+/// Android/iOS, unlike the `open` crate) after the same allowlist
+/// validation as before. The frontend is granted no `opener:*` capability,
+/// so this validated command remains the only way out to a browser.
 #[tauri::command]
-pub fn open_external_url(url: String) -> Result<(), String> {
+pub fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
     let url = validate_external_url(&url)?;
-    open::that(&url).map_err(|e| format!("Could not open that link in your browser: {e}"))
+    app.opener()
+        .open_url(&url, None::<&str>)
+        .map_err(|e| format!("Could not open that link in your browser: {e}"))
 }
 
 /// Connectivity probe for the frontend's online indicator: true only when

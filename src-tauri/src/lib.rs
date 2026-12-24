@@ -1,3 +1,7 @@
+// On mobile the desktop OAuth flow (loopback callback) is compiled but
+// unreachable — `google_connect` returns a clear desktop-only error there —
+// so silence the resulting dead-code warnings on mobile only.
+#[cfg_attr(mobile, allow(dead_code))]
 mod oauth;
 
 use rusqlite::{params_from_iter, types::Value as SqlValue, Connection};
@@ -167,6 +171,10 @@ pub fn run() {
                 .add_migrations("sqlite:studyflow.db", migrations)
                 .build(),
         )
+        // Rust-side only (see oauth::open_external_url): deliberately no
+        // `opener:*` capability permission, so the webview cannot open
+        // arbitrary URLs itself.
+        .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             restore_backup,
             apply_generated_plan,

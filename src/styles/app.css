@@ -215,3 +215,360 @@ button{transition:transform .16s ease,background .18s ease,border-color .18s eas
 @media(max-width:980px){.sidebar{width:190px;flex-basis:190px}.brand{padding-left:6px}.workspace-switch{margin-bottom:17px}.profile-hero{align-items:flex-start;flex-wrap:wrap}.network-pill{margin-left:75px}}
 @media(max-height:760px){.sidebar{padding-top:15px;padding-bottom:10px}.brand{padding-bottom:17px}.workspace-switch{margin-bottom:15px}.nav-group{margin-bottom:14px}.focus-console{min-height:0}.timer-stage{width:290px;height:290px;margin-top:12px}.focus-duration-picker{margin-top:10px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+/* ------------------------------------------------------------------ */
+/* Mobile adaptation. Everything below is additive: the desktop layout */
+/* above is unchanged, and the bottom bar / More sheet only exist at   */
+/* phone widths. Breakpoints: 900px drops the forced 900px min-width   */
+/* (small windows/tablets), 720px is the phone layout, 400px tightens  */
+/* small phones (e.g. 390x844).                                        */
+/* ------------------------------------------------------------------ */
+
+/* Mobile-only chrome: hidden wherever the sidebar is shown. */
+.bottom-nav,.more-sheet-backdrop{display:none}
+
+/* Honest "desktop-only" note for Google sign-in on Android/iOS.
+   Rendered by user-agent, so it is styled at any width. */
+.mobile-google-note{display:flex;flex-direction:column;gap:5px;width:100%;padding:12px 13px;margin:0 0 13px;border:1px solid rgba(227,181,121,.3);border-radius:11px;background:rgba(227,181,121,.09);color:var(--amber)}
+.mobile-google-note strong{font-size:12px}
+.mobile-google-note span{font-size:11px;line-height:1.6;color:var(--muted)}
+
+/* Exam topics had no dedicated rules; keep them tidy at every width. */
+.exam-topic-progress{margin:13px 0 6px}
+.exam-topic-progress>div:first-child{display:flex;justify-content:space-between;gap:10px;font-size:9px;color:var(--subtle);margin-bottom:6px}
+.exam-topic-progress strong{color:var(--muted)}
+.exam-topic-progress .thin-progress span{background:var(--mint)}
+.exam-topic-row{display:flex;align-items:center;gap:9px;padding:7px 0;border-bottom:1px solid var(--border);font-size:10px;color:var(--muted);cursor:pointer}
+.exam-topic-row:last-of-type{border-bottom:0}
+.exam-topic-row input{accent-color:var(--mint);flex:0 0 auto}
+.exam-topic-row span{flex:1;min-width:0;overflow-wrap:anywhere}
+.exam-topic-row small{color:var(--subtle);white-space:nowrap}
+.add-topic-button{margin-top:9px}
+
+/* Small windows / tablets: never force a 900px-wide page. */
+@media(max-width:900px){
+  html,body,#root{min-width:0}
+}
+
+/* Phones. */
+@media(max-width:720px){
+  html,body,#root{min-width:0;width:100%;max-width:100%}
+  body{font-size:15px;-webkit-text-size-adjust:100%}
+  .app-shell{height:100vh;height:100dvh}
+  .sidebar{display:none}
+  .main-area{width:100%;min-width:0}
+
+  /* Top bar: page title + theme + profile, clear of the notch. */
+  .topbar{height:calc(56px + env(safe-area-inset-top));flex:0 0 calc(56px + env(safe-area-inset-top));padding:env(safe-area-inset-top) 16px 0}
+  .breadcrumb{font-size:15px;min-width:0}
+  .breadcrumb>span{display:none}
+  .breadcrumb strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .topbar .date-chip{display:none}
+  .top-actions{gap:8px;flex:0 0 auto}
+  .icon-button{width:44px;height:44px;border-radius:11px}
+  .avatar-button{width:44px;height:44px;font-size:14px}
+
+  /* Content clears the fixed bottom bar (bar + safe area + breathing room). */
+  .page-scroll{padding:18px 16px calc(104px + env(safe-area-inset-bottom));overflow-x:hidden}
+  .eyebrow{font-size:10px}
+  .page-heading{flex-direction:column;align-items:stretch;gap:14px;margin-bottom:18px}
+  .page-heading h1{font-size:24px;line-height:1.2}
+  .page-heading p{font-size:13px;line-height:1.55}
+  .heading-action .button{width:100%}
+
+  /* Touch targets and legible type. 16px inputs stop iOS auto-zoom. */
+  .button{min-height:48px;padding:12px 16px;font-size:13px;border-radius:11px}
+  .button.small{min-height:44px;padding:10px 14px;font-size:12px}
+  .button.large{min-width:0;min-height:52px;font-size:14px}
+  .text-button{min-height:44px;font-size:12px;padding:8px 2px}
+  .panel-footer-link{min-height:44px;font-size:12px}
+  input,select,textarea{font-size:16px}
+  .form-field>span,.client-id-field>span{font-size:12px}
+  .form-field input,.form-field select,.form-field textarea{min-height:48px;padding:12px}
+  .form-field textarea{min-height:0}
+  .panel{padding:16px;border-radius:15px}
+  .panel-heading h2{font-size:16px}
+  .compact-empty,.empty-state p{font-size:12px}
+  .empty-state{min-height:0;padding:26px 18px}
+  .empty-state>strong{font-size:15px}
+  .footnote{font-size:12px}
+
+  /* Every multi-column layout becomes one column; stat tiles stay 2-up. */
+  .dashboard-columns,.lower-grid,.planner-grid,.calendar-layout,.focus-layout,
+  .stats-grid,.subjects-grid,.habits-grid,.profile-grid,.form-grid,
+  .focus-side,.calendar-legend{grid-template-columns:1fr}
+  .metrics-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .metric-card{min-height:0;padding:14px}
+  .metric-label{font-size:12px}
+  .metric-value{font-size:22px}
+  .metric-detail{font-size:11px}
+  .subject-card{min-height:0}
+  .subject-card h3{font-size:16px}
+  .subject-card p,.subject-card-stats{font-size:12px}
+
+  /* Dashboard */
+  .dashboard-banner{min-height:0;padding:20px}
+  .banner-art{display:none}
+  .banner-copy h2{font-size:21px}
+  .banner-copy p{font-size:13px;line-height:1.55}
+  .banner-button{min-height:48px}
+  .focus-progress{gap:15px}
+  .progress-ring{width:94px;height:94px}
+  .progress-ring-inner{width:76px;height:76px}
+  .focus-progress-copy strong{font-size:19px}
+  .focus-progress-copy>span,.focus-progress-copy p{font-size:11px}
+  .goal-tip{font-size:12px;line-height:1.55;padding:12px}
+  .exam-preview-copy strong,.subject-mini strong{font-size:13px}
+  .exam-preview-copy span,.subject-mini span:last-child{font-size:11px}
+  .setup-strip{flex-direction:column;align-items:stretch}
+  .setup-strip strong{font-size:13px}
+  .setup-strip span{font-size:12px;line-height:1.5}
+
+  /* Tasks */
+  .toolbar{flex-wrap:wrap}
+  .search-box{max-width:none;height:48px;flex:1 1 100%}
+  .search-box input{font-size:16px}
+  .toolbar-count{font-size:11px;padding:7px 10px}
+  .task-group{padding:14px 16px}
+  .group-heading h2{font-size:15px}
+  .task-row{gap:6px;padding:6px 0}
+  .check-button{min-width:44px;min-height:44px}
+  .task-row-main strong{font-size:14px}
+  .task-row-main span{font-size:12px}
+  .task-estimate{display:none}
+  .subtask-toggle{min-height:44px;padding:8px 9px;font-size:11px}
+  .task-edit-button{width:44px;height:44px}
+  .subtask-panel{margin-left:0;padding:11px 12px}
+  .subtask-item{font-size:13px}
+  .subtask-item label{min-height:44px}
+  .subtask-item input,.exam-topic-row input{width:20px;height:20px}
+  .subtask-delete{width:44px;height:44px}
+  .subtask-add input{min-height:44px;font-size:16px}
+  .subtask-add button{min-height:44px;padding:10px 12px;font-size:12px}
+  .empty-group{font-size:12px}
+
+  /* Planner: command bar stacks, week days stack vertically. */
+  .planner-command-bar{flex-direction:column;align-items:stretch;gap:10px}
+  .planning-mode-switch{width:100%}
+  .planning-mode-switch button{flex:1;min-height:48px;justify-content:center;font-size:13px}
+  .planner-date{display:flex;min-height:48px;align-items:center;justify-content:center;font-size:13px}
+  .planner-date input{width:auto;font-size:16px;min-height:44px}
+  .planner-range-label{text-align:center;font-size:12px}
+  .planner-intro{align-items:flex-start}
+  .planner-intro strong{font-size:13px}
+  .planner-intro span{font-size:12px;line-height:1.55}
+  .capacity-stat{font-size:13px;padding:13px 0}
+  .capacity-stat strong{font-size:13px}
+  .capacity-note,.planner-note{font-size:12px;line-height:1.55}
+  .planner-day-heading strong{font-size:14px}
+  .planner-day-heading span,.planner-day-heading small{font-size:11px}
+  .planner-day-empty{padding:8px 4px 14px;font-size:12px}
+  .timeline-item{grid-template-columns:52px 10px minmax(0,1fr);gap:7px}
+  .timeline-time{font-size:11px}
+  .timeline-card{padding:11px 12px}
+  .timeline-card strong{font-size:13px;white-space:normal;overflow-wrap:anywhere}
+  .timeline-card span{font-size:11px}
+  .proposal-actions{flex-direction:column-reverse}
+  .proposal-actions .button{width:100%}
+  .workload-row{flex-wrap:wrap;row-gap:3px}
+  .workload-row strong{font-size:13px;flex:1 1 55%}
+  .workload-row>span:nth-of-type(2),.workload-row small{font-size:11px}
+
+  /* Calendar */
+  .week-strip{gap:4px}
+  .week-day{padding:9px 2px;border-radius:9px}
+  .week-day span{font-size:10px}
+  .week-day strong{font-size:16px}
+  .calendar-day-label strong{font-size:13px}
+  .calendar-day-label span{font-size:11px}
+  .calendar-event{min-height:52px;padding:10px}
+  .calendar-event strong{font-size:13px;white-space:normal;overflow-wrap:anywhere}
+  .calendar-event span{font-size:11px}
+  .calendar-event small{font-size:11px}
+  .calendar-legend>div:not(.calendar-tip){font-size:13px;min-height:44px}
+  .calendar-tip p{font-size:12px}
+
+  /* Exams */
+  .exam-card{flex-direction:column;align-items:stretch;gap:13px;padding:16px}
+  .exam-countdown{width:auto;height:auto;flex-direction:row;gap:7px;padding:11px 13px;align-self:flex-start}
+  .exam-countdown strong{font-size:20px}
+  .exam-countdown span{font-size:11px}
+  .exam-info h3{font-size:16px}
+  .exam-info>span{font-size:12px}
+  .exam-meta span{font-size:11px}
+  .exam-status{align-self:flex-start;font-size:11px;padding:8px 11px}
+  .exam-topic-progress>div:first-child{font-size:11px}
+  .exam-topic-row{min-height:48px;font-size:13px;padding:9px 0}
+  .exam-topic-row small{font-size:11px}
+
+  /* Focus room: timer scales with the screen, controls stay tappable. */
+  .focus-console{min-height:0;padding:17px 14px 19px;border-radius:16px}
+  .focus-console:before{width:100%}
+  .focus-room-topline{font-size:9px;flex-wrap:wrap;gap:6px}
+  .focus-mode-switch{width:100%}
+  .focus-mode-switch button{flex:1;min-height:48px;padding:9px 4px;font-size:11px;line-height:1.25}
+  .focus-duration-picker{flex-wrap:wrap;margin-top:14px}
+  .focus-duration-picker>span{flex:1 1 100%;text-align:center;margin:0 0 2px;font-size:9px}
+  .focus-duration-picker button{flex:1;min-width:52px;min-height:48px;font-size:13px}
+  .recovery-banner{align-items:flex-start}
+  .recovery-banner strong{font-size:13px}
+  .recovery-banner span{font-size:12px;line-height:1.55}
+  .recovery-banner button{min-width:44px;min-height:44px}
+  .timer-stage{width:min(302px,84vw);height:min(302px,84vw);margin-top:14px}
+  .timer-center strong{font-size:46px}
+  .timer-task-select{width:100%}
+  .timer-task-select label{font-size:10px}
+  .timer-task-select select{max-width:none;min-height:50px;font-size:16px}
+  .timer-task-select>span{font-size:12px;text-align:center;line-height:1.5}
+  .timer-actions{flex-wrap:wrap;width:100%}
+  .timer-actions .button{flex:1 1 auto}
+  .timer-actions .button.primary,.timer-actions .button.secondary.large{flex:1 1 100%}
+  .focus-reassurance{font-size:11px;text-align:center;line-height:1.5}
+  .ambience-panel{padding:16px}
+  .ambience-heading h3{font-size:16px}
+  .ambience-copy{font-size:12px;line-height:1.6}
+  .soundscape-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .soundscape-choice{min-height:64px;padding:10px}
+  .soundscape-choice strong{font-size:12px;white-space:normal}
+  .soundscape-choice small{font-size:11px;white-space:normal;line-height:1.35}
+  .ambience-controls{flex-direction:column;align-items:stretch;gap:8px}
+  .ambience-toggle{min-height:50px;justify-content:center;font-size:13px}
+  .volume-control{min-height:44px}
+  .volume-control>span,.volume-control strong{font-size:11px}
+  .volume-control input{height:44px}
+  .audio-footnote{font-size:11px;line-height:1.5}
+  .audio-error{font-size:12px}
+  .session-summary h3{font-size:28px}
+  .session-summary>span,.session-detail{font-size:12px}
+  .recent-session-row strong{font-size:12px;white-space:normal}
+  .recent-session-row span{font-size:11px}
+  .recent-session-row small{font-size:12px}
+
+  /* Habits & statistics */
+  .habit-card{grid-template-columns:38px minmax(0,1fr) 44px;padding:15px}
+  .habit-copy strong{font-size:14px}
+  .habit-copy span{font-size:12px}
+  .habit-check{width:44px;height:44px;border-radius:12px}
+  .habit-card-footer{font-size:11px}
+  .bar-chart{height:165px;padding:10px 2px 0}
+  .bar-value{font-size:10px}
+  .bar-column small{font-size:10px}
+  .breakdown-row strong{font-size:12px}
+  .breakdown-row>span:nth-child(3){font-size:12px}
+  .insight-strip{align-items:flex-start}
+  .insight-strip strong{font-size:13px}
+  .insight-strip span{font-size:12px;line-height:1.55}
+
+  /* Settings */
+  .settings-section{padding:17px 16px}
+  .settings-section-head h2{font-size:15px}
+  .settings-section-head p{font-size:12px;line-height:1.5}
+  .settings-row{flex-direction:column;align-items:stretch;gap:11px;padding:15px 0}
+  .settings-row strong{font-size:14px}
+  .settings-row span{font-size:12px;line-height:1.55;max-width:none}
+  .settings-row select,.settings-row input{width:100%;min-width:0;min-height:50px;padding:11px 12px;font-size:16px}
+  .settings-row .button{width:100%}
+  .day-toggles{flex-wrap:wrap}
+  .day-toggles button{min-width:46px;min-height:46px;flex:1;font-size:12px}
+  .theme-choice button{min-height:72px;padding:14px}
+  .theme-choice strong{font-size:13px}
+  .theme-choice span{font-size:11px;line-height:1.45}
+  .privacy-note{font-size:12px;line-height:1.55;align-items:flex-start}
+
+  /* Profile & connections */
+  .profile-hero{flex-wrap:wrap;padding:18px;gap:13px}
+  .profile-identity h2{font-size:18px}
+  .profile-identity p{font-size:12px;line-height:1.55}
+  .network-pill{margin-left:0;font-size:11px;padding:10px 12px;white-space:normal}
+  .integration-card{padding:18px 16px}
+  .integration-card h3{font-size:16px}
+  .integration-card>p{font-size:13px;line-height:1.65}
+  .integration-state{font-size:9px;padding:7px 9px}
+  .client-id-field input{font-size:16px}
+  .integration-actions{flex-direction:column;align-items:stretch;gap:8px}
+  .integration-actions .button{width:100%}
+  .integration-actions .text-button{justify-content:center}
+  .setup-steps{font-size:12px;line-height:1.9}
+  .connected-account strong{font-size:14px}
+  .connected-account span{font-size:12px;overflow-wrap:anywhere}
+  .connected-account .button{align-self:stretch}
+  .integration-footnote{font-size:11px;line-height:1.55}
+  .integration-error{font-size:12px;line-height:1.55}
+  .playlist-message{font-size:12px}
+  .local-feature-list span{font-size:12px}
+  .mobile-google-note strong{font-size:13px}
+  .mobile-google-note span{font-size:12px}
+
+  /* Dialogs: full-width sheet above the bottom bar. */
+  .modal-backdrop{z-index:50;padding:12px 12px calc(12px + env(safe-area-inset-bottom));align-items:end}
+  .modal{width:100%;max-height:calc(100dvh - 24px - env(safe-area-inset-bottom));border-radius:18px;padding:20px 16px}
+  .modal-heading h2{font-size:19px}
+  .color-options{flex-wrap:wrap;gap:12px}
+  .color-options button{width:44px;height:44px}
+  .form-actions{gap:10px}
+  .form-actions .button{flex:1}
+  .form-warning{font-size:12px;line-height:1.5}
+
+  .boot-screen,.fatal-screen{height:100dvh;padding:24px}
+  .fatal-screen p{font-size:13px}
+
+  /* Bottom navigation bar. */
+  .bottom-nav{
+    display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;
+    position:fixed;left:0;right:0;bottom:0;z-index:30;
+    background:var(--sidebar);border-top:1px solid var(--border-strong);
+    padding:6px 8px calc(6px + env(safe-area-inset-bottom));
+    box-shadow:0 -10px 30px rgba(0,0,0,.18);
+  }
+  .bottom-nav-item{
+    position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+    min-height:54px;border:0;border-radius:12px;background:transparent;
+    color:var(--muted);font-size:10px;font-weight:600;padding:6px 2px;
+  }
+  .bottom-nav-item.active{background:var(--mint-soft);color:var(--mint-2)}
+  .bottom-nav-badge{
+    position:absolute;top:4px;left:calc(50% + 4px);min-width:18px;height:18px;
+    display:grid;place-items:center;padding:0 5px;border-radius:10px;
+    background:var(--mint);color:#10241c;font-size:10px;font-weight:800;
+  }
+  .bottom-nav-dot{position:absolute;top:7px;left:calc(50% + 7px)}
+
+  /* "More" sheet with the remaining destinations. */
+  .more-sheet-backdrop{
+    display:flex;align-items:flex-end;position:fixed;inset:0;z-index:40;
+    background:rgba(4,9,12,.62);backdrop-filter:blur(4px);
+  }
+  .more-sheet{
+    width:100%;max-height:86dvh;overflow-y:auto;
+    background:var(--surface);border-top:1px solid var(--border-strong);
+    border-radius:20px 20px 0 0;
+    padding:10px 16px calc(16px + env(safe-area-inset-bottom));
+    box-shadow:var(--shadow);
+  }
+  .more-sheet-handle{width:42px;height:4px;border-radius:4px;background:var(--surface-3);margin:2px auto 8px}
+  .more-sheet-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+  .more-sheet-heading strong{font:700 16px var(--font-display)}
+  .more-sheet-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  .more-sheet-item{
+    display:flex;align-items:center;gap:10px;min-height:58px;text-align:left;
+    border:1px solid var(--border);border-radius:13px;background:var(--surface-2);
+    color:var(--text);font-size:13px;font-weight:600;padding:12px;
+  }
+  .more-sheet-item svg{color:var(--mint);flex:0 0 auto}
+  .more-sheet-item span{min-width:0;overflow-wrap:anywhere}
+  .more-sheet-item.active{border-color:rgba(139,215,181,.4);background:var(--mint-soft);color:var(--mint-2)}
+  .more-sheet-foot{display:flex;align-items:center;gap:8px;color:var(--subtle);font-size:11px;padding-top:15px}
+}
+
+/* Small phones (390x844 and narrower). */
+@media(max-width:400px){
+  .page-scroll{padding-left:14px;padding-right:14px}
+  .metrics-grid{gap:8px}
+  .metric-card{padding:12px}
+  .timer-stage{width:min(288px,86vw);height:min(288px,86vw)}
+  .timer-center strong{font-size:42px}
+  .focus-mode-switch button{font-size:10px}
+  .soundscape-grid{gap:7px}
+  .more-sheet-grid{gap:8px}
+  .more-sheet-item{font-size:12px;padding:11px}
+}

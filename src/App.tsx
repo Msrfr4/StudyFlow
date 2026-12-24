@@ -16,7 +16,7 @@ import { buildAvailability, generateStudyPlan, generateStudyWeek } from "./engin
 import { createSoundscape, SOUNDSCAPES } from "./engine/soundscape.js";
 import type { SoundscapeHandle, SoundscapeProfile } from "./engine/soundscape.js";
 import { checkpointFocusState, recoverFocusState } from "./engine/focus.js";
-import { checkConnectivity, connectGoogleAccount, disconnectGoogleAccount, getGoogleConnectionStatus, openExternalUrl, validateYouTubeUrl } from "./lib/integrations";
+import { checkConnectivity, connectGoogleAccount, disconnectGoogleAccount, getGoogleConnectionStatus, isMobilePlatform, openExternalUrl, validateYouTubeUrl } from "./lib/integrations";
 import type { ConnectivityState, GoogleProfile } from "./lib/integrations";
 import { daysUntil, formatDate, formatDuration, formatTime, localDateKey, formatClock } from "./lib/format";
 import type { Exam, ExamTopic, FocusSession, Habit, Lecture, PlannedBlock, ScheduleProposal, Settings, Subject, Subtask, Task } from "./lib/types";
@@ -33,6 +33,9 @@ const NAV = [
   { id: "statistics", label: "Statistics", icon: TrendingUp, group: "Productivity" },
 ];
 type Page = typeof NAV[number]["id"] | "settings" | "profile";
+/** Destinations pinned to the mobile bottom bar; the rest live in its "More" sheet. */
+const MOBILE_PRIMARY_IDS = ["dashboard", "planner", "tasks", "focus"];
+const MOBILE_LABELS: Record<string, string> = { planner: "Planner", tasks: "Tasks", focus: "Focus" };
 type Modal = "task" | "subject" | "exam" | "lecture" | "habit" | "topic" | null;
 type FocusState = { taskId: string; mode: string; targetSeconds: number; elapsedSeconds: number; running: boolean; startedAt: number | null; firstStartedAt: number | null; needsRecovery?: boolean; recoveryGapSeconds?: number };
 const defaultSettings: Settings = { theme: "dark", daily_goal_minutes: 180, preferred_session_minutes: 45, short_break_minutes: 10, long_break_minutes: 20, available_days: [1,2,3,4,5,6], availability_start: "16:00", availability_end: "22:00" };
@@ -78,6 +81,8 @@ export default function App() {
   const [profileBusy,setProfileBusy]=useState(false);
   const [profileError,setProfileError]=useState("");
   const [connectivity,setConnectivity]=useState<ConnectivityState>("checking");
+  const [moreOpen,setMoreOpen]=useState(false);
+  const navigateMobile=(next:Page)=>{setPage(next);setMoreOpen(false);document.querySelector(".page-scroll")?.scrollTo({top:0});};
 
   const refresh=useCallback(async()=>{
     const [s,t,st,e,b,l,h,f,a,prefs]=await Promise.all([listSubjects(),listTasks(),listSubtasks(),listExams(),listBlocks(),listLectures(),listHabits(),listFocusSessions(),getAnalytics(),getSettings()]);
@@ -186,7 +191,7 @@ export default function App() {
   }
   async function updateSettings(key:string,value:string){await setSetting(key,value);setSettings(await getSettings());}
   function saveGoogleClientId(value:string){setGoogleClientId(value);localStorage.setItem("studyflow-google-client-id",value.trim());}
-  async function handleGoogleConnect(){setProfileBusy(true);setProfileError("");try{const profile=await connectGoogleAccount(googleClientId.trim());localStorage.setItem("studyflow-google-profile",JSON.stringify(profile));setGoogleProfile(profile);}catch(error){setProfileError(error instanceof Error?error.message:String(error));}finally{setProfileBusy(false);}}
+  async function handleGoogleConnect(){if(isMobilePlatform()){setProfileError("Google sign-in is desktop-only for now — it needs a loopback (localhost) browser callback that mobile systems can't complete.");return;}setProfileBusy(true);setProfileError("");try{const profile=await connectGoogleAccount(googleClientId.trim());localStorage.setItem("studyflow-google-profile",JSON.stringify(profile));setGoogleProfile(profile);}catch(error){setProfileError(error instanceof Error?error.message:String(error));}finally{setProfileBusy(false);}}
   async function handleGoogleDisconnect(){
     try{await disconnectGoogleAccount();setProfileError("");}
     catch(error){setProfileError(`Removed from this device, but the stored connection could not be cleared: ${error instanceof Error?error.message:String(error)}`);}
@@ -236,6 +241,24 @@ export default function App() {
         {page==="settings"&&<SettingsPage settings={settings} onUpdate={updateSettings} onDemo={handleCreateDemo} onExport={handleExport} onImport={handleImport}/>}\n        {page==="profile"&&<ProfilePage profile={googleProfile} clientId={googleClientId} connectivity={connectivity} busy={profileBusy} error={profileError} onClientId={saveGoogleClientId} onConnect={handleGoogleConnect} onDisconnect={handleGoogleDisconnect} onOpenMusic={handleOpenMusic} onOpenCalendar={handleOpenCalendar} onOpenGoogleConsole={handleOpenGoogleConsole}/>}
       </div>
     </main>
+
+    {/* Mobile-only navigation (hidden above 720px, where the sidebar is used). */}
+    <nav className="bottom-nav" aria-label="Primary">
+      {NAV.filter(item=>MOBILE_PRIMARY_IDS.includes(item.id)).map(item=>{const Icon=item.icon;return <button key={item.id} className={`bottom-nav-item ${page===item.id?"active":""}`} aria-current={page===item.id?"page":undefined} onClick={()=>navigateMobile(item.id as Page)}><Icon size={21}/><span>{MOBILE_LABELS[item.id]||item.label}</span>{item.id==="tasks"&&currentTasks.length>0&&<small className="bottom-nav-badge">{currentTasks.length}</small>}</button>;})}
+      <button className={`bottom-nav-item ${moreOpen||(!MOBILE_PRIMARY_IDS.includes(page))?"active":""}`} aria-haspopup="dialog" aria-expanded={moreOpen} onClick={()=>setMoreOpen(true)}><MoreHorizontal size={21}/><span>More</span>{googleProfile&&<span className="connection-indicator bottom-nav-dot"/>}</button>
+    </nav>
+    {moreOpen&&<div className="more-sheet-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setMoreOpen(false);}}>
+      <div className="more-sheet" role="dialog" aria-modal="true" aria-label="More destinations">
+        <div className="more-sheet-handle"/>
+        <div className="more-sheet-heading"><strong>More</strong><button className="icon-button" aria-label="Close menu" onClick={()=>setMoreOpen(false)}><X size={18}/></button></div>
+        <div className="more-sheet-grid">
+          {NAV.filter(item=>!MOBILE_PRIMARY_IDS.includes(item.id)).map(item=>{const Icon=item.icon;return <button key={item.id} className={`more-sheet-item ${page===item.id?"active":""}`} aria-current={page===item.id?"page":undefined} onClick={()=>navigateMobile(item.id as Page)}><Icon size={19}/><span>{item.label}</span></button>;})}
+          <button className={`more-sheet-item ${page==="profile"?"active":""}`} aria-current={page==="profile"?"page":undefined} onClick={()=>navigateMobile("profile")}><UserRound size={19}/><span>Profile &amp; connections</span>{googleProfile&&<span className="connection-indicator"/>}</button>
+          <button className={`more-sheet-item ${page==="settings"?"active":""}`} aria-current={page==="settings"?"page":undefined} onClick={()=>navigateMobile("settings")}><Settings2 size={19}/><span>Settings</span></button>
+        </div>
+        <div className="more-sheet-foot"><span className="status-dot"/> All data stays on this device</div>
+      </div>
+    </div>}
     {modal&&<Modal title={{task:selectedTask?"Edit task":"Create a task",subject:"Add a subject",exam:"Add an exam",lecture:"Add a lecture",habit:"Create a habit",topic:"Add an exam topic"}[modal]} onClose={()=>{setModal(null);setSelectedTask(null);}}>
       {modal==="task"&&<TaskForm subjects={subjects} initialTask={selectedTask||undefined} onSave={handleSaveTask} onCancel={()=>{setModal(null);setSelectedTask(null);}}/>}
       {modal==="subject"&&<SubjectForm onSave={handleSaveSubject} onCancel={()=>setModal(null)}/>}
@@ -416,6 +439,7 @@ function SettingsPage({settings,onUpdate,onDemo,onExport,onImport}:{settings:Set
 }
 
 function ProfilePage({profile,clientId,connectivity,busy,error,onClientId,onConnect,onDisconnect,onOpenMusic,onOpenCalendar,onOpenGoogleConsole}:{profile:GoogleProfile|null;clientId:string;connectivity:ConnectivityState;busy:boolean;error:string;onClientId:(value:string)=>void;onConnect:()=>void;onDisconnect:()=>void;onOpenMusic:(url?:string)=>void;onOpenCalendar:()=>void;onOpenGoogleConsole:()=>void}){
+ const mobile=isMobilePlatform();
  const [playlist,setPlaylist]=useState(()=>localStorage.getItem("studyflow-youtube-playlist")||"");
  const [playlistMessage,setPlaylistMessage]=useState("");
  function savePlaylist(){try{const normalized=validateYouTubeUrl(playlist);localStorage.setItem("studyflow-youtube-playlist",normalized);setPlaylist(normalized);setPlaylistMessage("Playlist link saved on this device.");}catch(e){setPlaylistMessage(e instanceof Error?e.message:"Enter a valid YouTube Music or YouTube playlist URL.");}}
@@ -426,9 +450,10 @@ function ProfilePage({profile,clientId,connectivity,busy,error,onClientId,onConn
    <section className="panel integration-card"><div className="integration-top"><div className="integration-icon google-g">G</div><span className={`integration-state ${profile?"connected":""}`}>{profile?"PROFILE SAVED":"NOT CONNECTED"}</span></div>
     <h3>Google account</h3><p>Sign in securely in your default browser. StudyFlow requests basic profile information only; it does not read Gmail, Drive, or Calendar data.</p>
     {profile?<div className="connected-account"><strong>{profile.name}</strong><span>{profile.email}</span><button className="button ghost small" onClick={onDisconnect}><X size={13}/> Remove from this device</button></div>:<>
-     <label className="form-field client-id-field"><span>Google OAuth Client ID</span><input value={clientId} onChange={e=>onClientId(e.target.value)} placeholder="123456789.apps.googleusercontent.com" spellCheck={false}/></label>
-     <div className="integration-actions"><button className="button primary" onClick={onConnect} disabled={busy||!clientId.trim()}>{busy?"Waiting for Google…":"Continue with Google"} <ExternalLink size={14}/></button><button className="text-button" onClick={onOpenGoogleConsole}>Create client ID <ArrowRight size={13}/></button></div>
-     <ol className="setup-steps"><li>Create an OAuth client in Google Cloud.</li><li>Choose <strong>Desktop app</strong> as the application type.</li><li>Paste the Client ID here, then connect.</li></ol>
+     {mobile&&<div className="mobile-google-note" id="google-mobile-note" role="note"><strong>Google sign-in is desktop-only for now.</strong><span>It finishes through a loopback (localhost) callback in your browser, which Android and iOS can't complete — so connecting is disabled on this device rather than starting a flow that would get stuck. Your workspace works fully without it, and the YouTube Music and Google Calendar shortcuts below still work. To attach a Google profile, connect from StudyFlow on desktop.</span></div>}
+     <label className="form-field client-id-field"><span>Google OAuth Client ID</span><input value={clientId} onChange={e=>onClientId(e.target.value)} placeholder="123456789.apps.googleusercontent.com" spellCheck={false} disabled={mobile} aria-describedby={mobile?"google-mobile-note":undefined}/></label>
+     <div className="integration-actions"><button className="button primary" onClick={onConnect} disabled={busy||mobile||!clientId.trim()} title={mobile?"Google sign-in is desktop-only for now (loopback OAuth)":undefined}>{busy?"Waiting for Google…":"Continue with Google"} <ExternalLink size={14}/></button><button className="text-button" onClick={onOpenGoogleConsole}>Create client ID <ArrowRight size={13}/></button></div>
+     {!mobile&&<ol className="setup-steps"><li>Create an OAuth client in Google Cloud.</li><li>Choose <strong>Desktop app</strong> as the application type.</li><li>Paste the Client ID here, then connect.</li></ol>}
     </>}
     {error&&<div className="integration-error" role="alert">{error}</div>}<div className="integration-footnote"><ShieldIcon/> PKCE sign-in handled natively by StudyFlow; this interface never receives access tokens.</div>
    </section>
