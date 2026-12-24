@@ -3,6 +3,7 @@ const PROFILES = [
   { id: "ocean", label: "Quiet ocean", subtitle: "Slow rolling waves" },
   { id: "forest", label: "Forest dusk", subtitle: "Warm natural ambience" },
   { id: "soft-keys", label: "Soft keys", subtitle: "Original ambient music" },
+  { id: "piano", label: "Gentle piano", subtitle: "Soft, slow piano notes" },
 ];
 
 export const SOUNDSCAPES = PROFILES;
@@ -174,6 +175,45 @@ export function createSoundscape(profile, initialVolume = 0.28) {
     };
     playChord();
     addPad(context, master, [65.41, 98, 130.81], 0.035, nodes);
+  } else if (profile === "piano") {
+    const phrases = [
+      [261.63, 329.63, 392.00, 523.25, 392.00, 329.63],
+      [220.00, 261.63, 329.63, 440.00, 329.63, 261.63],
+      [196.00, 246.94, 293.66, 392.00, 293.66, 246.94],
+      [174.61, 220.00, 261.63, 349.23, 261.63, 220.00],
+    ];
+    let noteIndex = 0;
+    const playNote = () => {
+      if (stopped || context.state === "closed") return;
+      const frequency = phrases[Math.floor(noteIndex / 6) % phrases.length][noteIndex % 6];
+      const now = context.currentTime;
+      const body = context.createOscillator();
+      const overtone = context.createOscillator();
+      const envelope = context.createGain();
+      const tone = context.createBiquadFilter();
+      body.type = "triangle";
+      body.frequency.setValueAtTime(frequency, now);
+      overtone.type = "sine";
+      overtone.frequency.setValueAtTime(frequency * 2.01, now);
+      tone.type = "lowpass";
+      tone.frequency.value = 3600;
+      envelope.gain.setValueAtTime(0.0001, now);
+      envelope.gain.exponentialRampToValueAtTime(0.075, now + 0.012);
+      envelope.gain.exponentialRampToValueAtTime(0.0001, now + 2.1);
+      body.connect(tone);
+      overtone.connect(tone);
+      tone.connect(envelope);
+      envelope.connect(master);
+      body.start(now);
+      overtone.start(now);
+      body.stop(now + 2.2);
+      overtone.stop(now + 2.2);
+      nodes.push(body, overtone, envelope, tone);
+      noteIndex += 1;
+      timers.push(window.setTimeout(playNote, 680));
+    };
+    playNote();
+    addPad(context, master, [65.41, 130.81, 196.00], 0.018, nodes);
   } else {
     addPad(context, master, [110, 146.83, 196, 220], 0.12, nodes);
     const lowAir = addNoiseLayer(context, master, {

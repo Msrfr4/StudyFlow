@@ -9,7 +9,7 @@ test("soundscape volume is clamped to the safe 0-1 range", () => {
   assert.equal(clampVolume(Number.NaN), 0);
 });
 
-test("ambient library contains four original offline profiles", () => {
-  assert.deepEqual(SOUNDSCAPES.map(item => item.id), ["rain", "ocean", "forest", "soft-keys"]);
+test("ambient library contains five original offline profiles including piano", () => {
+  assert.deepEqual(SOUNDSCAPES.map(item => item.id), ["rain", "ocean", "forest", "soft-keys", "piano"]);
   assert.ok(SOUNDSCAPES.every(item => item.label && item.subtitle));
 });

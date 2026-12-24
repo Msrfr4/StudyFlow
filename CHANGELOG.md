@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0 — Profile, Online Connections & Piano
+
+- Added a dedicated Profile & Connections page with optional Google desktop OAuth sign-in using PKCE and a loopback callback.
+- Added an internet availability indicator and a restricted external-browser launcher for trusted Google and YouTube destinations.
+- Added YouTube Music and Google Calendar quick access, plus a locally saved YouTube playlist shortcut.
+- Added a new locally synthesized gentle-piano soundscape to the Focus Room.
+- Improved responsive sizing for smaller Windows screens and refined profile, avatar, and connection states.
+- Kept academic data local; account sign-in stores profile details only and does not enable cloud sync.
+
+
 ## 0.2.0 — Focus Room & Weekly Planning
 
 - Redesigned Focus Room with a layered timer presentation, animated activity states, and interactive duration presets.
