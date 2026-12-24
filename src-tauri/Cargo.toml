@@ -1,6 +1,6 @@
 [package]
 name = "studyflow"
-version = "0.1.0"
+version = "0.4.0"
 description = "StudyFlow academic productivity desktop application"
 authors = ["StudyFlow"]
 edition = "2021"
@@ -15,6 +15,13 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-sql = { version = "2", features = ["sqlite"] }
+# Opens allowlisted URLs in the system browser on desktop AND Android/iOS
+# (the `open` crate shells out to desktop tools and cannot work on mobile).
+# Used from Rust only; no frontend capability permission is granted for it.
+tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
+
+url = "2"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

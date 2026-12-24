@@ -111,3 +111,41 @@ test("overdue tasks remain schedulable instead of being discarded by their old d
   assert.equal(result.plannedMinutes, 30);
   assert.equal(result.proposals.filter(block => block.block_type === "study").length, 1);
 });
+
+test("weekly planning carries remaining task time forward and respects each daily limit", async () => {
+  const { generateStudyWeek } = await import("../src/engine/scheduler.js");
+  const result = generateStudyWeek({
+    startDate: day,
+    days: 2,
+    tasks: [{ id: "weekly-task", title: "Prepare for exam", status: "not_started", priority: "high", estimate_minutes: 120, actual_minutes: 0, due_at: "2027-01-02T20:00:00.000Z" }],
+    examTopics: [],
+    settings: { available_days: [0,1,2,3,4,5,6], availability_start: "16:00", availability_end: "19:00", preferred_session_minutes: 45, short_break_minutes: 10, daily_goal_minutes: 60 },
+    lectures: [],
+    existingBlocks: [],
+  });
+  assert.equal(result.days, 2);
+  assert.equal(result.plannedMinutes, 120);
+  assert.equal(result.unscheduledMinutes, 0);
+  assert.equal(result.dailySummaries.length, 2);
+  assert.ok(result.dailySummaries.every(item => item.plannedMinutes <= 60));
+  const study = result.proposals.filter(block => block.block_type === "study");
+  assert.ok(study.some(block => block.starts_at.startsWith(day)));
+  assert.ok(study.some(block => block.starts_at.startsWith("2026-12-25")));
+  assert.equal(study.reduce((sum, block) => sum + (new Date(block.ends_at)-new Date(block.starts_at))/60000, 0), 120);
+});
+
+test("weekly planner excludes days outside availability and preserves manual busy periods", async () => {
+  const { generateStudyWeek } = await import("../src/engine/scheduler.js");
+  const result = generateStudyWeek({
+    startDate: day,
+    days: 3,
+    tasks: [{ id: "blocked-task", title: "Reading", status: "not_started", priority: "critical", estimate_minutes: 90, actual_minutes: 0 }],
+    examTopics: [],
+    settings: { available_days: [5], availability_start: "16:00", availability_end: "19:00", preferred_session_minutes: 45, short_break_minutes: 10, daily_goal_minutes: 90 },
+    lectures: [],
+    existingBlocks: [{ id: "manual", title: "Appointment", starts_at: "2026-12-25T16:00:00", ends_at: "2026-12-25T19:00:00", source: "manual", locked: 0 }],
+  });
+  assert.equal(result.dailySummaries[0].plannedMinutes, 0);
+  assert.equal(result.dailySummaries[1].plannedMinutes, 0);
+  assert.ok(result.proposals.every(block => !block.starts_at.startsWith("2026-12-25")));
+});

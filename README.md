@@ -1,8 +1,8 @@
 # StudyFlow
 
-StudyFlow is a local-first Windows desktop application for academic planning, tasks, focus sessions, habits, and study analytics.
+StudyFlow is a local-first application for academic planning, tasks, focus sessions, habits, and study analytics — Windows desktop first, with an Android build from the same codebase.
 
-> **Current build status:** source project and core modules are present. The Windows installer has not yet been compiled in this Linux execution environment. See `docs/TEST_REPORT.md` and `docs/BUILD_PLAN.md` for exact validation status.
+> **Current status:** Windows releases and a debug-signed Android APK are built on GitHub Actions. This branch adds a redesigned Focus Room, eight original offline soundscapes including gentle piano, fireplace, wind, and night, a seven-day planning engine, and account-free profile shortcuts and a real connectivity probe; see Actions for the latest tested build.
 
 ## Technology
 
@@ -23,19 +23,40 @@ The project is designed to live at `study/StudyFlow/`.
 - Exam date tracking with chapter/topic preparation tracking
 - Exam topics participate directly in daily scheduling and stay linked to their calendar blocks
 - Weekly timetable entries
-- Daily study planner with availability windows, busy-time exclusion, task priority, session splitting, breaks, and daily capacity limits
-- Focus timer with pause/resume and local recovery state
+- Daily and seven-day study planner with availability windows, busy-time exclusion, task priority, session splitting, breaks, and daily capacity limits
+- Rolling weekly planning that carries unfinished task and exam-topic time forward across days
+- Atomic multi-day plan application that preserves manual and locked calendar blocks
+- Focus timer with pause/resume, selectable 25/40/50/60-minute focus presets, and local recovery state
+- Focus Room ambient soundscapes (rain, ocean, forest, soft keys, gentle piano, fireplace, slow wind, and quiet night) synthesized locally with volume control; no streaming or downloaded music required
+- Profile & Connections page (no account required) with a probed internet status (Online / network available but no internet / Offline), YouTube Music launch / saved playlist shortcut with validated, tracking-stripped URLs, and a Google Calendar browser shortcut (shortcut only — not synchronized)
 - Habits and daily completion tracking
 - Analytics from recorded focus sessions
 - Dark and light themes
 - JSON workspace backup and transactional restore
 - Offline-first local SQLite storage
 
-Some features in the wider product vision are not complete yet, including Windows native notifications/tray/global shortcuts, AI integrations, ICS calendar import/export, rotating timetable cycles, week navigation, recurring tasks, rich editing for every academic record, and multi-day exam preparation distribution. The current planner creates a one-day plan. See `docs/TEST_REPORT.md` before treating this as a production release.
 
 ## Build on GitHub Actions (recommended)
 
 You can build the Windows installer in GitHub Actions without installing Visual Studio or the MSVC linker on your own PC. Follow [docs/BUILD_WITH_GITHUB.md](docs/BUILD_WITH_GITHUB.md).
+
+## Android
+
+The same Tauri codebase builds for Android (minimum Android 7.0 / API 24). The **Build StudyFlow for Android** workflow (`.github/workflows/android-build.yml`) runs on pushes to `upgrade/**` branches and on manual dispatch, and uploads a `StudyFlow-Android-APK` artifact.
+
+To install it on your phone:
+
+1. Open the workflow run in GitHub Actions and download the **StudyFlow-Android-APK** artifact (a zip containing the `.apk`).
+2. Copy the APK to your phone (or download it directly on the phone) and tap it.
+3. Android will ask to allow installing unknown apps for your browser/file manager — allow it for this install, then confirm **Install**.
+
+Notes and differences from Windows:
+
+- The APK is **debug-signed** (installable for personal/sideload use, no Play Store). A public/Play release needs a release keystore owned by Mohamed; see the signing note at the top of the workflow file. CI debug signing keys may differ between runs; updating over an older APK requires the same signing key. Back up your data before uninstalling.
+- Data is **not synced** between Windows and Android; each device has its own local database. Use Settings → Workspace data backup/restore to move a workspace manually.
+- **iOS is out of scope for now**: building for iOS requires macOS with Xcode, which the current CI does not provide.
+
+To build the APK locally instead, install JDK 17, the Android SDK + NDK (set `ANDROID_HOME` and `NDK_HOME`), and the Rust Android targets (`rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android`), then run `npm run tauri:android:build`. The generated Android project is committed at `src-tauri/gen/android`; only re-run `npm run tauri:android:init` if that folder is deleted (it regenerates defaults and would drop any hand edits).
 
 ## Development
 
@@ -59,7 +80,7 @@ Build the frontend only:
 npm run build
 ```
 
-Build the Windows installer (run this on Windows with the C++ desktop build tools and WebView2 available):
+Build the Windows installer locally (run this on Windows with the C++ desktop build tools and WebView2 available):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1
@@ -69,7 +90,7 @@ The script copies the generated NSIS setup and, when present, the app executable
 
 ## Data location
 
-The SQLite database is stored relative to Tauri's `AppConfig` directory for `com.studyflow.desktop`. On Windows, this is under the current user's roaming application data directory. The Rust scheduling and restore commands intentionally resolve that same directory so all components operate on one database file.
+The SQLite database is stored relative to Tauri's `AppConfig` directory for `com.studyflow.desktop` (the identifier is kept on Android too, where it becomes the application ID, so desktop update identity is unchanged). On Windows, this is under the current user's roaming application data directory; on Android it is inside the app's private internal storage. The Rust scheduling and restore commands intentionally resolve that same directory so all components operate on one database file.
 
 ## Backup and restore
 
@@ -81,7 +102,7 @@ The scheduler is deterministic and runs locally. It ranks unfinished tasks using
 
 ## Privacy
 
-The current core app has no account or server dependency. It does not require an AI API key. AI integration and cloud calendar synchronization are not part of this build.
+The core app remains local-first and does not require a Google account. Google OAuth sign-in has been removed. StudyFlow does not upload academic records. YouTube Music and Google Calendar open in the system browser; the Calendar card is a shortcut only and does not synchronize data. AI integration and cloud calendar synchronization are not part of this build.
 
 ## License
 

@@ -1,3 +1,5 @@
+mod connections;
+
 use rusqlite::{params_from_iter, types::Value as SqlValue, Connection};
 use serde::Deserialize;
 use serde_json::Value;
@@ -35,28 +37,50 @@ struct PlanBlockInput {
 }
 
 #[tauri::command]
-fn apply_generated_plan(app: AppHandle, date: String, proposals: Vec<PlanBlockInput>) -> Result<(), String> {
-    if date.len() != 10 || !date.chars().all(|c| c.is_ascii_digit() || c == '-') {
-        return Err("The planning date is invalid.".into());
+fn apply_generated_plan(app: AppHandle, start_date: String, end_date: String, proposals: Vec<PlanBlockInput>) -> Result<(), String> {
+    let valid_shape = |value: &str| value.len() == 10 && value.chars().all(|c| c.is_ascii_digit() || c == '-');
+    if !valid_shape(&start_date) || !valid_shape(&end_date) || start_date > end_date {
+        return Err("The planning date range is invalid.".into());
     }
+
     let data_dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
     fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
     let mut connection = Connection::open(data_dir.join("studyflow.db")).map_err(|e| e.to_string())?;
     connection.pragma_update(None, "foreign_keys", "ON").map_err(|e| e.to_string())?;
+
+    let dates_are_real: i64 = connection.query_row(
+        "SELECT CASE WHEN date(?1)=?1 AND date(?2)=?2 THEN 1 ELSE 0 END",
+        rusqlite::params![start_date, end_date],
+        |row| row.get(0),
+    ).map_err(|e| e.to_string())?;
+    if dates_are_real != 1 {
+        return Err("The planning date range contains an invalid calendar date.".into());
+    }
+
     let transaction = connection.transaction().map_err(|e| e.to_string())?;
     transaction.execute(
-        "DELETE FROM planned_blocks WHERE source='generated' AND locked=0 AND date(starts_at,'localtime')=?1",
-        [&date],
+        "DELETE FROM planned_blocks WHERE source='generated' AND locked=0 AND date(starts_at,'localtime') BETWEEN date(?1) AND date(?2)",
+        rusqlite::params![start_date, end_date],
     ).map_err(|e| e.to_string())?;
+
     for block in proposals {
         if block.ends_at <= block.starts_at {
             return Err("A proposed study block has an invalid time range.".into());
+        }
+        let block_is_in_range: i64 = transaction.query_row(
+            "SELECT CASE WHEN date(?1,'localtime') BETWEEN date(?2) AND date(?3) AND date(?4,'localtime') BETWEEN date(?2) AND date(?3) THEN 1 ELSE 0 END",
+            rusqlite::params![block.starts_at, start_date, end_date, block.ends_at],
+            |row| row.get(0),
+        ).map_err(|e| e.to_string())?;
+        if block_is_in_range != 1 {
+            return Err("A proposed study block falls outside the selected planning range.".into());
         }
         transaction.execute(
             "INSERT INTO planned_blocks(id,title,block_type,task_id,exam_topic_id,subject_id,starts_at,ends_at,status,locked,source) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,'planned',?9,?10)",
             rusqlite::params![block.id,block.title,block.block_type,block.task_id,block.exam_topic_id,block.subject_id,block.starts_at,block.ends_at,block.locked,block.source],
         ).map_err(|e| format!("Could not apply the proposed plan: {e}"))?;
     }
+
     transaction.commit().map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -143,7 +167,13 @@ pub fn run() {
                 .add_migrations("sqlite:studyflow.db", migrations)
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![restore_backup, apply_generated_plan])
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![
+            restore_backup,
+            apply_generated_plan,
+            connections::open_external_url,
+            connections::check_connectivity
+        ])
         .run(tauri::generate_context!())
         .expect("error while running StudyFlow");
 }
