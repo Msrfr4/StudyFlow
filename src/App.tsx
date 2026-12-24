@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ElementType, ReactNode } from "react";
 import {
   Activity, AlarmClock, ArrowRight, ArrowUpRight, BookOpen, CalendarDays,
@@ -12,7 +12,9 @@ import {
   listLectures, listSubjects, listTasks, listSubtasks, deleteSubtask, saveExam, saveFocusSession, saveHabit, saveLecture,
   saveSubject, saveTask, saveExamTopic, saveSubtask, setSetting, setTaskStatus, toggleExamTopic, toggleHabit, toggleSubtask,
 } from "./lib/db";
-import { buildAvailability, generateStudyPlan } from "./engine/scheduler.js";
+import { buildAvailability, generateStudyPlan, generateStudyWeek } from "./engine/scheduler.js";
+import { createSoundscape, SOUNDSCAPES } from "./engine/soundscape.js";
+import type { SoundscapeHandle, SoundscapeProfile } from "./engine/soundscape.js";
 import { checkpointFocusState, recoverFocusState } from "./engine/focus.js";
 import { daysUntil, formatDate, formatDuration, formatTime, localDateKey, formatClock } from "./lib/format";
 import type { Exam, ExamTopic, FocusSession, Habit, Lecture, PlannedBlock, ScheduleProposal, Settings, Subject, Subtask, Task } from "./lib/types";
@@ -40,6 +42,7 @@ function readFocus(): FocusState | null {
     return recoverFocusState(JSON.parse(raw) as FocusState) as FocusState | null;
   } catch { return null; }
 }
+function dateAfter(date:string,days:number):string{const value=new Date(`${date}T12:00:00`);value.setDate(value.getDate()+days);return localDateKey(value);}
 function titleFor(page: Page): string { return page === "settings" ? "Settings" : NAV.find(item=>item.id===page)?.label || "Dashboard"; }
 
 export default function App() {
@@ -66,6 +69,8 @@ export default function App() {
   const [now,setNow]=useState(Date.now());
   const [search,setSearch]=useState("");
   const [planningDate,setPlanningDate]=useState(localDateKey());
+  const [planningMode,setPlanningMode]=useState<"day"|"week">("day");
+  const [dailySummaries,setDailySummaries]=useState<{date:string;plannedMinutes:number;sessionCount:number;unscheduledMinutes:number}[]>([]);
 
   const refresh=useCallback(async()=>{
     const [s,t,st,e,b,l,h,f,a,prefs]=await Promise.all([listSubjects(),listTasks(),listSubtasks(),listExams(),listBlocks(),listLectures(),listHabits(),listFocusSessions(),getAnalytics(),getSettings()]);
@@ -124,7 +129,26 @@ export default function App() {
     const result=generateStudyPlan({date,tasks:currentTasks,examTopics:topicWork,availability,busyBlocks,sessionMinutes:settings.preferred_session_minutes,breakMinutes:settings.short_break_minutes,maxDailyMinutes:settings.daily_goal_minutes});
     setProposal(result.proposals);setProposalNote(result.proposals.length?`${formatDuration(result.plannedMinutes)} planned across ${result.sessionCount} focus sessions. ${result.remainingTasks.length?`${result.remainingTasks.length} task or exam topic(s) still need time.`:"All selected work fits."}`:"No study sessions could be placed. Check your availability and unfinished tasks.");
   }
-  async function applyPlan(){await applyGeneratedBlocks(planningDate,proposal);setProposal([]);setProposalNote("Your study plan has been saved to the calendar.");await refresh();}
+  async function generateWeekPlan(startDate=planningDate){
+    setPlanningDate(startDate);
+    const topicWork=exams.flatMap(exam=>{
+      const topics=examTopics[exam.id]||[];
+      const work=topics.length?topics.filter(topic=>!topic.completed):[{id:`exam-prep-${exam.id}`,exam_id:exam.id,title:"General preparation",estimate_minutes:exam.preparation_minutes,difficulty:exam.difficulty,importance:exam.importance,completed:0,virtual:true}];
+      return work.map(topic=>({...topic,exam_title:exam.title,exam_starts_at:exam.starts_at,subject_id:exam.subject_id}));
+    });
+    const result=generateStudyWeek({startDate,days:7,tasks:currentTasks,examTopics:topicWork,settings,lectures,existingBlocks:blocks});
+    setProposal(result.proposals);setDailySummaries(result.dailySummaries);
+    setProposalNote(result.proposals.length
+      ? `${formatDuration(result.plannedMinutes)} planned across 7 days and ${result.sessionCount} focus sessions. ${result.unscheduledMinutes?`${formatDuration(result.unscheduledMinutes)} still needs time.`:"All selected work fits inside this week."}`
+      : "No sessions could be placed. Review your available days and unfinished work.");
+  }
+  async function applyPlan(){
+    const endDate=planningMode==="week"?dateAfter(planningDate,6):planningDate;
+    await applyGeneratedBlocks(planningDate,endDate,proposal);
+    setProposal([]);setDailySummaries([]);
+    setProposalNote(planningMode==="week"?"Your weekly study plan has been saved to the calendar.":"Your study plan has been saved to the calendar.");
+    await refresh();
+  }
   async function updateSettings(key:string,value:string){await setSetting(key,value);setSettings(await getSettings());}
   async function handleExport(){
     const backup=await exportWorkspace();const blob=new Blob([JSON.stringify(backup,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const anchor=document.createElement("a");anchor.href=url;anchor.download=`StudyFlow-backup-${localDateKey()}.json`;anchor.click();URL.revokeObjectURL(url);
@@ -155,12 +179,12 @@ export default function App() {
       </header>
       <div className="page-scroll">
         {page==="dashboard"&&<Dashboard tasks={tasks} subtasks={subtasks} subjects={subjects} exams={exams} sessions={sessions} settings={settings} onNavigate={setPage} onAddTask={openNewTask} onEditTask={openEditTask} onDeleteSubtask={handleDeleteSubtask} onAddSubject={()=>setModal("subject")} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDemo={handleCreateDemo} onFocus={()=>setPage("focus")}/>}
-        {page==="planner"&&<Planner tasks={currentTasks} settings={settings} blocks={blocks} proposals={proposal} note={proposalNote} date={planningDate} onDateChange={date=>{setPlanningDate(date);setProposal([]);setProposalNote("");}} onGenerate={generatePlan} onApply={applyPlan} onClear={()=>{setProposal([]);setProposalNote("");}}/>}
+        {page==="planner"&&<Planner tasks={currentTasks} settings={settings} blocks={blocks} proposals={proposal} note={proposalNote} date={planningDate} mode={planningMode} dailySummaries={dailySummaries} onModeChange={mode=>{setPlanningMode(mode);setProposal([]);setDailySummaries([]);setProposalNote("");}} onDateChange={date=>{setPlanningDate(date);setProposal([]);setDailySummaries([]);setProposalNote("");}} onGenerate={date=>planningMode==="week"?generateWeekPlan(date||planningDate):generatePlan(date)} onApply={applyPlan} onClear={()=>{setProposal([]);setDailySummaries([]);setProposalNote("");}}/>}
         {page==="calendar"&&<CalendarPage blocks={blocks} lectures={lectures} onAddLecture={()=>setModal("lecture")}/>}
         {page==="tasks"&&<TasksPage tasks={tasks} subtasks={subtasks} subjects={subjects} search={search} onSearch={setSearch} onAdd={openNewTask} onEdit={openEditTask} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDeleteSubtask={handleDeleteSubtask} onDelete={async id=>{if(confirm("Delete this task and all of its steps?")){await deleteTask(id);await refresh();}}}/>}
         {page==="subjects"&&<SubjectsPage subjects={subjects} tasks={tasks} onAdd={()=>setModal("subject")} onDelete={async id=>{if(confirm("Delete this subject? Related tasks will remain but become unassigned.")){await deleteSubject(id);await refresh();}}}/>}
         {page==="exams"&&<ExamsPage exams={exams} topics={examTopics} onAdd={()=>setModal("exam")} onAddTopic={examId=>{setSelectedExamId(examId);setModal("topic");}} onToggleTopic={handleToggleTopic}/> }
-        {page==="focus"&&<FocusPage focus={{...focus,elapsedSeconds:focusElapsed}} remaining={focusRemaining} tasks={currentTasks} sessions={sessions} onStart={startFocus} onPause={pauseFocus} onResume={resumeFocus} onFinish={finishFocus} onDiscard={discardFocus} onTask={taskId=>setFocus(current=>({...current,taskId}))} onMode={mode=>setFocus(current=>({...current,mode,targetSeconds:mode==="pomodoro"?25*60:mode==="deep"?50*60:mode==="short"?settings.short_break_minutes*60:mode==="long"?settings.long_break_minutes*60:current.targetSeconds}))}/>}
+        {page==="focus"&&<FocusPage focus={{...focus,elapsedSeconds:focusElapsed}} remaining={focusRemaining} tasks={currentTasks} sessions={sessions} onStart={startFocus} onPause={pauseFocus} onResume={resumeFocus} onFinish={finishFocus} onDiscard={discardFocus} onTask={taskId=>setFocus(current=>({...current,taskId}))} onMode={mode=>setFocus(current=>({...current,mode,targetSeconds:mode==="pomodoro"?25*60:mode==="deep"?50*60:mode==="short"?settings.short_break_minutes*60:settings.long_break_minutes*60}))} onDuration={minutes=>setFocus(current=>({...current,targetSeconds:minutes*60}))}/>}
         {page==="habits"&&<HabitsPage habits={habits} onAdd={()=>setModal("habit")} onToggle={async(habit,checked)=>{await toggleHabit(habit.id,checked);await refresh();}}/>}
         {page==="statistics"&&<StatisticsPage analytics={analytics} sessions={sessions}/>}
         {page==="settings"&&<SettingsPage settings={settings} onUpdate={updateSettings} onDemo={handleCreateDemo} onExport={handleExport} onImport={handleImport}/>}
