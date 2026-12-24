@@ -174,3 +174,130 @@ export function buildAvailability(date, settings, lectures = [], existingBlocks 
   }
   return { availability, busyBlocks };
 }
+
+
+function dateKeyFromLocal(value) {
+  const year = value.getFullYear();
+  const month = String(value.getMonth() + 1).padStart(2, "0");
+  const day = String(value.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function addCalendarDays(date, offset) {
+  const value = new Date(`${date}T12:00:00`);
+  value.setDate(value.getDate() + offset);
+  return dateKeyFromLocal(value);
+}
+
+/**
+ * Builds a multi-day plan while carrying task and exam-topic progress forward.
+ * Existing manual and locked blocks remain busy time; only generated proposals
+ * are returned, leaving the caller to request explicit approval before saving.
+ */
+export function generateStudyWeek({
+  startDate,
+  days = 7,
+  tasks,
+  examTopics = [],
+  settings,
+  lectures = [],
+  existingBlocks = [],
+}) {
+  if (!startDate || !Array.isArray(tasks) || !Array.isArray(examTopics) || !settings) {
+    throw new Error("A start date, tasks, exam topics, and study settings are required.");
+  }
+  const dayCount = Math.max(1, Math.min(14, Math.floor(Number(days) || 7)));
+  const taskRemainders = tasks.map(task => ({
+    ...task,
+    remainingMinutes: Math.max(0, Number(task.estimate_minutes || 0) - Number(task.actual_minutes || 0)),
+  }));
+  const topicRemainders = examTopics.map(topic => ({
+    ...topic,
+    remainingMinutes: Math.max(0, Number(topic.estimate_minutes || 0)),
+  }));
+  const proposals = [];
+  const dailySummaries = [];
+  let totalPlannedMinutes = 0;
+  let totalSessions = 0;
+
+  for (let offset = 0; offset < dayCount; offset += 1) {
+    const date = addCalendarDays(startDate, offset);
+    const dayTasks = taskRemainders.filter(task => task.remainingMinutes > 0).map(task => ({
+      ...task,
+      actual_minutes: Math.max(0, Number(task.estimate_minutes || 0) - task.remainingMinutes),
+    }));
+    const dayTopics = topicRemainders.filter(topic => topic.remainingMinutes > 0)
+      .filter(topic => !topic.exam_starts_at || dateKeyFromLocal(new Date(topic.exam_starts_at)) >= date)
+      .map(topic => ({ ...topic, estimate_minutes: topic.remainingMinutes }));
+
+    const dayBlocks = existingBlocks.filter(block => dateKeyFromLocal(new Date(block.starts_at)) === date);
+    const { availability, busyBlocks } = buildAvailability(
+      date,
+      settings,
+      lectures,
+      dayBlocks.filter(block => Number(block.locked) === 1 || block.source !== "generated"),
+      [],
+    );
+
+    const result = generateStudyPlan({
+      date,
+      tasks: dayTasks,
+      examTopics: dayTopics,
+      availability,
+      busyBlocks,
+      sessionMinutes: settings.preferred_session_minutes || 45,
+      breakMinutes: settings.short_break_minutes || 10,
+      maxDailyMinutes: settings.daily_goal_minutes || 180,
+    });
+
+    for (const block of result.proposals) {
+      proposals.push(block);
+      if (block.block_type !== "study") continue;
+      const minutes = minutesBetween(new Date(block.starts_at), new Date(block.ends_at));
+      if (block.task_id) {
+        const task = taskRemainders.find(item => item.id === block.task_id);
+        if (task) task.remainingMinutes = Math.max(0, task.remainingMinutes - minutes);
+      }
+      if (block.exam_topic_id) {
+        const topic = topicRemainders.find(item => item.id === block.exam_topic_id);
+        if (topic) topic.remainingMinutes = Math.max(0, topic.remainingMinutes - minutes);
+      }
+    }
+
+    totalPlannedMinutes += result.plannedMinutes;
+    totalSessions += result.sessionCount;
+    dailySummaries.push({
+      date,
+      plannedMinutes: result.plannedMinutes,
+      sessionCount: result.sessionCount,
+      unscheduledMinutes: result.unscheduledMinutes,
+    });
+  }
+
+  const remainingTasks = taskRemainders.filter(task => task.remainingMinutes > 0).map(task => ({
+    id: task.id,
+    kind: "task",
+    title: task.title,
+    remainingMinutes: task.remainingMinutes,
+    score: scoreTask({ ...task, actual_minutes: Number(task.estimate_minutes || 0) - task.remainingMinutes }, at(startDate, "00:00")),
+  }));
+  const remainingTopics = topicRemainders.filter(topic => topic.remainingMinutes > 0).map(topic => ({
+    id: topic.id,
+    kind: "exam_topic",
+    title: topic.title,
+    remainingMinutes: topic.remainingMinutes,
+    score: scoreExamTopic(topic, { starts_at: topic.exam_starts_at }, at(startDate, "00:00")),
+  }));
+
+  return {
+    proposals,
+    dailySummaries,
+    plannedMinutes: totalPlannedMinutes,
+    sessionCount: totalSessions,
+    remainingTasks: [...remainingTasks, ...remainingTopics],
+    unscheduledMinutes: [...remainingTasks, ...remainingTopics].reduce((sum, item) => sum + item.remainingMinutes, 0),
+    startDate,
+    endDate: addCalendarDays(startDate, dayCount),
+    days: dayCount,
+  };
+}
