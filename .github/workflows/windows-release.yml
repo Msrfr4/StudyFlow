@@ -34,6 +34,11 @@ jobs:
       - name: Set up stable Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Configure MSVC x64 developer environment
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756
+        with:
+          arch: x64
+
       - name: Show build toolchain
         shell: pwsh
         run: |
@@ -41,8 +46,20 @@ jobs:
           npm --version
           rustc --version
           cargo --version
-          where.exe link.exe
-          where.exe cl.exe
+
+          $cl = (Get-Command cl.exe -ErrorAction Stop).Source
+          $link = (Get-Command link.exe -ErrorAction Stop).Source
+
+          Write-Host "MSVC compiler: $cl"
+          Write-Host "MSVC linker: $link"
+
+          if ($cl -notmatch '[\\/]VC[\\/]Tools[\\/]MSVC[\\/]') {
+            throw "cl.exe did not resolve to the Microsoft Visual C++ toolchain: $cl"
+          }
+
+          if ($link -notmatch '[\\/]VC[\\/]Tools[\\/]MSVC[\\/]') {
+            throw "link.exe did not resolve to the Microsoft Visual C++ toolchain: $link"
+          }
 
       - name: Install JavaScript dependencies
         run: npm install --no-audit --no-fund
