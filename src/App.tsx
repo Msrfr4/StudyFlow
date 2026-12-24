@@ -4,7 +4,7 @@ import {
   Activity, AlarmClock, ArrowRight, ArrowUpRight, BookOpen, CalendarDays,
   Check, CheckCircle2, ChevronDown, Circle, Clock3, Download, Flame,
   GraduationCap, Headphones, LayoutDashboard, ListChecks, Moon, MoreHorizontal, Pencil, Plus, Settings2,
-  Sparkles, Sun, Target, Trash2, TrendingUp, X, Zap,
+  Sparkles, Sun, Target, Trash2, TrendingUp, X, Zap, UserRound, Wifi, WifiOff, ExternalLink, Music,
 } from "lucide-react";
 import {
   applyGeneratedBlocks, createDemoData, deleteSubject, deleteTask, exportWorkspace, getAnalytics,
@@ -16,6 +16,8 @@ import { buildAvailability, generateStudyPlan, generateStudyWeek } from "./engin
 import { createSoundscape, SOUNDSCAPES } from "./engine/soundscape.js";
 import type { SoundscapeHandle, SoundscapeProfile } from "./engine/soundscape.js";
 import { checkpointFocusState, recoverFocusState } from "./engine/focus.js";
+import { connectGoogleAccount, openExternalUrl, validateYouTubeUrl } from "./lib/integrations";
+import type { GoogleProfile } from "./lib/integrations";
 import { daysUntil, formatDate, formatDuration, formatTime, localDateKey, formatClock } from "./lib/format";
 import type { Exam, ExamTopic, FocusSession, Habit, Lecture, PlannedBlock, ScheduleProposal, Settings, Subject, Subtask, Task } from "./lib/types";
 
@@ -30,7 +32,7 @@ const NAV = [
   { id: "habits", label: "Habits", icon: Flame, group: "Productivity" },
   { id: "statistics", label: "Statistics", icon: TrendingUp, group: "Productivity" },
 ];
-type Page = typeof NAV[number]["id"] | "settings";
+type Page = typeof NAV[number]["id"] | "settings" | "profile";
 type Modal = "task" | "subject" | "exam" | "lecture" | "habit" | "topic" | null;
 type FocusState = { taskId: string; mode: string; targetSeconds: number; elapsedSeconds: number; running: boolean; startedAt: number | null; firstStartedAt: number | null; needsRecovery?: boolean; recoveryGapSeconds?: number };
 const defaultSettings: Settings = { theme: "dark", daily_goal_minutes: 180, preferred_session_minutes: 45, short_break_minutes: 10, long_break_minutes: 20, available_days: [1,2,3,4,5,6], availability_start: "16:00", availability_end: "22:00" };
@@ -43,7 +45,7 @@ function readFocus(): FocusState | null {
   } catch { return null; }
 }
 function dateAfter(date:string,days:number):string{const value=new Date(`${date}T12:00:00`);value.setDate(value.getDate()+days);return localDateKey(value);}
-function titleFor(page: Page): string { return page === "settings" ? "Settings" : NAV.find(item=>item.id===page)?.label || "Dashboard"; }
+function titleFor(page: Page): string { return page === "settings" ? "Settings" : page === "profile" ? "Profile & connections" : NAV.find(item=>item.id===page)?.label || "Dashboard"; }
 
 export default function App() {
   const [page,setPage]=useState<Page>("dashboard");
@@ -71,6 +73,11 @@ export default function App() {
   const [planningDate,setPlanningDate]=useState(localDateKey());
   const [planningMode,setPlanningMode]=useState<"day"|"week">("day");
   const [dailySummaries,setDailySummaries]=useState<{date:string;plannedMinutes:number;sessionCount:number;unscheduledMinutes:number}[]>([]);
+  const [googleProfile,setGoogleProfile]=useState<GoogleProfile|null>(()=>{try{const raw=localStorage.getItem("studyflow-google-profile");return raw?JSON.parse(raw) as GoogleProfile:null;}catch{return null;}});
+  const [googleClientId,setGoogleClientId]=useState(()=>localStorage.getItem("studyflow-google-client-id")||"");
+  const [profileBusy,setProfileBusy]=useState(false);
+  const [profileError,setProfileError]=useState("");
+  const [isOnline,setIsOnline]=useState(()=>navigator.onLine);
 
   const refresh=useCallback(async()=>{
     const [s,t,st,e,b,l,h,f,a,prefs]=await Promise.all([listSubjects(),listTasks(),listSubtasks(),listExams(),listBlocks(),listLectures(),listHabits(),listFocusSessions(),getAnalytics(),getSettings()]);
@@ -89,6 +96,7 @@ export default function App() {
   const persistenceBucket=Math.floor(now/5000);
   useEffect(()=>{const snapshot=focus.running?checkpointFocusState(focus,Date.now()):focus;localStorage.setItem("studyflow-focus",JSON.stringify(snapshot));},[focus,persistenceBucket]);
   useEffect(()=>{document.documentElement.dataset.theme=settings.theme;},[settings.theme]);
+  useEffect(()=>{const online=()=>setIsOnline(true);const offline=()=>setIsOnline(false);window.addEventListener("online",online);window.addEventListener("offline",offline);return()=>{window.removeEventListener("online",online);window.removeEventListener("offline",offline);};},[]);
 
   async function handleCreateDemo(){try{await createDemoData();await refresh();}catch(e){setError(String(e));}}
   async function handleSaveTask(data:Partial<Task>&Pick<Task,"title">){await saveTask(selectedTask?{...selectedTask,...data,id:selectedTask.id}:data);setModal(null);setSelectedTask(null);await refresh();}
@@ -150,6 +158,12 @@ export default function App() {
     await refresh();
   }
   async function updateSettings(key:string,value:string){await setSetting(key,value);setSettings(await getSettings());}
+  function saveGoogleClientId(value:string){setGoogleClientId(value);localStorage.setItem("studyflow-google-client-id",value.trim());}
+  async function handleGoogleConnect(){setProfileBusy(true);setProfileError("");try{const profile=await connectGoogleAccount(googleClientId.trim());localStorage.setItem("studyflow-google-profile",JSON.stringify(profile));setGoogleProfile(profile);}catch(error){setProfileError(error instanceof Error?error.message:String(error));}finally{setProfileBusy(false);}}
+  function handleGoogleDisconnect(){localStorage.removeItem("studyflow-google-profile");setGoogleProfile(null);setProfileError("");}
+  async function handleOpenMusic(url?:string){await openExternalUrl(url?validateYouTubeUrl(url):"https://music.youtube.com/");}
+  async function handleOpenCalendar(){await openExternalUrl("https://calendar.google.com/");}
+  async function handleOpenGoogleConsole(){await openExternalUrl("https://console.cloud.google.com/auth/clients");}
   async function handleExport(){
     const backup=await exportWorkspace();const blob=new Blob([JSON.stringify(backup,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const anchor=document.createElement("a");anchor.href=url;anchor.download=`StudyFlow-backup-${localDateKey()}.json`;anchor.click();URL.revokeObjectURL(url);
   }
@@ -168,6 +182,7 @@ export default function App() {
       { ["Workspace","Academic","Productivity"].map(group=><div className="nav-group" key={group}><div className="nav-label">{group}</div>{NAV.filter(item=>item.group===group).map(item=>{const Icon=item.icon;return <button key={item.id} className={`nav-item ${page===item.id?"active":""}`} onClick={()=>setPage(item.id as Page)}><Icon size={17}/><span>{item.label}</span>{item.id==="tasks"&&currentTasks.length>0&&<small>{currentTasks.length}</small>}</button>;})}</div>) }
       <div className="sidebar-spacer"/>
       <div className="sidebar-goal"><div className="goal-top"><span>Daily focus goal</span><Target size={15}/></div><strong>{formatDuration(settings.daily_goal_minutes)}</strong><div className="goal-meter"><span style={{width:`${Math.min(100,(sessions.filter(s=>localDateKey(new Date(s.started_at))===localDateKey()&&["pomodoro","deep"].includes(s.mode)).reduce((sum,s)=>sum+s.elapsed_seconds,0)/60/settings.daily_goal_minutes)*100)}%`}}/></div><small>Build a little momentum today.</small></div>
+      <button className={`nav-item settings-link ${page==="profile"?"active":""}`} onClick={()=>setPage("profile")}><UserRound size={17}/><span>Profile & connections</span>{googleProfile&&<span className="connection-indicator"/>}</button>
       <button className={`nav-item settings-link ${page==="settings"?"active":""}`} onClick={()=>setPage("settings")}><Settings2 size={17}/><span>Settings</span></button>
       <div className="sidebar-foot"><span className="status-dot"/> All data stays on this device</div>
     </aside>
@@ -175,7 +190,7 @@ export default function App() {
     <main className="main-area">
       <header className="topbar">
         <div className="breadcrumb"><span>StudyFlow</span><span className="crumb-slash">/</span><strong>{titleFor(page)}</strong></div>
-        <div className="top-actions"><div className="date-chip"><CalendarDays size={15}/>{new Intl.DateTimeFormat("en-US",{weekday:"short",month:"short",day:"numeric"}).format(new Date())}</div><button className="icon-button" title="Toggle theme" onClick={()=>updateSettings("theme",settings.theme==="dark"?"light":"dark")}>{settings.theme==="dark"?<Sun size={17}/>:<Moon size={17}/>}</button><div className="avatar-button" title="Local workspace" aria-label="Local workspace">S</div></div>
+        <div className="top-actions"><div className="date-chip"><CalendarDays size={15}/>{new Intl.DateTimeFormat("en-US",{weekday:"short",month:"short",day:"numeric"}).format(new Date())}</div><button className="icon-button" title="Toggle theme" onClick={()=>updateSettings("theme",settings.theme==="dark"?"light":"dark")}>{settings.theme==="dark"?<Sun size={17}/>:<Moon size={17}/>}</button><button className="avatar-button" title="Open profile" aria-label="Open profile" onClick={()=>setPage("profile")}>{googleProfile?.picture?<img src={googleProfile.picture} alt=""/>:(googleProfile?.name?.trim()?.[0]||"S").toUpperCase()}</button></div>
       </header>
       <div className="page-scroll">
         {page==="dashboard"&&<Dashboard tasks={tasks} subtasks={subtasks} subjects={subjects} exams={exams} sessions={sessions} settings={settings} onNavigate={setPage} onAddTask={openNewTask} onEditTask={openEditTask} onDeleteSubtask={handleDeleteSubtask} onAddSubject={()=>setModal("subject")} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDemo={handleCreateDemo} onFocus={()=>setPage("focus")}/>}
@@ -187,7 +202,7 @@ export default function App() {
         {page==="focus"&&<FocusPage focus={{...focus,elapsedSeconds:focusElapsed}} remaining={focusRemaining} tasks={currentTasks} sessions={sessions} onStart={startFocus} onPause={pauseFocus} onResume={resumeFocus} onFinish={finishFocus} onDiscard={discardFocus} onTask={taskId=>setFocus(current=>({...current,taskId}))} onMode={mode=>setFocus(current=>({...current,mode,targetSeconds:mode==="pomodoro"?25*60:mode==="deep"?50*60:mode==="short"?settings.short_break_minutes*60:settings.long_break_minutes*60}))} onDuration={minutes=>setFocus(current=>({...current,targetSeconds:minutes*60}))}/>}
         {page==="habits"&&<HabitsPage habits={habits} onAdd={()=>setModal("habit")} onToggle={async(habit,checked)=>{await toggleHabit(habit.id,checked);await refresh();}}/>}
         {page==="statistics"&&<StatisticsPage analytics={analytics} sessions={sessions}/>}
-        {page==="settings"&&<SettingsPage settings={settings} onUpdate={updateSettings} onDemo={handleCreateDemo} onExport={handleExport} onImport={handleImport}/>}
+        {page==="settings"&&<SettingsPage settings={settings} onUpdate={updateSettings} onDemo={handleCreateDemo} onExport={handleExport} onImport={handleImport}/>}\n        {page==="profile"&&<ProfilePage profile={googleProfile} clientId={googleClientId} online={isOnline} busy={profileBusy} error={profileError} onClientId={saveGoogleClientId} onConnect={handleGoogleConnect} onDisconnect={handleGoogleDisconnect} onOpenMusic={handleOpenMusic} onOpenCalendar={handleOpenCalendar} onOpenGoogleConsole={handleOpenGoogleConsole}/>}
       </div>
     </main>
     {modal&&<Modal title={{task:selectedTask?"Edit task":"Create a task",subject:"Add a subject",exam:"Add an exam",lecture:"Add a lecture",habit:"Create a habit",topic:"Add an exam topic"}[modal]} onClose={()=>{setModal(null);setSelectedTask(null);}}>
@@ -332,8 +347,8 @@ function FocusPage({focus,remaining,tasks,sessions,onStart,onPause,onResume,onFi
   <aside className="focus-side">
    <section className="panel ambience-panel">
     <div className="ambience-heading"><div><div className="eyebrow">SET THE ATMOSPHERE</div><h3>Ambient soundscapes</h3></div><div className={`ambience-status ${soundOn?"on":""}`}>{soundOn?"ON":"OFF"}</div></div>
-    <p className="ambience-copy">Original sounds generated on your device. No streaming, downloads, or internet needed.</p>
-    <div className="soundscape-grid">{SOUNDSCAPES.map(profile=><button key={profile.id} className={`soundscape-choice ${soundProfile===profile.id?"selected":""}`} onClick={()=>chooseAmbience(profile.id)}><span className={`soundscape-art ${profile.id}`}>{profile.id==="rain"?"☔":profile.id==="ocean"?"〰":profile.id==="forest"?"✳":"♫"}</span><strong>{profile.label}</strong><small>{profile.subtitle}</small></button>)}</div>
+    <p className="ambience-copy">Original sounds generated on your device, including a gentle piano. No streaming or downloads needed.</p>
+    <div className="soundscape-grid">{SOUNDSCAPES.map(profile=><button key={profile.id} className={`soundscape-choice ${soundProfile===profile.id?"selected":""}`} onClick={()=>chooseAmbience(profile.id)}><span className={`soundscape-art ${profile.id}`}>{profile.id==="rain"?"☔":profile.id==="ocean"?"〰":profile.id==="forest"?"✳":profile.id==="piano"?"♬":"♫"}</span><strong>{profile.label}</strong><small>{profile.subtitle}</small></button>)}</div>
     <div className="ambience-controls"><button className={`ambience-toggle ${soundOn?"playing":""}`} onClick={toggleAmbience}>{soundOn?<><span>Ⅱ</span> Stop ambience</>:<><span>▶</span> Play ambience</>}</button><label className="volume-control"><span>Volume</span><input type="range" min="0" max="70" step="1" value={Math.round(volume*100)} onChange={e=>changeVolume(Number(e.target.value)/100)}/><strong>{Math.round(volume*100)}%</strong></label></div>
     {audioError&&<div className="audio-error">{audioError}</div>}
     <div className="audio-footnote"><Headphones size={13}/> Sound stops automatically when you leave Focus Room.</div>
@@ -366,7 +381,42 @@ function SettingsPage({settings,onUpdate,onDemo,onExport,onImport}:{settings:Set
  return <><PageHeading eyebrow="MAKE STUDYFLOW YOURS" title="Settings" description="Set a study rhythm that fits your real life."/><div className="settings-layout"><section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><Target size={18}/></div><div><h2>Study preferences</h2><p>These values guide your automatic study plans.</p></div></div><div className="settings-row"><div><strong>Daily focus goal</strong><span>Your target for recorded study time.</span></div><select value={settings.daily_goal_minutes} onChange={e=>onUpdate("daily_goal_minutes",e.target.value)}><option value="60">1 hour</option><option value="120">2 hours</option><option value="180">3 hours</option><option value="240">4 hours</option><option value="300">5 hours</option><option value="360">6 hours</option></select></div><div className="settings-row"><div><strong>Preferred focus session</strong><span>How long a typical study block should be.</span></div><select value={settings.preferred_session_minutes} onChange={e=>onUpdate("preferred_session_minutes",e.target.value)}><option value="25">25 minutes</option><option value="40">40 minutes</option><option value="45">45 minutes</option><option value="50">50 minutes</option><option value="60">60 minutes</option></select></div><div className="settings-row"><div><strong>Short break</strong><span>Recovery time between focus blocks.</span></div><select value={settings.short_break_minutes} onChange={e=>onUpdate("short_break_minutes",e.target.value)}><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option></select></div><div className="settings-row"><div><strong>Long break</strong><span>Longer recovery after several sessions.</span></div><select value={settings.long_break_minutes} onChange={e=>onUpdate("long_break_minutes",e.target.value)}><option value="15">15 minutes</option><option value="20">20 minutes</option><option value="30">30 minutes</option></select></div></section>
  <section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><CalendarDays size={18}/></div><div><h2>Available study hours</h2><p>The scheduler will only place sessions inside this window.</p></div></div><div className="settings-row"><div><strong>Start time</strong><span>Your usual earliest study time.</span></div><input type="time" value={settings.availability_start} onChange={e=>onUpdate("availability_start",e.target.value)}/></div><div className="settings-row"><div><strong>End time</strong><span>Your usual latest study time.</span></div><input type="time" value={settings.availability_end} onChange={e=>onUpdate("availability_end",e.target.value)}/></div><div className="settings-row days-setting"><div><strong>Available days</strong><span>Choose the days the planner can use.</span></div><div className="day-toggles">{["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map((day,i)=><button key={day} className={settings.available_days.includes(i)?"selected":""} onClick={()=>{const next=settings.available_days.includes(i)?settings.available_days.filter(x=>x!==i):[...settings.available_days,i].sort();onUpdate("available_days",JSON.stringify(next));}}>{day}</button>)}</div></div></section>
  <section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><Moon size={18}/></div><div><h2>Appearance</h2><p>Choose a comfortable look for your workspace.</p></div></div><div className="theme-choice"><button className={settings.theme==="dark"?"selected":""} onClick={()=>onUpdate("theme","dark")}><Moon size={18}/><strong>Dark</strong><span>Soft contrast for evening study.</span></button><button className={settings.theme==="light"?"selected":""} onClick={()=>onUpdate("theme","light")}><Sun size={18}/><strong>Light</strong><span>Bright and clear during the day.</span></button></div></section>
- <section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><Download size={18}/></div><div><h2>Workspace data</h2><p>Your records are stored locally in SQLite on this device.</p></div></div><div className="settings-row"><div><strong>Back up your workspace</strong><span>Export subjects, tasks, exams, sessions, habits, and preferences to a portable JSON file.</span></div><button className="button secondary small" onClick={onExport}><Download size={14}/> Export backup</button></div><div className="settings-row"><div><strong>Restore a backup</strong><span>Restore a previous StudyFlow backup. This replaces the current workspace.</span></div><label className="button secondary small">Import backup<input type="file" accept="application/json,.json" hidden onChange={e=>{const file=e.target.files?.[0];if(file)onImport(file);e.currentTarget.value="";}}/></label></div><div className="settings-row"><div><strong>Explore sample data</strong><span>Add sample subjects, tasks, and habits to understand the workflow. Only works when the workspace is empty.</span></div><button className="button secondary small" onClick={onDemo}>Load sample data</button></div><div className="privacy-note"><ShieldIcon/> No account is required. Core planning and focus features work offline.</div></section></div></>;
+ <section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><Download size={18}/></div><div><h2>Workspace data</h2><p>Your records are stored locally in SQLite on this device.</p></div></div><div className="settings-row"><div><strong>Back up your workspace</strong><span>Export subjects, tasks, exams, sessions, habits, and preferences to a portable JSON file.</span></div><button className="button secondary small" onClick={onExport}><Download size={14}/> Export backup</button></div><div className="settings-row"><div><strong>Restore a backup</strong><span>Restore a previous StudyFlow backup. This replaces the current workspace.</span></div><label className="button secondary small">Import backup<input type="file" accept="application/json,.json" hidden onChange={e=>{const file=e.target.files?.[0];if(file)onImport(file);e.currentTarget.value="";}}/></label></div><div className="settings-row"><div><strong>Explore sample data</strong><span>Add sample subjects, tasks, and habits to understand the workflow. Only works when the workspace is empty.</span></div><button className="button secondary small" onClick={onDemo}>Load sample data</button></div><div className="privacy-note"><ShieldIcon/> Google sign-in is optional. Core planning and focus features continue to work offline.</div></section></div></>;
+}
+
+function ProfilePage({profile,clientId,online,busy,error,onClientId,onConnect,onDisconnect,onOpenMusic,onOpenCalendar,onOpenGoogleConsole}:{profile:GoogleProfile|null;clientId:string;online:boolean;busy:boolean;error:string;onClientId:(value:string)=>void;onConnect:()=>void;onDisconnect:()=>void;onOpenMusic:(url?:string)=>void;onOpenCalendar:()=>void;onOpenGoogleConsole:()=>void}){
+ const [playlist,setPlaylist]=useState(()=>localStorage.getItem("studyflow-youtube-playlist")||"");
+ const [playlistMessage,setPlaylistMessage]=useState("");
+ function savePlaylist(){try{const normalized=validateYouTubeUrl(playlist);localStorage.setItem("studyflow-youtube-playlist",normalized);setPlaylist(normalized);setPlaylistMessage("Playlist link saved on this device.");}catch(e){setPlaylistMessage(e instanceof Error?e.message:"Enter a valid YouTube Music or YouTube playlist URL.");}}
+ return <>
+  <PageHeading eyebrow="YOUR PERSONAL SPACE" title="Profile & connections" description="Choose which online services StudyFlow can work with. Your study workspace remains local and yours."/>
+  <section className="profile-hero panel"><div className="profile-avatar">{profile?.picture?<img src={profile.picture} alt="Google profile"/>:<UserRound size={27}/>}</div><div className="profile-identity"><div className="eyebrow">STUDYFLOW PROFILE</div><h2>{profile?.name||"Your personal workspace"}</h2><p>{profile?.email||"Sign in with Google to attach an identity to this device."}</p></div><div className={`network-pill ${online?"online":"offline"}`}>{online?<Wifi size={14}/>:<WifiOff size={14}/>} {online?"Internet available":"Offline"}</div></section>
+  <div className="profile-grid">
+   <section className="panel integration-card"><div className="integration-top"><div className="integration-icon google-g">G</div><span className={`integration-state ${profile?"connected":""}`}>{profile?"CONNECTED":"NOT CONNECTED"}</span></div>
+    <h3>Google account</h3><p>Sign in securely in your default browser. StudyFlow requests basic profile information only; it does not read Gmail, Drive, or Calendar data.</p>
+    {profile?<div className="connected-account"><strong>{profile.name}</strong><span>{profile.email}</span><button className="button ghost small" onClick={onDisconnect}><X size={13}/> Disconnect this device</button></div>:<>
+     <label className="form-field client-id-field"><span>Google OAuth Client ID</span><input value={clientId} onChange={e=>onClientId(e.target.value)} placeholder="123456789.apps.googleusercontent.com" spellCheck={false}/></label>
+     <div className="integration-actions"><button className="button primary" onClick={onConnect} disabled={busy||!clientId.trim()}>{busy?"Waiting for Google…":"Continue with Google"} <ExternalLink size={14}/></button><button className="text-button" onClick={onOpenGoogleConsole}>Create client ID <ArrowRight size={13}/></button></div>
+     <ol className="setup-steps"><li>Create an OAuth client in Google Cloud.</li><li>Choose <strong>Desktop app</strong> as the application type.</li><li>Paste the Client ID here, then connect.</li></ol>
+    </>}
+    {error&&<div className="integration-error" role="alert">{error}</div>}<div className="integration-footnote"><ShieldIcon/> PKCE sign-in. Access tokens are used only in memory and are not saved.</div>
+   </section>
+   <section className="panel integration-card"><div className="integration-top"><div className="integration-icon music-icon"><Music size={19}/></div><span className="integration-state external-state">BROWSER APP</span></div>
+    <h3>YouTube Music</h3><p>Open your music library or save a playlist shortcut for your focus sessions. YouTube keeps playback in its own official player.</p>
+    <label className="form-field client-id-field"><span>Your playlist URL (optional)</span><input value={playlist} onChange={e=>{setPlaylist(e.target.value);setPlaylistMessage("");}} placeholder="https://music.youtube.com/playlist?list=…"/></label>
+    <div className="integration-actions"><button className="button secondary" onClick={()=>onOpenMusic()}><ExternalLink size={14}/> Open YouTube Music</button><button className="button primary" onClick={()=>onOpenMusic(playlist)} disabled={!playlist.trim()}><Music size={14}/> Open saved playlist</button></div>
+    <button className="text-button save-link-button" onClick={savePlaylist} disabled={!playlist.trim()}>Save playlist link <Check size={13}/></button>{playlistMessage&&<div className="playlist-message">{playlistMessage}</div>}
+    <div className="integration-footnote"><ShieldIcon/> The playlist URL is stored locally. Music opens in your default browser.</div>
+   </section>
+   <section className="panel integration-card"><div className="integration-top"><div className="integration-icon calendar-icon"><CalendarDays size={19}/></div><span className="integration-state external-state">QUICK ACCESS</span></div>
+    <h3>Google Calendar</h3><p>Keep your university calendar one click away. Calendar sync is not enabled in this version.</p><button className="button secondary" onClick={onOpenCalendar}><ExternalLink size={14}/> Open Google Calendar</button>
+   </section>
+   <section className="panel integration-card"><div className="integration-top"><div className="integration-icon local-icon"><ShieldIcon/></div><span className="integration-state connected">ALWAYS AVAILABLE</span></div>
+    <h3>Local workspace</h3><p>Your tasks, exams, schedules, focus sessions, and habits remain in the local SQLite database. Signing in does not upload them.</p>
+    <div className="local-feature-list"><span><Check size={14}/> Works offline</span><span><Check size={14}/> No cloud sync by default</span><span><Check size={14}/> Backup stays under your control</span></div>
+   </section>
+  </div>
+ </>;
 }
 
 function Modal({title,onClose,children}:{title:string;onClose:()=>void;children:ReactNode}){return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><div className="modal"><div className="modal-heading"><div><div className="eyebrow">STUDYFLOW WORKSPACE</div><h2>{title}</h2></div><button className="icon-button" onClick={onClose}><X size={18}/></button></div>{children}</div></div>;}
