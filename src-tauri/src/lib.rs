@@ -175,7 +175,7 @@ fn google_oauth_start(app: AppHandle, expected_state: String) -> Result<String, 
                     let target = request.lines().next().and_then(|line| line.split_whitespace().nth(1)).unwrap_or("/");
                     let parsed = Url::parse(&format!("http://127.0.0.1:{port}{target}"));
                     let parsed = match parsed {
-                        Ok(value) if value.path() == "/oauth2/callback" => value,
+                        Ok(value) if (value.path() == "/" || value.path() == "/oauth2/callback") => value,
                         _ => {
                             let body = "<!doctype html><title>StudyFlow</title><p>Return to StudyFlow to finish signing in.</p>";
                             let response = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
@@ -213,7 +213,7 @@ fn google_oauth_start(app: AppHandle, expected_state: String) -> Result<String, 
         });
     });
 
-    Ok(format!("http://127.0.0.1:{port}/oauth2/callback"))
+    Ok(format!("http://127.0.0.1:{port}/"))
 }
 
 #[tauri::command]
