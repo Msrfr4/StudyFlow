@@ -2,7 +2,7 @@
 
 StudyFlow is a local-first Windows desktop application for academic planning, tasks, focus sessions, habits, and study analytics.
 
-> **Current build status:** source project and core modules are present. The Windows installer has not yet been compiled in this Linux execution environment. See `docs/TEST_REPORT.md` and `docs/BUILD_PLAN.md` for exact validation status.
+> **Current status:** Windows releases are built on GitHub Actions. This branch adds a redesigned Focus Room, original offline ambient audio, and a seven-day planning engine; see Actions for the latest tested build.
 
 ## Technology
 
@@ -23,15 +23,18 @@ The project is designed to live at `study/StudyFlow/`.
 - Exam date tracking with chapter/topic preparation tracking
 - Exam topics participate directly in daily scheduling and stay linked to their calendar blocks
 - Weekly timetable entries
-- Daily study planner with availability windows, busy-time exclusion, task priority, session splitting, breaks, and daily capacity limits
-- Focus timer with pause/resume and local recovery state
+- Daily and seven-day study planner with availability windows, busy-time exclusion, task priority, session splitting, breaks, and daily capacity limits
+- Rolling weekly planning that carries unfinished task and exam-topic time forward across days
+- Atomic multi-day plan application that preserves manual and locked calendar blocks
+- Focus timer with pause/resume, selectable 25/40/50/60-minute focus presets, and local recovery state
+- Focus Room ambient soundscapes (rain, ocean, forest, and original soft-key ambience) generated locally with volume control; no streaming or downloaded music required
 - Habits and daily completion tracking
 - Analytics from recorded focus sessions
 - Dark and light themes
 - JSON workspace backup and transactional restore
 - Offline-first local SQLite storage
 
-Some features in the wider product vision are not complete yet, including Windows native notifications/tray/global shortcuts, AI integrations, ICS calendar import/export, rotating timetable cycles, week navigation, recurring tasks, rich editing for every academic record, and multi-day exam preparation distribution. The current planner creates a one-day plan. See `docs/TEST_REPORT.md` before treating this as a production release.
+Some wider product features are still planned, including Windows native notifications/tray/global shortcuts, AI integrations, ICS calendar import/export, rotating timetable cycles, recurring tasks, and richer editing for every academic record. Ambient audio is synthesized locally and is not a catalog of licensed commercial songs. See `docs/TEST_REPORT.md` before treating any release as production-ready.
 
 ## Build on GitHub Actions (recommended)
 
@@ -59,7 +62,7 @@ Build the frontend only:
 npm run build
 ```
 
-Build the Windows installer (run this on Windows with the C++ desktop build tools and WebView2 available):
+Build the Windows installer locally (run this on Windows with the C++ desktop build tools and WebView2 available):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1
