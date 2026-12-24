@@ -143,7 +143,7 @@ test("weekly planner excludes days outside availability and preserves manual bus
     examTopics: [],
     settings: { available_days: [5], availability_start: "16:00", availability_end: "19:00", preferred_session_minutes: 45, short_break_minutes: 10, daily_goal_minutes: 90 },
     lectures: [],
-    existingBlocks: [{ id: "manual", title: "Appointment", starts_at: "2026-12-25T16:00:00", ends_at: "2026-12-25T18:00:00", source: "manual", locked: 0 }],
+    existingBlocks: [{ id: "manual", title: "Appointment", starts_at: "2026-12-25T16:00:00", ends_at: "2026-12-25T19:00:00", source: "manual", locked: 0 }],
   });
   assert.equal(result.dailySummaries[0].plannedMinutes, 0);
   assert.equal(result.dailySummaries[1].plannedMinutes, 0);
