@@ -1,0 +1,178 @@
+import Database from "@tauri-apps/plugin-sql";
+import { invoke } from "@tauri-apps/api/core";
+import type { Exam, ExamTopic, FocusSession, Habit, Lecture, PlannedBlock, ScheduleProposal, Settings, Subject, Subtask, Task } from "./types";
+
+let connection: Promise<Database> | null = null;
+const id = () => crypto.randomUUID();
+const today = () => { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
+
+export async function database(): Promise<Database> {
+  if (!connection) connection = Database.load("sqlite:studyflow.db");
+  return connection;
+}
+
+export async function initializeDatabase(): Promise<void> {
+  const db = await database();
+  await db.execute("PRAGMA foreign_keys = ON");
+  await db.execute("PRAGMA busy_timeout = 5000");
+  const rows = await db.select<{ value: string }[]>("SELECT value FROM settings WHERE key = 'onboarding_complete'");
+  if (!rows.length) throw new Error("StudyFlow database migration did not initialize correctly.");
+}
+
+export async function listSubjects(includeArchived = false): Promise<Subject[]> {
+  const db = await database();
+  return db.select<Subject[]>(`SELECT * FROM subjects ${includeArchived ? "" : "WHERE archived = 0"} ORDER BY name COLLATE NOCASE`);
+}
+
+export async function saveSubject(input: Partial<Subject> & Pick<Subject, "name">): Promise<void> {
+  const db = await database(); const subjectId = input.id || id();
+  await db.execute(`INSERT INTO subjects(id,name,code,color,instructor,semester,description,archived,updated_at)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,CURRENT_TIMESTAMP)
+    ON CONFLICT(id) DO UPDATE SET name=excluded.name,code=excluded.code,color=excluded.color,
+    instructor=excluded.instructor,semester=excluded.semester,description=excluded.description,
+    archived=excluded.archived,updated_at=CURRENT_TIMESTAMP`, [subjectId,input.name,input.code||"",input.color||"#72b6a2",input.instructor||"",input.semester||"",input.description||"",input.archived||0]);
+}
+
+export async function deleteSubject(subjectId: string): Promise<void> {
+  const db = await database(); await db.execute("DELETE FROM subjects WHERE id = $1", [subjectId]);
+}
+
+export async function listTasks(): Promise<Task[]> {
+  const db = await database();
+  return db.select<Task[]>(`SELECT t.*, s.name AS subject_name, s.color AS subject_color
+    FROM tasks t LEFT JOIN subjects s ON s.id=t.subject_id
+    ORDER BY CASE t.status WHEN 'completed' THEN 2 WHEN 'cancelled' THEN 3 ELSE 0 END,
+    CASE t.priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,
+    CASE WHEN t.due_at IS NULL THEN 1 ELSE 0 END, t.due_at ASC, t.created_at DESC`);
+}
+
+export async function saveTask(input: Partial<Task> & Pick<Task, "title">): Promise<string> {
+  const db = await database(); const taskId = input.id || id();
+  await db.execute(`INSERT INTO tasks(id,title,description,subject_id,category,priority,status,due_at,start_at,estimate_minutes,actual_minutes,locked,notes,completed_at,updated_at)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,CURRENT_TIMESTAMP)
+    ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,subject_id=excluded.subject_id,
+    category=excluded.category,priority=excluded.priority,status=excluded.status,due_at=excluded.due_at,
+    start_at=excluded.start_at,estimate_minutes=excluded.estimate_minutes,actual_minutes=excluded.actual_minutes,
+    locked=excluded.locked,notes=excluded.notes,completed_at=excluded.completed_at,updated_at=CURRENT_TIMESTAMP`,
+    [taskId,input.title,input.description||"",input.subject_id||null,input.category||"Study",input.priority||"medium",input.status||"not_started",input.due_at||null,input.start_at||null,Math.max(0,input.estimate_minutes||45),Math.max(0,input.actual_minutes||0),input.locked||0,input.notes||"",input.status==="completed"?(input.completed_at||new Date().toISOString()):null]);
+  return taskId;
+}
+
+export async function setTaskStatus(taskId: string, status: Task["status"]): Promise<void> {
+  const db = await database(); await db.execute("UPDATE tasks SET status=$1, completed_at=$2, updated_at=CURRENT_TIMESTAMP WHERE id=$3", [status,status==="completed"?new Date().toISOString():null,taskId]);
+}
+export async function deleteTask(taskId: string): Promise<void> { const db=await database(); await db.execute("DELETE FROM tasks WHERE id=$1",[taskId]); }
+export async function listSubtasks(): Promise<Subtask[]> { const db=await database(); return db.select<Subtask[]>("SELECT * FROM subtasks ORDER BY sort_order,created_at"); }
+export async function saveSubtask(taskId:string,title:string):Promise<void> {
+  const db=await database();
+  const row=await db.select<{count:number}[]>("SELECT COUNT(*) AS count FROM subtasks WHERE task_id=$1",[taskId]);
+  await db.execute("INSERT INTO subtasks(id,task_id,title,sort_order) VALUES($1,$2,$3,$4)",[id(),taskId,title.trim(),row[0]?.count||0]);
+}
+export async function toggleSubtask(subtaskId:string,completed:boolean):Promise<void> { const db=await database(); await db.execute("UPDATE subtasks SET completed=$1 WHERE id=$2",[completed?1:0,subtaskId]); }
+export async function deleteSubtask(subtaskId:string):Promise<void> { const db=await database(); await db.execute("DELETE FROM subtasks WHERE id=$1",[subtaskId]); }
+
+export async function listExams(): Promise<Exam[]> {
+  const db=await database(); return db.select<Exam[]>(`SELECT e.*,s.name AS subject_name,s.color AS subject_color FROM exams e LEFT JOIN subjects s ON s.id=e.subject_id ORDER BY e.starts_at ASC`);
+}
+export async function saveExam(input: Partial<Exam> & Pick<Exam,"title"|"starts_at">): Promise<string> {
+  const db=await database(); const examId=input.id||id();
+  await db.execute(`INSERT INTO exams(id,subject_id,title,starts_at,difficulty,importance,preparation_minutes,notes,updated_at)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET subject_id=excluded.subject_id,title=excluded.title,
+    starts_at=excluded.starts_at,difficulty=excluded.difficulty,importance=excluded.importance,preparation_minutes=excluded.preparation_minutes,notes=excluded.notes,updated_at=CURRENT_TIMESTAMP`,
+    [examId,input.subject_id||null,input.title,input.starts_at,input.difficulty||3,input.importance||3,input.preparation_minutes||300,input.notes||""]);
+  return examId;
+}
+export async function listExamTopics(examId: string): Promise<ExamTopic[]> { const db=await database(); return db.select<ExamTopic[]>("SELECT * FROM exam_topics WHERE exam_id=$1 ORDER BY title",[examId]); }
+export async function saveExamTopic(input: Partial<ExamTopic> & Pick<ExamTopic,"exam_id"|"title">): Promise<void> {
+  const db=await database(); await db.execute(`INSERT INTO exam_topics(id,exam_id,title,estimate_minutes,difficulty,importance,completed,notes) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+    ON CONFLICT(id) DO UPDATE SET title=excluded.title,estimate_minutes=excluded.estimate_minutes,difficulty=excluded.difficulty,importance=excluded.importance,completed=excluded.completed,notes=excluded.notes`,
+    [input.id||id(),input.exam_id,input.title,input.estimate_minutes||45,input.difficulty||3,input.importance||3,input.completed||0,input.notes||""]);
+}
+export async function toggleExamTopic(topicId:string, completed:boolean):Promise<void>{const db=await database();await db.execute("UPDATE exam_topics SET completed=$1 WHERE id=$2",[completed?1:0,topicId]);}
+
+export async function listLectures(): Promise<Lecture[]> { const db=await database(); return db.select<Lecture[]>(`SELECT l.*,s.name AS subject_name,s.color AS subject_color FROM lectures l JOIN subjects s ON s.id=l.subject_id ORDER BY weekday,start_time`); }
+export async function saveLecture(input: Partial<Lecture> & Pick<Lecture,"subject_id"|"weekday"|"start_time"|"end_time">):Promise<void>{
+  const db=await database();await db.execute(`INSERT INTO lectures(id,subject_id,title,weekday,start_time,end_time,location,cycle) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+  ON CONFLICT(id) DO UPDATE SET subject_id=excluded.subject_id,title=excluded.title,weekday=excluded.weekday,start_time=excluded.start_time,end_time=excluded.end_time,location=excluded.location,cycle=excluded.cycle`,
+  [input.id||id(),input.subject_id,input.title||"Lecture",input.weekday,input.start_time,input.end_time,input.location||"",input.cycle||"every_week"]);
+}
+export async function deleteLecture(lectureId:string):Promise<void>{const db=await database();await db.execute("DELETE FROM lectures WHERE id=$1",[lectureId]);}
+
+export async function listBlocks(from?:string,to?:string):Promise<PlannedBlock[]>{
+  const db=await database();
+  if(from&&to) return db.select<PlannedBlock[]>(`SELECT b.*,s.name AS subject_name,s.color AS subject_color FROM planned_blocks b LEFT JOIN subjects s ON s.id=b.subject_id WHERE b.starts_at < $1 AND b.ends_at > $2 ORDER BY b.starts_at`,[to,from]);
+  return db.select<PlannedBlock[]>(`SELECT b.*,s.name AS subject_name,s.color AS subject_color FROM planned_blocks b LEFT JOIN subjects s ON s.id=b.subject_id ORDER BY b.starts_at DESC LIMIT 200`);
+}
+export async function saveBlock(input: Partial<PlannedBlock> & Pick<PlannedBlock,"title"|"starts_at"|"ends_at">):Promise<void>{
+  const db=await database();await db.execute(`INSERT INTO planned_blocks(id,title,block_type,task_id,exam_topic_id,subject_id,starts_at,ends_at,status,locked,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+  ON CONFLICT(id) DO UPDATE SET title=excluded.title,block_type=excluded.block_type,task_id=excluded.task_id,exam_topic_id=excluded.exam_topic_id,subject_id=excluded.subject_id,starts_at=excluded.starts_at,ends_at=excluded.ends_at,status=excluded.status,locked=excluded.locked,source=excluded.source`,
+  [input.id||id(),input.title,input.block_type||"study",input.task_id||null,input.exam_topic_id||null,input.subject_id||null,input.starts_at,input.ends_at,input.status||"planned",input.locked||0,input.source||"manual"]);
+}
+export async function applyGeneratedBlocks(date:string, proposals:ScheduleProposal[]):Promise<void>{
+  const db=await database();
+  await db.close();
+  connection=null;
+  await invoke("apply_generated_plan",{date,proposals});
+  await initializeDatabase();
+}
+
+export async function deleteBlock(blockId:string):Promise<void>{const db=await database();await db.execute("DELETE FROM planned_blocks WHERE id=$1 AND locked=0",[blockId]);}
+
+export async function listHabits():Promise<Habit[]>{const db=await database();return db.select<Habit[]>(`SELECT h.*,COALESCE((SELECT completed FROM habit_logs l WHERE l.habit_id=h.id AND l.log_date=$1),0) AS completed_today FROM habits h WHERE active=1 ORDER BY title`,[today()]);}
+export async function saveHabit(input:Partial<Habit>&Pick<Habit,"title">):Promise<void>{const db=await database();await db.execute(`INSERT INTO habits(id,title,frequency,target_per_week,active) VALUES($1,$2,$3,$4,1) ON CONFLICT(id) DO UPDATE SET title=excluded.title,frequency=excluded.frequency,target_per_week=excluded.target_per_week`,[input.id||id(),input.title,input.frequency||"daily",input.target_per_week||7]);}
+export async function toggleHabit(habitId:string,completed:boolean):Promise<void>{const db=await database();if(completed){await db.execute("INSERT INTO habit_logs(id,habit_id,log_date,completed) VALUES($1,$2,$3,1) ON CONFLICT(habit_id,log_date) DO UPDATE SET completed=1",[id(),habitId,today()]);}else{await db.execute("DELETE FROM habit_logs WHERE habit_id=$1 AND log_date=$2",[habitId,today()]);}}
+
+export async function listFocusSessions():Promise<FocusSession[]>{const db=await database();return db.select<FocusSession[]>(`SELECT f.*,t.title AS task_title,s.name AS subject_name FROM focus_sessions f LEFT JOIN tasks t ON t.id=f.task_id LEFT JOIN subjects s ON s.id=f.subject_id ORDER BY f.started_at DESC LIMIT 100`);}
+export async function saveFocusSession(input:Partial<FocusSession>&Pick<FocusSession,"started_at"|"elapsed_seconds">):Promise<void>{const db=await database();await db.execute(`INSERT INTO focus_sessions(id,task_id,subject_id,mode,target_minutes,started_at,ended_at,elapsed_seconds,status,notes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,[input.id||id(),input.task_id||null,input.subject_id||null,input.mode||"pomodoro",input.target_minutes||25,input.started_at,input.ended_at||new Date().toISOString(),input.elapsed_seconds,input.status||"completed",input.notes||""]);
+  if(input.task_id && input.elapsed_seconds>0 && ["pomodoro","deep"].includes(input.mode||"")) await db.execute("UPDATE tasks SET actual_minutes=actual_minutes+$1,updated_at=CURRENT_TIMESTAMP WHERE id=$2",[Math.round(input.elapsed_seconds/60),input.task_id]);}
+
+export async function getSettings():Promise<Settings>{const db=await database();const rows=await db.select<{key:string,value:string}[]>("SELECT key,value FROM settings");const values=Object.fromEntries(rows.map(r=>[r.key,r.value]));return {
+  theme:(values.theme==="light"?"light":"dark"),daily_goal_minutes:Number(values.daily_goal_minutes||180),preferred_session_minutes:Number(values.preferred_session_minutes||45),short_break_minutes:Number(values.short_break_minutes||10),long_break_minutes:Number(values.long_break_minutes||20),available_days:JSON.parse(values.available_days||"[1,2,3,4,5,6]"),availability_start:values.availability_start||"16:00",availability_end:values.availability_end||"22:00"
+};}
+export async function setSetting(key:string,value:string):Promise<void>{const db=await database();await db.execute("INSERT INTO settings(key,value,updated_at) VALUES($1,$2,CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP",[key,value]);}
+
+export async function createDemoData():Promise<void>{
+  const existing=await listSubjects();if(existing.length)return;
+  const samples=[{name:"Computer Networks",code:"CNET",color:"#79b8a5",semester:"Current semester"},{name:"Artificial Intelligence",code:"AI",color:"#8f8bd8",semester:"Current semester"},{name:"Image Processing",code:"IP",color:"#d5a36b",semester:"Current semester"}];
+  for(const s of samples) await saveSubject(s);
+  const subjects=await listSubjects();
+  await saveTask({title:"Review Ethernet and switching concepts",subject_id:subjects[0].id,priority:"high",estimate_minutes:60,due_at:new Date(Date.now()+86400000*2).toISOString(),category:"Revision"});
+  await saveTask({title:"Prepare image classification presentation",subject_id:subjects[2].id,priority:"critical",estimate_minutes:90,due_at:new Date(Date.now()+86400000).toISOString(),category:"Assignment"});
+  await saveTask({title:"Read search algorithms notes",subject_id:subjects[1].id,priority:"medium",estimate_minutes:45,category:"Study"});
+  await saveHabit({title:"Review yesterday's material",frequency:"daily",target_per_week:6});
+  await saveHabit({title:"Practice questions",frequency:"weekly",target_per_week:4});
+}
+
+export async function getAnalytics():Promise<{totalSeconds:number;completedTasks:number;totalTasks:number;bySubject:{name:string;color:string;seconds:number}[];daily:{day:string;seconds:number}[]}>{
+  const db=await database();
+  const totals=await db.select<{seconds:number}[]>("SELECT COALESCE(SUM(elapsed_seconds),0) AS seconds FROM focus_sessions WHERE status='completed' AND mode IN ('pomodoro','deep')");
+  const taskCounts=await db.select<{completed:number;total:number}[]>("SELECT SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS completed,SUM(CASE WHEN status!='cancelled' THEN 1 ELSE 0 END) AS total FROM tasks");
+  const bySubject=await db.select<{name:string;color:string;seconds:number}[]>(`SELECT COALESCE(s.name,'Unassigned') AS name,COALESCE(s.color,'#7f8b97') AS color,COALESCE(SUM(f.elapsed_seconds),0) AS seconds FROM focus_sessions f LEFT JOIN subjects s ON s.id=f.subject_id WHERE f.status='completed' AND f.mode IN ('pomodoro','deep') GROUP BY f.subject_id ORDER BY seconds DESC`);
+  const daily=await db.select<{day:string;seconds:number}[]>(`SELECT date(started_at,'localtime') AS day, SUM(elapsed_seconds) AS seconds FROM focus_sessions WHERE status='completed' AND mode IN ('pomodoro','deep') AND started_at >= datetime('now','localtime','-6 days') GROUP BY date(started_at,'localtime') ORDER BY day`);
+  return {totalSeconds:totals[0]?.seconds||0,completedTasks:taskCounts[0]?.completed||0,totalTasks:taskCounts[0]?.total||0,bySubject,daily};
+}
+
+
+const BACKUP_TABLES = ["subjects","tasks","subtasks","lectures","exams","exam_topics","calendar_events","planned_blocks","focus_sessions","habits","habit_logs","settings"] as const;
+export async function exportWorkspace(): Promise<Record<string, unknown>> {
+  const db = await database();
+  const tables: Record<string, unknown[]> = {};
+  for (const table of BACKUP_TABLES) tables[table] = await db.select<unknown[]>(`SELECT * FROM ${table}`);
+  return { application: "StudyFlow", formatVersion: 1, exportedAt: new Date().toISOString(), tables };
+}
+
+export async function restoreWorkspace(backup: unknown): Promise<void> {
+  if (!backup || typeof backup !== "object") throw new Error("This file is not a valid StudyFlow backup.");
+  const value = backup as { application?: string; formatVersion?: number; tables?: Record<string, unknown> };
+  if (value.application !== "StudyFlow" || value.formatVersion !== 1 || !value.tables || typeof value.tables !== "object") {
+    throw new Error("Unsupported backup format. Choose a StudyFlow backup created by this application.");
+  }
+  for (const table of BACKUP_TABLES) {
+    if (!Array.isArray(value.tables[table])) throw new Error(`Backup is missing the ${table} table.`);
+  }
+  const db = await database();
+  await db.close();
+  connection = null;
+  await invoke("restore_backup", { backupJson: JSON.stringify(value) });
+  await initializeDatabase();
+}
