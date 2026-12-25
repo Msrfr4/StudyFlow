@@ -77,7 +77,12 @@ export function generateStudyPlan({ date, tasks, examTopics = [], availability, 
   const freeSlots = subtractBusy(normalizedAvailability, normalizedBusy).sort((a, b) => a.start - b.start);
 
   const taskQueue = tasks.filter(task => !["completed", "cancelled"].includes(task.status))
-    .map(task => {\n      const due = task.due_at ? new Date(task.due_at) : null;\n      const cutoff = ignoreExpiredDeadlines && notBefore ? new Date(notBefore) : now;\n      const deadlineAt = due && Number.isFinite(due.getTime()) && due <= cutoff ? null : deadlineOnDate(task.due_at, date);\n      return { ...task, kind: "task", remaining: Math.max(0, Number(task.estimate_minutes || 0) - Number(task.actual_minutes || 0)), score: scoreTask(task, now), dueSort: task.due_at || "9999", deadlineAt };\n    })
+    .map(task => {
+      const due = task.due_at ? new Date(task.due_at) : null;
+      const cutoff = ignoreExpiredDeadlines && notBefore ? new Date(notBefore) : now;
+      const deadlineAt = due && Number.isFinite(due.getTime()) && due <= cutoff ? null : deadlineOnDate(task.due_at, date);
+      return { ...task, kind: "task", remaining: Math.max(0, Number(task.estimate_minutes || 0) - Number(task.actual_minutes || 0)), score: scoreTask(task, now), dueSort: task.due_at || "9999", deadlineAt };
+    })
     .filter(task => task.remaining > 0);
 
   const topicQueue = examTopics.filter(item => !item.completed)
@@ -206,6 +211,7 @@ export function generateStudyWeek({
   lectures = [],
   existingBlocks = [],
   notBefore = null,
+  ignoreExpiredDeadlines = false,
 }) {
   if (!startDate || !Array.isArray(tasks) || !Array.isArray(examTopics) || !settings) {
     throw new Error("A start date, tasks, exam topics, and study settings are required.");
@@ -264,6 +270,8 @@ export function generateStudyWeek({
       sessionMinutes: settings.preferred_session_minutes || 45,
       breakMinutes: settings.short_break_minutes || 10,
       maxDailyMinutes: settings.daily_goal_minutes || 180,
+      ignoreExpiredDeadlines,
+      notBefore,
     });
 
     for (const block of result.proposals) {
