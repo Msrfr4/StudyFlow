@@ -175,6 +175,26 @@ test("same input and local date/timezone produce a deterministic preview", () =>
   assert.deepEqual(buildMissedWorkReplan(input), buildMissedWorkReplan(input));
 });
 
+test("replan proposal IDs cannot overwrite preserved completed generated blocks", () => {
+  const completed = block({
+    id: "generated-" + day + "-1-task-1",
+    status: "completed",
+    starts_at: day + "T13:00:00",
+    ends_at: day + "T13:45:00",
+  });
+  const result = buildMissedWorkReplan({
+    now: localTime(day, 15),
+    horizonDays: 1,
+    tasks: [task()],
+    settings,
+    existingBlocks: [completed],
+  });
+  assert.equal(result.status, "ready");
+  assert.ok(result.proposals.length > 0);
+  assert.notEqual(result.proposals[0].id, completed.id);
+  assert.match(result.proposals[0].id, /^replan-/);
+});
+
 test("no task or plan data produces a calm empty state", () => {
   const result = buildMissedWorkReplan({ now: localTime(day, 15), tasks: [], settings });
   assert.equal(result.status, "nothing_to_replan");
