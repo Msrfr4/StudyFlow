@@ -12,6 +12,11 @@ export interface Task {
   status: TaskStatus; due_at: string | null; start_at: string | null;
   estimate_minutes: number; actual_minutes: number; locked: number; notes: string;
   created_at: string; completed_at: string | null;
+  resume_point?: string; resume_updated_at?: string | null;
+}
+export interface BrainDumpItem {
+  id: string; content: string; state: "open" | "resolved" | "converted";
+  created_task_id: string | null; created_at: string; updated_at: string;
 }
 export interface Exam {
   id: string; subject_id: string | null; subject_name?: string; subject_color?: string;
