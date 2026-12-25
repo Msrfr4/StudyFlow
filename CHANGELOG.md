@@ -2,8 +2,8 @@
 
 ## Unreleased — Android target & CI
 
-- Added an Android target (Tauri 2 mobile, minSdk 24 / Android 7.0+) from the same codebase, keeping the `com.studyflow.desktop` identifier, plus a GitHub Actions workflow (`.github/workflows/android-build.yml`, pushes to `upgrade/**` + manual dispatch) that builds a debug-signed, sideloadable APK and uploads it as the `StudyFlow-Android-APK` artifact. Release signing still needs Mohamed's own keystore (see workflow header); iOS remains out of scope (requires macOS/Xcode).
-- Google sign-in is desktop-only for now: on Android/iOS `google_connect` returns a clear explanatory error instead of attempting the loopback-redirect flow; connection status/disconnect, the connectivity probe, and all local features work on mobile.
+- Added an Android target (Tauri 2 mobile, minSdk 24 / Android 7.0+) from the same codebase, keeping the `com.studyflow.desktop` identifier. The Android GitHub Actions workflow builds an ARM64 debug-signed, sideloadable APK on pull requests to `main`, pushes to `main` / `upgrade/**`, and manual dispatch; it reclaims unused runner disk space and uploads `StudyFlow-Android-APK`. Release signing still needs Mohamed's own keystore; iOS remains out of scope (requires macOS/Xcode).
+- Removed Google OAuth sign-in entirely from Windows and Android. Profile & Connections is account-free and provides only local-workspace information and browser shortcuts; no Google OAuth client, account, or token is required.
 - Replaced the desktop-only `open` crate with `tauri-plugin-opener` (Rust-side only, no new frontend capability permission) so allowlisted YouTube / Google Calendar links open in the system browser on Android as well as Windows. Desktop behavior is unchanged.
 
 ## 0.4.0 — Native Google Sign-In, Connectivity Probe & More Soundscapes
