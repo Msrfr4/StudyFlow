@@ -31,6 +31,12 @@ function titleForTopic(topic) {
   return topic.exam_title ? topic.exam_title + ": " + topic.title : topic.title;
 }
 
+function stableHash(value) {
+  let hash = 2166136261;
+  for (const character of value) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619);
+  return (hash >>> 0).toString(36);
+}
+
 /**
  * Build a review-only recovery proposal for unfinished work that was missed.
  * Existing generated work inside the selected horizon is regenerated too, so
@@ -163,7 +169,19 @@ export function buildMissedWorkReplan({
     notBefore: currentNow.toISOString(),
   });
 
-  const studyProposals = result.proposals.filter(block => block.block_type === "study");
+  // Prefix proposal IDs with a deterministic fingerprint of the current inputs.
+  // This prevents a new proposal from colliding with a completed generated block
+  // that must remain in the database when the selected range is replaced.
+  const fingerprint = stableHash(JSON.stringify({
+    startDate,
+    days,
+    now: currentNow.toISOString(),
+    tasks: candidateTasks.map(task => [task.id, task.status, task.estimate_minutes, task.actual_minutes]),
+    topics: candidateTopics.map(topic => [topic.id, topic.completed, topic.estimate_minutes]),
+    blocks: existingBlocks.map(block => [block.id, block.status, block.starts_at, block.ends_at, block.locked, block.source]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+  }));
+  const safeProposals = result.proposals.map(block => ({ ...block, id: "replan-" + fingerprint + "-" + block.id }));
+  const studyProposals = safeProposals.filter(block => block.block_type === "study");
   const changes = replaceableFutureBlocks.map(block => {
     const key = workKey(block);
     const options = studyProposals.filter(proposal => workKey(proposal) === key);
@@ -200,7 +218,7 @@ export function buildMissedWorkReplan({
     changes,
     newlyScheduled,
     unscheduledWork: result.remainingTasks,
-    proposals: result.proposals,
+    proposals: safeProposals,
     plannedMinutes: result.plannedMinutes,
     sessionCount: result.sessionCount,
     movedCount: changes.filter(item => item.status === "moved").length,
