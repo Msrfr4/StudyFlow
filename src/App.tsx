@@ -4,7 +4,7 @@ import QuickCapture from "./features/QuickCapture";
 import {
   Activity, AlarmClock, ArrowRight, ArrowUpRight, BookOpen, CalendarDays, Maximize2, Minimize2,
   Check, CheckCircle2, ChevronDown, Circle, Clock3, Download, Flame,
-  GraduationCap, Headphones, LayoutDashboard, Leaf, ListChecks, MessageSquare, Moon, MoreHorizontal, Pencil, Plus, Settings2,
+  GraduationCap, Headphones, LayoutDashboard, Leaf, LifeBuoy, ListChecks, MessageSquare, Moon, MoreHorizontal, Pencil, Plus, Settings2,
   Sparkles, Sun, Target, Trash2, TrendingUp, X, Zap, UserRound, Wifi, WifiOff, ExternalLink, Music,
 } from "lucide-react";
 import {
