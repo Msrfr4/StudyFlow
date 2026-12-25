@@ -1,4 +1,3 @@
-
 # StudyFlow
 
 StudyFlow is a local-first application for academic planning, tasks, focus sessions, habits, and study analytics — Windows desktop first, with an Android build from the same codebase.
