@@ -831,3 +831,6 @@ button{transition:transform .16s ease,background .18s ease,border-color .18s eas
 
 .rhythm-legend i.status-upcoming{background:var(--surface-2);border:1px dashed var(--subtle)}
 .rhythm-day.status-upcoming{background:transparent;border-style:dashed;color:var(--subtle)}
+
+.rhythm-legend i.status-open{background:transparent;border:1px solid var(--mint);border-radius:50%}
+.rhythm-day.status-today_open{background:rgba(133,201,173,.07);border:1px dashed var(--mint);color:var(--mint)}
