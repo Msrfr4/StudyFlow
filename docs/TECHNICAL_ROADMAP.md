@@ -182,11 +182,11 @@ Manual QA matrix:
 - The proposal is read-only. Dismissal changes no task or calendar record; opening it in Focus Room prepares a paused timer without silently starting it.
 - Automated tests cover no tasks, no available time, critical and near-deadline tasks, short capacity, busy-block preservation, low energy, and deterministic output.
 
-### Missed-work rescheduling — implementation on `feat/missed-work-replanning`
+### Missed-work rescheduling — merged in PR #18 as `b5c5da6e`; Windows/Android CI passed
 - Reuse `generateStudyWeek`; the feature adds a read-only missed-work proposal builder, not a second scheduler.
 - Offer today-only and next-seven-days horizons, starting at the current time rather than scheduling earlier hours.
-- Detect unfinished overdue tasks and tasks with missed unfinished study blocks; include existing generated work in the chosen range so it is not silently dropped.
-- Preview missed items, moved/retained sessions, newly placed work, and work that still cannot fit.
+- Detect unfinished overdue tasks and tasks with missed unfinished study blocks; include relevant future generated work linked to those tasks/topics in the proposal.
+- Preview missed items, every relevant generated session's before/after state, newly placed work, and work that still cannot fit.
 - Replace only generated study blocks linked to replanned work (and their associated generated breaks); preserve unlinked/unrelated generated blocks, manual, locked, completed, cancelled, and currently-running blocks. Apply the explicit replacement-ID set in one native SQLite transaction.
 - Discarding the preview changes no records.
 
