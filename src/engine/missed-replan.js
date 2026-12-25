@@ -70,7 +70,7 @@ export function buildMissedWorkPlan({
     return isValidDate(start) && localDateKey(start) >= startDate && localDateKey(start) <= endDate;
   });
   const activeTasks = tasks.filter(task => !["completed", "cancelled"].includes(task.status) && Number(task.locked || 0) !== 1);
-  const activeTaskIds = new Set(activeTasks.map(task => task.id));
+  const activeTaskIds = new Set(tasks.filter(task => !["completed", "cancelled"].includes(task.status)).map(task => task.id));
   const openTopics = examTopics.filter(topic => !topic.completed);
   const openTopicIds = new Set(openTopics.map(topic => topic.id));
 
@@ -78,6 +78,7 @@ export function buildMissedWorkPlan({
   const missedPastBlocks = existingBlocks.filter(block => {
     const { start, end } = blockTime(block);
     return block.source === "generated"
+      && Number(block.locked || 0) !== 1
       && block.block_type === "study"
       && block.status === "planned"
       && isValidDate(start)
@@ -93,6 +94,18 @@ export function buildMissedWorkPlan({
     if (!task.due_at) continue;
     const due = new Date(task.due_at);
     if (isValidDate(due) && due <= nowDate) missedKeys.add(itemKey("task", task.id));
+  }
+  for (const topic of openTopics) {
+    const examTime = new Date(topic.exam_starts_at);
+    const hasPlannedBlock = existingBlocks.some(block =>
+      block.source === "generated"
+      && block.status === "planned"
+      && block.exam_topic_id === topic.id
+      && Number(block.locked || 0) !== 1
+    );
+    if (hasPlannedBlock && (!isValidDate(examTime) || examTime <= nowDate)) {
+      missedKeys.add(itemKey("exam_topic", topic.id));
+    }
   }
 
   const missedTasks = activeTasks.filter(task => missedKeys.has(itemKey("task", task.id)));
