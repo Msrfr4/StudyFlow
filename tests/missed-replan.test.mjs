@@ -195,3 +195,19 @@ test("tasks whose deadline passed earlier today can still be scheduled after now
   assert.ok(work.length > 0);
   assert.ok(work.every(item => new Date(item.starts_at) >= new Date(now)));
 });
+
+test("completed generated blocks remain reserved when another task is replanned", () => {
+  const completedFuture = block("completed-future", "other-task", "2026-12-25T17:13:00", "2026-12-25T18:00:00", { status: "completed" });
+  const result = buildMissedWorkPlan({
+    now, horizon: "today",
+    tasks: [task("replanned-task")],
+    settings,
+    existingBlocks: [
+      block("old-replanned", "replanned-task", "2026-12-25T16:00:00", "2026-12-25T16:45:00"),
+      completedFuture,
+    ],
+  });
+  const newStudy = result.newProposals.filter(item => item.block_type === "study" && item.task_id === "replanned-task");
+  assert.ok(newStudy.length > 0);
+  assert.ok(newStudy.every(item => new Date(item.starts_at) >= new Date(completedFuture.ends_at)));
+});
