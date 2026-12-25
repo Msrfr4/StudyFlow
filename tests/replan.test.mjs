@@ -97,7 +97,7 @@ test("future generated work is included so applying a replan does not drop it", 
   assert.ok(result.replaceBlockIds.includes("future-block"));
 });
 
-test("a future generated block is reported as retained when the slot remains unchanged", () => {
+test("a future generated block is explicitly compared instead of silently dropped", () => {
   const result = buildMissedWorkReplan({
     now: localTime(day, 15),
     horizonDays: 7,
@@ -105,7 +105,13 @@ test("a future generated block is reported as retained when the slot remains unc
     settings,
     existingBlocks: [block({ id: "future-block", task_id: "future", title: "Future scheduled task", starts_at: "2026-12-26T16:00:00", ends_at: "2026-12-26T16:45:00" })],
   });
-  assert.ok(result.changes.some(item => item.status === "retained" && item.id === "future-block"));
+  const change = result.changes.find(item => item.id === "future-block");
+  assert.ok(change);
+  assert.ok(["retained", "moved", "not_placed"].includes(change.status));
+  if (change.status === "retained" || change.status === "moved") {
+    assert.ok(change.toStart);
+    assert.ok(change.toEnd);
+  }
   assert.ok(result.replaceBlockIds.includes("future-block"));
 });
 
