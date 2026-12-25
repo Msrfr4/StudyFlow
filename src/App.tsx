@@ -512,10 +512,10 @@ function Planner({tasks,settings,blocks,proposals,note,date,mode,dailySummaries,
       <div className="replan-preview-grid">
         <div className="replan-preview-list"><div className="eyebrow">WORK TO RECOVER</div>
           {replanPreview.missedWork.map(item=><div className="replan-line" key={item.kind+item.id}><strong>{item.title}</strong><span>{item.reason}</span></div>)}
-          {replanPreview.newlyScheduled.map(item=><div className="replan-line newly-scheduled" key={"new-"+item.kind+item.id}><strong>{item.title}</strong><span>New slot · {formatTime(item.startsAt)}</span></div>)}
+          {replanPreview.newlyScheduled.map((item,index)=><div className="replan-line newly-scheduled" key={"new-"+item.kind+item.id+"-"+index}><strong>{item.title}</strong><span>New slot · {formatDate(item.startsAt,{month:"short",day:"numeric"})} · {formatTime(item.startsAt)}</span></div>)}
         </div>
         <div className="replan-preview-list"><div className="eyebrow">BEFORE → AFTER</div>
-          {replanPreview.changes.length?replanPreview.changes.slice(0,6).map(item=><div className="replan-line" key={item.id}><strong>{item.title}</strong><span>{formatTime(item.fromStart)} → {item.status==="retained"?"kept":item.toStart?formatTime(item.toStart):"No slot available"}</span></div>):<div className="replan-empty compact">No existing future generated sessions need moving.</div>}
+          {replanPreview.changes.map(item=><div className="replan-line" key={item.id}><strong>{item.title}</strong><span>{formatDate(item.fromStart,{month:"short",day:"numeric"})} {formatTime(item.fromStart)} → {item.status==="retained"?"Kept unchanged":item.toStart?formatDate(item.toStart,{month:"short",day:"numeric"})+" "+formatTime(item.toStart):"No replacement slot"}</span></div>)}
         </div>
       </div>
       {replanPreview.unscheduledWork.length>0&&<div className="replan-unscheduled"><strong>Still needs time</strong>{replanPreview.unscheduledWork.map(item=><span key={item.kind+item.id}>{item.title} · {formatDuration(item.remainingMinutes)} remaining</span>)}</div>}
