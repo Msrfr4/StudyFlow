@@ -54,7 +54,6 @@ StudyFlow helps a student decide what to work on, begin with very little frictio
 - Energy-aware task ranking.
 - One-click missed-task redistribution with a reviewable preview.
 - Rescue Mode.
-- Flowtime mode.
 - Planned rest days / exception days in streak calculations.
 - Advanced weekly insight recommendations.
 - AI provider integration inside StudyFlow.
@@ -179,6 +178,8 @@ Acceptance:
 - Documentation states exactly what is guaranteed and what is best-effort.
 
 ### 4.6 Flowtime — P1, v0.6.0
+
+**Status:** Implemented in PR #14. The timer is open-ended, persists verified elapsed time through pause/checkpoint/recovery, and offers a deterministic adjustable break suggestion after 15 minutes.
 
 Requirements:
 - Add Flowtime as a distinct mode; do not change Pomodoro/Deep Work behavior.
