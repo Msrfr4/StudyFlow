@@ -72,7 +72,7 @@ The Node test suite contains **49 passing tests** (`node --test tests/*.test.mjs
 - Native Windows notifications, system tray, global shortcuts, and startup integration are not implemented.
 - The in-app completion chime is implemented; guaranteed background/closed-app notifications are not.
 - AI provider integration, Muse Connector/MCP remote control, and Google Calendar sync are not implemented.
-- Flowtime, energy-aware ranking, Rescue Mode, planned rest/exception days, and automated missed-task replanning are not implemented.
+- Flowtime, energy-aware ranking, Rescue Mode, and automated missed-task replanning are implemented and merged. Planned rest/exception-day tracking is in progress on PR #19.
 - ICS import/export is not implemented in this build.
 - The planner currently generates one selected day's plan; multi-day exam revision distribution and a full weekly auto-planner remain future work.
 - Task create/edit/delete and subtask add/toggle/delete are implemented. Rich recurring tasks, tags, and full task history are not implemented.

@@ -58,3 +58,12 @@ export interface ScheduleProposal {
   task_id: string | null; exam_topic_id?: string | null; subject_id: string | null; starts_at: string;
   ends_at: string; locked: number; source: "generated";
 }
+
+export interface StudyDayMarker {
+  date: string;
+  day_type: "rest" | "exception";
+  note: string;
+  created_at?: string;
+  updated_at?: string;
+}
+export interface StudyDayEvidence { date: string; seconds: number }

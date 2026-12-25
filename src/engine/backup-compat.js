@@ -4,7 +4,7 @@ export const REQUIRED_WORKSPACE_BACKUP_TABLES = [
 ];
 
 export const OPTIONAL_WORKSPACE_BACKUP_TABLES = [
-  "task_resume_points", "brain_dump_items",
+  "task_resume_points", "brain_dump_items", "study_day_markers",
 ];
 
 export const WORKSPACE_BACKUP_TABLES = [

@@ -8,10 +8,10 @@ import {
   Sparkles, Sun, Target, Trash2, TrendingUp, X, Zap, UserRound, Wifi, WifiOff, ExternalLink, Music,
 } from "lucide-react";
 import {
-  applyGeneratedBlocks, convertBrainDumpItemToTask, createDemoData, deleteSubject, deleteTask, exportWorkspace, getAnalytics,
+  applyGeneratedBlocks, convertBrainDumpItemToTask, createDemoData, deleteSubject, deleteTask, exportWorkspace, getAnalytics, getStudyRhythmData,
   getSettings, initializeDatabase, listBlocks, listBrainDumpItems, listExams, listExamTopics, listFocusSessions, listHabits, restoreWorkspace,
   listLectures, listSubjects, listTasks, listSubtasks, deleteSubtask, resolveBrainDumpItem, saveBrainDumpItem, saveResumePoint, saveExam, saveFocusSession, saveHabit, saveLecture,
-  saveSubject, saveTask, saveExamTopic, saveSubtask, setSetting, setTaskStatus, toggleExamTopic, toggleHabit, toggleSubtask,
+  saveSubject, saveTask, saveExamTopic, saveSubtask, setSetting, setTaskStatus, toggleExamTopic, toggleHabit, toggleSubtask, saveStudyDayMarker, deleteStudyDayMarker,
 } from "./lib/db";
 import { buildAvailability, generateStudyPlan, generateStudyWeek } from "./engine/scheduler.js";
 import { createSoundscape, SOUNDSCAPES } from "./engine/soundscape.js";
@@ -24,6 +24,8 @@ import { recommendRescueAction } from "./engine/rescue.js";
 import type { RescueAction, RescueRecommendation } from "./engine/rescue.js";
 import { buildMissedWorkReplan } from "./engine/replan.js";
 import type { MissedWorkReplan } from "./engine/replan.js";
+import { calculateStudyRhythm } from "./engine/streaks.js";
+import type { StudyRhythmResult } from "./engine/streaks.js";
 import { playTimerAlert } from "./engine/timer-alert.js";
 import { checkConnectivity, openExternalUrl, validateYouTubeUrl } from "./lib/integrations";
 import type { ConnectivityState } from "./lib/integrations";
@@ -83,6 +85,7 @@ export default function App() {
   const [sessions,setSessions]=useState<FocusSession[]>([]);
   const [brainDumpItems,setBrainDumpItems]=useState<BrainDumpItem[]>([]);
   const [analytics,setAnalytics]=useState<Awaited<ReturnType<typeof getAnalytics>>|null>(null);
+  const [studyRhythmData,setStudyRhythmData]=useState<Awaited<ReturnType<typeof getStudyRhythmData>>>({studyDays:[],markers:[]});
   const [settings,setSettings]=useState<Settings>(defaultSettings);
   const [energyLevel,setEnergyLevel]=useState<EnergyLevel>(()=>readDailyEnergyLevel(localDateKey()));
   const [energyDate,setEnergyDate]=useState(()=>localDateKey());
@@ -109,14 +112,15 @@ export default function App() {
   const navigateMobile=(next:Page)=>{setPage(next);setMoreOpen(false);document.querySelector(".page-scroll")?.scrollTo({top:0});};
 
   const refresh=useCallback(async()=>{
-    const [s,t,st,e,b,l,h,f,a,prefs,dumps]=await Promise.all([listSubjects(),listTasks(),listSubtasks(),listExams(),listBlocks(),listLectures(),listHabits(),listFocusSessions(),getAnalytics(),getSettings(),listBrainDumpItems()]);
+    const [s,t,st,e,b,l,h,f,a,prefs,dumps,rhythm]=await Promise.all([listSubjects(),listTasks(),listSubtasks(),listExams(),listBlocks(),listLectures(),listHabits(),listFocusSessions(),getAnalytics(),getSettings(),listBrainDumpItems(),getStudyRhythmData()]);
     const topicRows=await Promise.all(e.map(exam=>listExamTopics(exam.id)));
     setExamTopics(Object.fromEntries(e.map((exam,index)=>[exam.id,topicRows[index]])));
-    setSubjects(s);setTasks(t);setSubtasks(st);setExams(e);setBlocks(b);setLectures(l);setHabits(h);setSessions(f);setBrainDumpItems(dumps);setAnalytics(a);setSettings(prefs);
+    setSubjects(s);setTasks(t);setSubtasks(st);setExams(e);setBlocks(b);setLectures(l);setHabits(h);setSessions(f);setBrainDumpItems(dumps);setAnalytics(a);setStudyRhythmData(rhythm);setSettings(prefs);
   },[]);
 
   const currentTasks=useMemo(()=>tasks.filter(t=>!['completed','cancelled'].includes(t.status)),[tasks]);
   const energyRecommendations=useMemo(()=>recommendEnergyTasks({tasks:currentTasks,energyLevel,now:new Date(energyClockMinute*60000),limit:3}),[currentTasks,energyLevel,energyClockMinute]);
+  const studyRhythm=useMemo<StudyRhythmResult>(()=>calculateStudyRhythm({today:todayKey,...studyRhythmData}),[todayKey,studyRhythmData]);
   const focusElapsed=focus.mode==="flowtime"
     ? focus.elapsedSeconds+(focus.running&&focus.startedAt?Math.max(0,Math.floor((now-focus.startedAt)/1000)):0)
     : Math.min(focus.targetSeconds,focus.elapsedSeconds+(focus.running&&focus.startedAt?Math.max(0,Math.floor((now-focus.startedAt)/1000)):0));
@@ -205,6 +209,14 @@ export default function App() {
     await applyGeneratedBlocks(replanPreview.startDate,replanPreview.endDate,replanPreview.proposals,replanPreview.replaceBlockIds);
     setReplanPreview(null);
     await refresh();
+  }
+  async function handleSaveStudyDayMarker(date:string,dayType:"rest"|"exception",note:string){
+    try{await saveStudyDayMarker(date,dayType,note);await refresh();}
+    catch(e){alert(e instanceof Error?e.message:String(e));}
+  }
+  async function handleDeleteStudyDayMarker(date:string){
+    try{await deleteStudyDayMarker(date);await refresh();}
+    catch(e){alert(e instanceof Error?e.message:String(e));}
   }
   async function handleCreateDemo(){try{await createDemoData();await refresh();}catch(e){setError(String(e));}}
   async function handleSaveTask(data:Partial<Task>&Pick<Task,"title">){const taskId=await saveTask(selectedTask?{...selectedTask,...data,id:selectedTask.id}:data);if(typeof data.resume_point==="string")await saveResumePoint(taskId,data.resume_point);setModal(null);setSelectedTask(null);await refresh();}
@@ -334,7 +346,7 @@ export default function App() {
         {page==="exams"&&<ExamsPage exams={exams} topics={examTopics} onAdd={()=>setModal("exam")} onAddTopic={examId=>{setSelectedExamId(examId);setModal("topic");}} onToggleTopic={handleToggleTopic}/> }
         {page==="focus"&&<FocusPage focus={{...focus,elapsedSeconds:focusElapsed}} remaining={focusRemaining} tasks={currentTasks} sessions={sessions} brainDumpCount={brainDumpItems.length} minimalMode={focusMinimal} onToggleMinimal={()=>setFocusMinimal(value=>!value)} onAddBrainDump={handleAddBrainDump} onSaveResumePoint={handleSaveFocusResumePoint} onStart={startFocus} onPause={pauseFocus} onResume={resumeFocus} onFinish={finishFocus} onDiscard={discardFocus} breakSuggestion={breakSuggestion} onDismissBreakSuggestion={()=>setBreakSuggestion(null)} onStartSuggestedBreak={startSuggestedBreak} onTask={taskId=>setFocus(current=>({...current,taskId}))} onMode={mode=>{setBreakSuggestion(null);setFocus(current=>({...current,mode,targetSeconds:mode==="flowtime"?0:mode==="pomodoro"?25*60:mode==="deep"?50*60:mode==="short"?settings.short_break_minutes*60:settings.long_break_minutes*60}));}} onDuration={minutes=>setFocus(current=>({...current,targetSeconds:minutes*60}))}/>}
         {page==="habits"&&<HabitsPage habits={habits} onAdd={()=>setModal("habit")} onToggle={async(habit,checked)=>{await toggleHabit(habit.id,checked);await refresh();}}/>}
-        {page==="statistics"&&<StatisticsPage analytics={analytics} sessions={sessions}/>}
+        {page==="statistics"&&<StatisticsPage analytics={analytics} sessions={sessions} studyRhythm={studyRhythm} markers={studyRhythmData.markers} onSaveMarker={handleSaveStudyDayMarker} onDeleteMarker={handleDeleteStudyDayMarker}/>}
         {page==="settings"&&<SettingsPage settings={settings} onUpdate={updateSettings} onDemo={handleCreateDemo} onExport={handleExport} onImport={handleImport}/>}
         {page==="profile"&&<ProfilePage connectivity={connectivity} onOpenMusic={handleOpenMusic} onOpenCalendar={handleOpenCalendar}/>}
       </div>
@@ -654,12 +666,44 @@ function HabitsPage({habits,onAdd,onToggle}:{habits:Habit[];onAdd:()=>void;onTog
  </>;
 }
 
-function StatisticsPage({analytics,sessions}:{analytics:Awaited<ReturnType<typeof getAnalytics>>|null;sessions:FocusSession[]}){
+function StatisticsPage({analytics,sessions,studyRhythm,markers,onSaveMarker,onDeleteMarker}:{analytics:Awaited<ReturnType<typeof getAnalytics>>|null;sessions:FocusSession[];studyRhythm:StudyRhythmResult;markers:{date:string;day_type:"rest"|"exception";note:string}[];onSaveMarker:(date:string,dayType:"rest"|"exception",note:string)=>void;onDeleteMarker:(date:string)=>void}){
  const totalHours=(analytics?.totalSeconds||0)/3600;const completion=analytics?.totalTasks?analytics.completedTasks/analytics.totalTasks*100:0;const maxDaily=Math.max(1,...(analytics?.daily.map(x=>x.seconds)||[0]));
+ const [selectedDate,setSelectedDate]=useState(localDateKey());const [markerType,setMarkerType]=useState<"rest"|"exception">("rest");const [markerNote,setMarkerNote]=useState("");
+ const selectedMarker=markers.find(marker=>marker.date===selectedDate)||null;
+ const selectedDay=studyRhythm.calendar.find(day=>day.date===selectedDate)||null;
+ const selectedHasStudy=selectedDay?.status==="study";
+ useEffect(()=>{setMarkerType(selectedMarker?.day_type||"rest");setMarkerNote(selectedMarker?.note||"");},[selectedDate,selectedMarker?.day_type,selectedMarker?.note]);
+ const statusLabel=(status:string)=>status==="study"?"Study day":status==="rest"?"Planned rest":status==="exception"?"Exception day":status==="upcoming"?"Upcoming":status==="today_open"?"Today open":"Missed";
  return <><PageHeading eyebrow="MEASURE WHAT MATTERS" title="Your progress" description="Use the data to understand your habits, not to judge your day."/>
-  <div className="metrics-grid stats-metrics"><Metric label="Total focus time" value={`${totalHours.toFixed(1)}h`} detail="All recorded sessions" icon={Clock3}/><Metric label="Tasks completed" value={String(analytics?.completedTasks||0)} detail={`Out of ${analytics?.totalTasks||0} tasks`} icon={CheckCircle2} accent="violet"/><Metric label="Completion rate" value={`${Math.round(completion)}%`} detail="Across all tasks" icon={TrendingUp} accent="blue"/><Metric label="Focus sessions" value={String(sessions.filter(s=>s.status==="completed"&&["pomodoro","deep","flowtime"].includes(s.mode)).length)} detail="Recorded sessions" icon={Activity} accent="amber"/></div>
-  <div className="stats-grid"><section className="panel chart-panel"><div className="panel-heading"><div><div className="eyebrow">LAST 7 DAYS</div><h2>Daily focus time</h2></div><span className="chart-unit">Minutes</span></div><div className="bar-chart">{Array.from({length:7},(_,i)=>{const day=new Date();day.setDate(day.getDate()-6+i);const key=localDateKey(day);const found=analytics?.daily.find(x=>x.day===key);const mins=(found?.seconds||0)/60;return <div className="bar-column" key={key}><div className="bar-value">{mins?Math.round(mins):"–"}</div><div className="bar-track"><span style={{height:`${Math.max(mins?5:0,mins/maxDaily*100)}%`}}/></div><small>{new Intl.DateTimeFormat("en-US",{weekday:"short"}).format(day)}</small></div>;})}</div></section>
-  <section className="panel subject-breakdown"><div className="panel-heading"><div><div className="eyebrow">WHERE YOUR TIME GOES</div><h2>By subject</h2></div></div>{analytics?.bySubject.length?analytics.bySubject.map(row=><div className="breakdown-row" key={row.name}><span className="subject-dot" style={{background:row.color}}/><strong>{row.name}</strong><span>{formatDuration(Math.round(row.seconds/60))}</span><div className="breakdown-meter"><i style={{width:`${row.seconds/Math.max(1,analytics.totalSeconds)*100}%`,background:row.color}}/></div></div>):<div className="compact-empty">Complete a few focus sessions to see your subject breakdown.</div>}</section></div>
+  <div className="metrics-grid stats-metrics"><Metric label="Total focus time" value={totalHours.toFixed(1)+"h"} detail="All recorded sessions" icon={Clock3}/><Metric label="Tasks completed" value={String(analytics?.completedTasks||0)} detail={"Out of "+(analytics?.totalTasks||0)+" tasks"} icon={CheckCircle2} accent="violet"/><Metric label="Completion rate" value={Math.round(completion)+"%"} detail="Across all tasks" icon={TrendingUp} accent="blue"/><Metric label="Focus sessions" value={String(sessions.filter(s=>s.status==="completed"&&["pomodoro","deep","flowtime"].includes(s.mode)).length)} detail="Recorded sessions" icon={Activity} accent="amber"/></div>
+  <section className="panel rhythm-panel">
+   <div className="panel-heading"><div><div className="eyebrow">CONSISTENCY WITHOUT PRESSURE</div><h2>Study rhythm</h2></div><span className="chart-unit">Recent days · next 7 days</span></div>
+   <div className="rhythm-metrics">
+    <div><strong>{studyRhythm.currentStreakDays}</strong><span>Streak continuity days</span></div>
+    <div><strong>{studyRhythm.studyDaysLast30}</strong><span>Actual study days · last 30</span></div>
+    <div><strong>{studyRhythm.restDaysInStreak}</strong><span>Rest days in streak</span></div>
+    <div><strong>{studyRhythm.exceptionDaysInStreak}</strong><span>Exception days in streak</span></div>
+   </div>
+   <div className="rhythm-explanation">A study day requires completed focus time. Planned Rest and Exception Days keep an existing streak going, but never add study days or focus minutes. An unmarked missed day ends the streak.</div>
+   {studyRhythm.awaitingToday&&<div className="rhythm-today-note">Today is still open. Yesterday’s streak remains active while you still have time to study or mark today.</div>}
+   <div className="rhythm-calendar" aria-label="Recent and upcoming study activity">
+    {studyRhythm.calendar.map(day=><button type="button" key={day.date} className={"rhythm-day status-"+day.status+(selectedDate===day.date?" selected":"")} title={formatDate(day.date,{weekday:"long",month:"short",day:"numeric"})+": "+statusLabel(day.status)} aria-label={formatDate(day.date,{weekday:"long",month:"short",day:"numeric"})+": "+statusLabel(day.status)} aria-pressed={selectedDate===day.date} onClick={()=>setSelectedDate(day.date)}><span>{Number(day.date.slice(-2))}</span></button>)}
+   </div>
+   <div className="rhythm-legend"><span><i className="status-study"/> Study</span><span><i className="status-rest"/> Planned rest</span><span><i className="status-exception"/> Exception</span><span><i className="status-missed"/> Missed</span><span><i className="status-open"/> Today open</span><span><i className="status-upcoming"/> Upcoming</span></div>
+   <div className="rhythm-editor">
+    <div className="rhythm-editor-heading"><div><div className="eyebrow">MARK A DAY</div><h3>{formatDate(selectedDate,{weekday:"long",month:"long",day:"numeric",year:"numeric"})}</h3></div>{selectedMarker&&<span className="rhythm-existing-label">Saved marker</span>}</div>
+    <div className="rhythm-editor-fields">
+     <label><span>Date</span><input type="date" value={selectedDate} onChange={event=>setSelectedDate(event.target.value)}/></label>
+     <label><span>Day type</span><select value={markerType} onChange={event=>setMarkerType(event.target.value as "rest"|"exception")}><option value="rest">Planned Rest</option><option value="exception">Exception Day</option></select></label>
+     <label className="rhythm-note-field"><span>Optional note</span><input type="text" maxLength={500} value={markerNote} onChange={event=>setMarkerNote(event.target.value)} placeholder="e.g. Recovery day or unexpected travel"/></label>
+    </div>
+    {selectedHasStudy&&<p className="rhythm-helper">Completed focus activity is recorded for this date, so it remains a study day even while a marker is saved.</p>}
+    <div className="rhythm-actions"><button className="button primary" onClick={()=>onSaveMarker(selectedDate,markerType,markerNote)}>{selectedMarker?"Update marker":"Save marker"}</button>{selectedMarker&&<button className="button secondary" onClick={()=>onDeleteMarker(selectedDate)}><Trash2 size={14}/> Remove marker</button>}</div>
+   </div>
+   {studyRhythm.currentStreakDays>0?<details className="rhythm-included"><summary>Inspect the {studyRhythm.currentStreakDays} dates included in this streak</summary><div className="rhythm-included-list">{studyRhythm.includedDates.map(day=><span key={day.date} className={"included-"+day.status}>{formatDate(day.date,{month:"short",day:"numeric",year:"numeric"})} · {statusLabel(day.status)}</span>)}</div></details>:<div className="rhythm-empty">Your next streak starts with a real focus session. Marked rest days alone never create one.</div>}
+  </section>
+  <div className="stats-grid"><section className="panel chart-panel"><div className="panel-heading"><div><div className="eyebrow">LAST 7 DAYS</div><h2>Daily focus time</h2></div><span className="chart-unit">Minutes</span></div><div className="bar-chart">{Array.from({length:7},(_,i)=>{const day=new Date();day.setDate(day.getDate()-6+i);const key=localDateKey(day);const found=analytics?.daily.find(x=>x.day===key);const mins=(found?.seconds||0)/60;return <div className="bar-column" key={key}><div className="bar-value">{mins?Math.round(mins):"–"}</div><div className="bar-track"><span style={{height:Math.max(mins?5:0,mins/maxDaily*100)+"%"}}/></div><small>{new Intl.DateTimeFormat("en-US",{weekday:"short"}).format(day)}</small></div>;})}</div></section>
+  <section className="panel subject-breakdown"><div className="panel-heading"><div><div className="eyebrow">WHERE YOUR TIME GOES</div><h2>By subject</h2></div></div>{analytics?.bySubject.length?analytics.bySubject.map(row=><div className="breakdown-row" key={row.name}><span className="subject-dot" style={{background:row.color}}/><strong>{row.name}</strong><span>{formatDuration(Math.round(row.seconds/60))}</span><div className="breakdown-meter"><i style={{width:(row.seconds/Math.max(1,analytics.totalSeconds)*100)+"%",background:row.color}}/></div></div>):<div className="compact-empty">Complete a few focus sessions to see your subject breakdown.</div>}</section></div>
   <div className="insight-strip"><div className="insight-icon"><Sparkles size={18}/></div><div><strong>A useful planning habit</strong><span>Compare your planned duration with recorded focus time each week. Adjust estimates gradually instead of filling every open minute.</span></div></div>
  </>;
 }
