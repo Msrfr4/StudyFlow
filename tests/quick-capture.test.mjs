@@ -80,6 +80,25 @@ test("Arabic today phrases are supported", () => {
   assert.equal(new Date(parsed.dueAt).getHours(), 20);
 });
 
+test("English next Monday is resolved to the next calendar week", () => {
+  const parsed = parseQuickCapture("Review notes next Monday", now);
+  assert.equal(parsed.title, "Review notes");
+  assert.equal(parsed.dueDate, "2026-12-28");
+});
+
+test("an Arabic weekday with الجاي is understood", () => {
+  const parsed = parseQuickCapture("راجع محاضرة الشبكات الاثنين الجاي", now);
+  assert.equal(parsed.title, "راجع محاضرة الشبكات");
+  assert.equal(parsed.dueDate, "2026-12-28");
+});
+
+test("a weekday without next means the nearest occurrence, including today", () => {
+  const friday = new Date(2026, 11, 25, 9, 0, 0);
+  const parsed = parseQuickCapture("Finish the worksheet Friday", friday);
+  assert.equal(parsed.title, "Finish the worksheet");
+  assert.equal(parsed.dueDate, "2026-12-25");
+});
+
 test("the day-after-tomorrow phrase has the correct offset", () => {
   const parsed = parseQuickCapture("Finish worksheet day after tomorrow", now);
   assert.equal(parsed.title, "Finish worksheet");
