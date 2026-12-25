@@ -11,6 +11,13 @@ for migration in sorted((ROOT / "src-tauri" / "migrations").glob("*.sql")):
 
 connection.execute("INSERT INTO subjects(id, name) VALUES('subject-1', 'Computer Networks')")
 connection.execute("INSERT INTO tasks(id, title, subject_id) VALUES('task-1', 'Review switching', 'subject-1')")
+connection.execute("INSERT INTO task_resume_points(task_id, note) VALUES('task-1', 'Stopped at page 42')")
+assert connection.execute("SELECT note FROM task_resume_points WHERE task_id = 'task-1'").fetchone()[0] == "Stopped at page 42"
+
+connection.execute("INSERT INTO brain_dump_items(id, content) VALUES('dump-1', 'Remember to review EPON')")
+connection.execute("UPDATE brain_dump_items SET state='converted', created_task_id='task-1' WHERE id='dump-1'")
+assert connection.execute("SELECT state, created_task_id FROM brain_dump_items WHERE id='dump-1'").fetchone() == ("converted", "task-1")
+
 connection.execute("INSERT INTO subtasks(id, task_id, title) VALUES('step-1', 'task-1', 'Read the chapter')")
 connection.execute("UPDATE subtasks SET completed = 1 WHERE id = 'step-1'")
 assert connection.execute("SELECT completed FROM subtasks WHERE id = 'step-1'").fetchone()[0] == 1
@@ -23,6 +30,8 @@ assert connection.execute("SELECT exam_topic_id FROM planned_blocks WHERE id = '
 
 connection.execute("DELETE FROM tasks WHERE id = 'task-1'")
 assert connection.execute("SELECT COUNT(*) FROM subtasks WHERE task_id = 'task-1'").fetchone()[0] == 0
+assert connection.execute("SELECT COUNT(*) FROM task_resume_points WHERE task_id = 'task-1'").fetchone()[0] == 0
+assert connection.execute("SELECT created_task_id FROM brain_dump_items WHERE id = 'dump-1'").fetchone()[0] is None
 assert connection.execute("SELECT COUNT(*) FROM settings").fetchone()[0] >= 5
 
 try:
@@ -32,4 +41,4 @@ except sqlite3.IntegrityError:
 else:
     raise AssertionError("Invalid task status was not rejected by the schema")
 
-print("PASS: migrations, default settings, subtask cascade, exam-topic SET NULL, task status constraint")
+print("PASS: migrations, default settings, task resume-point cascade, Brain Dump task reference, subtask cascade, exam-topic SET NULL, task status constraint")
