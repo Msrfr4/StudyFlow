@@ -28,7 +28,7 @@ function findDate(text) {
 }
 
 function findTime(text, hasDate) {
-  const marker = /(?:\b(?:at|by)\s+|الساعة\s*|الساعه\s*)(\d{1,2})(?::(\d{2}))?\s*(am|pm|صباحا?|مساء|م|ص)?/i.exec(text);
+  const marker = /(?:\b(?:at|by)\s+|الساعة\s*|الساعه\s*)(\d{1,2})(?::(\d{2}))?\s*(am|pm|صباحا?|مساء|م|ص)[ًٌٍَُِّْ]*(?=\\s|$|[.,،])?/i.exec(text);
   if (marker) return { match: marker, hour: Number(marker[1]), minute: Number(marker[2] || 0), suffix: marker[3] || "" };
 
   const suffix = /(?<!\d)(\d{1,2})(?::(\d{2}))?\s*(am|pm|صباحا?|مساء|م|ص)(?=$|\s|[.,،])/i.exec(text);
@@ -46,7 +46,7 @@ function findTime(text, hasDate) {
 
 function normalizedPeriod(suffix) {
   const value = suffix.toLowerCase();
-  if (value === "pm" || value === "مساء" || value === "م") return "pm";
+  if (value === "pm" || value.startsWith("مساء") || value === "م") return "pm";
   if (value === "am" || value === "ص" || value.startsWith("صباح")) return "am";
   return null;
 }
