@@ -4,7 +4,7 @@ import QuickCapture from "./features/QuickCapture";
 import {
   Activity, AlarmClock, ArrowRight, ArrowUpRight, BookOpen, CalendarDays, Maximize2, Minimize2,
   Check, CheckCircle2, ChevronDown, Circle, Clock3, Download, Flame,
-  GraduationCap, Headphones, LayoutDashboard, Leaf, ListChecks, MessageSquare, Moon, MoreHorizontal, Pencil, Plus, Settings2,
+  GraduationCap, Headphones, LayoutDashboard, Leaf, LifeBuoy, ListChecks, MessageSquare, Moon, MoreHorizontal, Pencil, Plus, Settings2,
   Sparkles, Sun, Target, Trash2, TrendingUp, X, Zap, UserRound, Wifi, WifiOff, ExternalLink, Music,
 } from "lucide-react";
 import {
@@ -20,6 +20,8 @@ import { checkpointFocusState, recoverFocusState } from "./engine/focus.js";
 import { flowtimeBreakSuggestionMinutes } from "./engine/flowtime.js";
 import { recommendEnergyTasks } from "./engine/energy.js";
 import type { EnergyLevel, EnergyRecommendation } from "./engine/energy.js";
+import { recommendRescueAction } from "./engine/rescue.js";
+import type { RescueAction, RescueRecommendation } from "./engine/rescue.js";
 import { playTimerAlert } from "./engine/timer-alert.js";
 import { checkConnectivity, openExternalUrl, validateYouTubeUrl } from "./lib/integrations";
 import type { ConnectivityState } from "./lib/integrations";
@@ -82,6 +84,7 @@ export default function App() {
   const [settings,setSettings]=useState<Settings>(defaultSettings);
   const [energyLevel,setEnergyLevel]=useState<EnergyLevel>(()=>readDailyEnergyLevel(localDateKey()));
   const [energyDate,setEnergyDate]=useState(()=>localDateKey());
+  const [rescueRecommendation,setRescueRecommendation]=useState<RescueRecommendation|null>(null);
   const [modal,setModal]=useState<Modal>(null);
   const [selectedTask,setSelectedTask]=useState<Task|null>(null);
   const [proposal,setProposal]=useState<ScheduleProposal[]>([]);
@@ -149,7 +152,28 @@ export default function App() {
   function handleEnergyLevelChange(level:EnergyLevel){
     setEnergyLevel(level);
     setEnergyDate(todayKey);
+    setRescueRecommendation(null);
     try{localStorage.setItem("studyflow-energy-"+todayKey,level);}catch{ /* Suggestions remain usable for this session. */ }
+  }
+  function handleGenerateRescue(){
+    const {availability,busyBlocks}=buildAvailability(todayKey,settings,lectures,[],[]);
+    const todaysBlocks=blocks
+      .filter(block=>localDateKey(new Date(block.starts_at))===todayKey&&!["completed","cancelled"].includes(block.status))
+      .map(block=>({starts_at:block.starts_at,ends_at:block.ends_at}));
+    const recommendation=recommendRescueAction({
+      tasks:currentTasks,
+      now:new Date(now),
+      availability,
+      busyBlocks:[...busyBlocks,...todaysBlocks],
+      energyLevel,
+    });
+    setRescueRecommendation(recommendation);
+  }
+  function handleUseRescue(action:RescueAction){
+    setBreakSuggestion(null);
+    setFocus({taskId:action.task.id,mode:"pomodoro",targetSeconds:action.durationMinutes*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null});
+    setRescueRecommendation(null);
+    setPage("focus");
   }
   async function handleCreateDemo(){try{await createDemoData();await refresh();}catch(e){setError(String(e));}}
   async function handleSaveTask(data:Partial<Task>&Pick<Task,"title">){const taskId=await saveTask(selectedTask?{...selectedTask,...data,id:selectedTask.id}:data);if(typeof data.resume_point==="string")await saveResumePoint(taskId,data.resume_point);setModal(null);setSelectedTask(null);await refresh();}
@@ -271,7 +295,7 @@ export default function App() {
         <div className="top-actions"><div className="date-chip"><CalendarDays size={15}/>{new Intl.DateTimeFormat("en-US",{weekday:"short",month:"short",day:"numeric"}).format(new Date())}</div><button className="icon-button" title="Toggle theme" onClick={()=>updateSettings("theme",settings.theme==="dark"?"light":"dark")}>{settings.theme==="dark"?<Sun size={17}/>:<Moon size={17}/>}</button><button className="avatar-button" title="Open profile" aria-label="Open profile" onClick={()=>setPage("profile")}>S</button></div>
       </header>
       <div className="page-scroll">
-        {page==="dashboard"&&<Dashboard tasks={tasks} subtasks={subtasks} subjects={subjects} exams={exams} sessions={sessions} settings={settings} energyLevel={energyLevel} energyRecommendations={energyRecommendations} onEnergyLevelChange={handleEnergyLevelChange} brainDumpItems={brainDumpItems} onResolveBrainDump={handleResolveBrainDump} onConvertBrainDump={handleConvertBrainDump} onNavigate={setPage} onAddTask={openNewTask} onEditTask={openEditTask} onDeleteSubtask={handleDeleteSubtask} onAddSubject={()=>setModal("subject")} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDemo={handleCreateDemo} onFocus={()=>setPage("focus")} onQuickCapture={handleQuickCapture}/>}
+        {page==="dashboard"&&<Dashboard tasks={tasks} subtasks={subtasks} subjects={subjects} exams={exams} sessions={sessions} settings={settings} energyLevel={energyLevel} energyRecommendations={energyRecommendations} onEnergyLevelChange={handleEnergyLevelChange} rescueRecommendation={rescueRecommendation} onGenerateRescue={handleGenerateRescue} onDismissRescue={()=>setRescueRecommendation(null)} onUseRescue={handleUseRescue} brainDumpItems={brainDumpItems} onResolveBrainDump={handleResolveBrainDump} onConvertBrainDump={handleConvertBrainDump} onNavigate={setPage} onAddTask={openNewTask} onEditTask={openEditTask} onDeleteSubtask={handleDeleteSubtask} onAddSubject={()=>setModal("subject")} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDemo={handleCreateDemo} onFocus={()=>setPage("focus")} onQuickCapture={handleQuickCapture}/>}
         {page==="planner"&&<Planner tasks={currentTasks} settings={settings} blocks={blocks} proposals={proposal} note={proposalNote} date={planningDate} mode={planningMode} dailySummaries={dailySummaries} onModeChange={mode=>{setPlanningMode(mode);setProposal([]);setDailySummaries([]);setProposalNote("");}} onDateChange={date=>{setPlanningDate(date);setProposal([]);setDailySummaries([]);setProposalNote("");}} onGenerate={date=>planningMode==="week"?generateWeekPlan(date||planningDate):generatePlan(date)} onApply={applyPlan} onClear={()=>{setProposal([]);setDailySummaries([]);setProposalNote("");}}/>}
         {page==="calendar"&&<CalendarPage blocks={blocks} lectures={lectures} onAddLecture={()=>setModal("lecture")}/>}
         {page==="tasks"&&<TasksPage tasks={tasks} subtasks={subtasks} subjects={subjects} search={search} onSearch={setSearch} onAdd={openNewTask} onEdit={openEditTask} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDeleteSubtask={handleDeleteSubtask} onDelete={async id=>{if(confirm("Delete this task and all of its steps?")){await deleteTask(id);await refresh();}}}/>}
@@ -316,7 +340,7 @@ function PageHeading({eyebrow,title,description,action}:{eyebrow:string;title:st
 function Metric({label,value,detail,icon:Icon,accent="mint",trend}:{label:string;value:string;detail:string;icon:ElementType;accent?:string;trend?:string}){return <div className="metric-card"><div className={`metric-icon ${accent}`}><Icon size={18}/></div><div className="metric-label">{label}</div><div className="metric-value">{value}</div><div className="metric-detail">{trend&&<span className="trend-pill"><ArrowUpRight size={12}/>{trend}</span>}{detail}</div></div>;}
 function EmptyState({icon:Icon,title,description,action}:{icon:ElementType;title:string;description:string;action?:ReactNode}){return <div className="empty-state"><div className="empty-icon"><Icon size={23}/></div><strong>{title}</strong><p>{description}</p>{action}</div>;}
 
-function Dashboard({tasks,subtasks,subjects,exams,sessions,settings,energyLevel,energyRecommendations,onEnergyLevelChange,brainDumpItems,onResolveBrainDump,onConvertBrainDump,onNavigate,onAddTask,onEditTask,onDeleteSubtask,onAddSubject,onComplete,onAddSubtask,onToggleSubtask,onDemo,onFocus,onQuickCapture}:{tasks:Task[];subtasks:Subtask[];subjects:Subject[];exams:Exam[];sessions:FocusSession[];settings:Settings;energyLevel:EnergyLevel;energyRecommendations:EnergyRecommendation[];onEnergyLevelChange:(level:EnergyLevel)=>void;brainDumpItems:BrainDumpItem[];onResolveBrainDump:(id:string)=>void;onConvertBrainDump:(id:string)=>void;onNavigate:(p:Page)=>void;onAddTask:()=>void;onEditTask:(task:Task)=>void;onDeleteSubtask:(subtask:Subtask)=>void;onAddSubject:()=>void;onComplete:(task:Task)=>void;onAddSubtask:(taskId:string,title:string)=>void;onToggleSubtask:(subtask:Subtask,completed:boolean)=>void;onDemo:()=>void;onFocus:()=>void;onQuickCapture:(title:string,dueAt:string|null)=>Promise<void>}){
+function Dashboard({tasks,subtasks,subjects,exams,sessions,settings,energyLevel,energyRecommendations,onEnergyLevelChange,rescueRecommendation,onGenerateRescue,onDismissRescue,onUseRescue,brainDumpItems,onResolveBrainDump,onConvertBrainDump,onNavigate,onAddTask,onEditTask,onDeleteSubtask,onAddSubject,onComplete,onAddSubtask,onToggleSubtask,onDemo,onFocus,onQuickCapture}:{tasks:Task[];subtasks:Subtask[];subjects:Subject[];exams:Exam[];sessions:FocusSession[];settings:Settings;energyLevel:EnergyLevel;energyRecommendations:EnergyRecommendation[];onEnergyLevelChange:(level:EnergyLevel)=>void;rescueRecommendation:RescueRecommendation|null;onGenerateRescue:()=>void;onDismissRescue:()=>void;onUseRescue:(action:RescueAction)=>void;brainDumpItems:BrainDumpItem[];onResolveBrainDump:(id:string)=>void;onConvertBrainDump:(id:string)=>void;onNavigate:(p:Page)=>void;onAddTask:()=>void;onEditTask:(task:Task)=>void;onDeleteSubtask:(subtask:Subtask)=>void;onAddSubject:()=>void;onComplete:(task:Task)=>void;onAddSubtask:(taskId:string,title:string)=>void;onToggleSubtask:(subtask:Subtask,completed:boolean)=>void;onDemo:()=>void;onFocus:()=>void;onQuickCapture:(title:string,dueAt:string|null)=>Promise<void>}){
   const today=localDateKey();const todaySeconds=sessions.filter(s=>localDateKey(new Date(s.started_at))===today&&s.status==="completed"&&["pomodoro","deep","flowtime"].includes(s.mode)).reduce((sum,s)=>sum+s.elapsed_seconds,0);
   const completed=tasks.filter(t=>t.status==="completed").length;const open=tasks.filter(t=>!['completed','cancelled'].includes(t.status));const dueSoon=exams.filter(e=>daysUntil(e.starts_at)>=0).sort((a,b)=>a.starts_at.localeCompare(b.starts_at)).slice(0,2);
   const progress=Math.min(100,todaySeconds/60/settings.daily_goal_minutes*100);
@@ -347,6 +371,36 @@ function Dashboard({tasks,subtasks,subjects,exams,sessions,settings,energyLevel,
           <div className="energy-task-footer"><span>{formatDuration(item.remainingMinutes)} remaining</span><button type="button" className="text-button" onClick={()=>onEditTask(item.task)}>Open task <ArrowUpRight size={13}/></button></div>
         </article>):<div className="energy-empty"><Sparkles size={16}/><span>No open tasks to recommend yet. Add a task and StudyFlow will find a sensible next step.</span></div>}
       </div>
+    </section>
+
+    <section className="panel rescue-panel" aria-labelledby="rescue-heading">
+      <div className="rescue-panel-heading">
+        <div className="rescue-icon"><LifeBuoy size={18}/></div>
+        <div className="rescue-heading-copy">
+          <div className="eyebrow">WHEN THE DAY GETS OFF TRACK</div>
+          <h2 id="rescue-heading">Rescue Mode</h2>
+          <p>Forget catching up on everything. Find one useful step you can still take today.</p>
+        </div>
+        {!rescueRecommendation&&<button type="button" className="button secondary rescue-generate" onClick={onGenerateRescue}><Sparkles size={14}/> Find a small next step</button>}
+      </div>
+      {rescueRecommendation&&(
+        <div className="rescue-result">
+          {rescueRecommendation.status==="ready"&&rescueRecommendation.action?(
+            <>
+              <div className="rescue-result-meta"><span className="rescue-duration">{rescueRecommendation.action.durationMinutes} min focus step</span>{rescueRecommendation.action.isUrgent&&<span className="rescue-urgent">Important deadline</span>}</div>
+              <strong className="rescue-task-title">{rescueRecommendation.action.task.title}</strong>
+              <p>{rescueRecommendation.action.reason}</p>
+              <div className="rescue-time-note">Suggested free window: {new Date(rescueRecommendation.action.startsAt).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})} – {new Date(rescueRecommendation.action.endsAt).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}. Existing calendar blocks stay untouched. The Focus Room timer will remain paused until you start it.</div>
+              <div className="rescue-actions"><button type="button" className="button primary" onClick={()=>onUseRescue(rescueRecommendation.action!)}>Prepare in Focus Room <ArrowRight size={14}/></button><button type="button" className="button ghost" onClick={onDismissRescue}>Dismiss</button></div>
+            </>
+          ):(
+            <>
+              <p className="rescue-no-action">{rescueRecommendation.message}</p>
+              <button type="button" className="button ghost" onClick={onDismissRescue}>Close</button>
+            </>
+          )}
+        </div>
+      )}
     </section>
     <div className="dashboard-columns"><section className="panel today-panel"><div className="panel-heading"><div><div className="eyebrow">YOUR NEXT STEPS</div><h2>Today's priorities</h2></div><button className="icon-button subtle" onClick={()=>onNavigate("tasks")}><MoreHorizontal size={18}/></button></div>
       {open.length ? (

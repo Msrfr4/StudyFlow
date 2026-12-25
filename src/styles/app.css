@@ -721,3 +721,23 @@ button{transition:transform .16s ease,background .18s ease,border-color .18s eas
 .energy-empty svg{flex-shrink:0;color:var(--mint)}
 @media(max-width:1100px){.energy-recommendation-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.energy-panel-top{align-items:flex-start;flex-direction:column}.energy-recommendation-grid{grid-template-columns:1fr}.energy-level-switch{width:100%}.energy-level-option{flex:1;min-width:0}}
+
+
+/* Rescue Mode */
+.rescue-panel{margin-bottom:15px;border-color:rgba(133,201,173,.2);background:linear-gradient(110deg,var(--surface),rgba(133,201,173,.035))}
+.rescue-panel-heading{display:flex;align-items:center;gap:12px}
+.rescue-icon{width:38px;height:38px;flex:0 0 38px;border-radius:11px;display:grid;place-items:center;background:var(--mint-soft);color:var(--mint)}
+.rescue-heading-copy{min-width:0;flex:1}
+.rescue-heading-copy h2{font:700 15px var(--font-display);letter-spacing:-.3px;margin:4px 0}
+.rescue-heading-copy p{font-size:10px;color:var(--muted);line-height:1.5;margin:0}
+.rescue-generate{flex:0 0 auto}
+.rescue-result{margin:14px 0 0 50px;padding:13px 14px;border:1px solid var(--border);border-radius:11px;background:var(--surface-2)}
+.rescue-result-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:7px}
+.rescue-duration{font-size:9px;font-weight:700;color:var(--mint)}
+.rescue-urgent{font-size:8px;font-weight:700;color:var(--red);background:rgba(202,113,113,.1);border-radius:20px;padding:3px 7px}
+.rescue-task-title{display:block;font-size:12px;line-height:1.5}
+.rescue-result>p{font-size:10px;line-height:1.55;color:var(--muted);margin:6px 0 8px}
+.rescue-time-note{font-size:9px;line-height:1.5;color:var(--subtle);padding:8px 0;border-top:1px solid var(--border)}
+.rescue-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:9px}
+.rescue-no-action{margin:0 0 10px!important}
+@media(max-width:760px){.rescue-panel-heading{align-items:flex-start;flex-wrap:wrap}.rescue-heading-copy{flex:1 1 calc(100% - 55px)}.rescue-generate{margin-left:50px}.rescue-result{margin-left:0}.rescue-actions .button{flex:1}}

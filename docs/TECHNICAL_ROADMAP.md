@@ -26,6 +26,7 @@
 | src/engine/scheduler.js | Task/topic ranking and day/week plan generation |
 | src/engine/focus.js | Timestamp-based elapsed/checkpoint/recovery helpers |
 | src/engine/energy.js | Deterministic daily energy-fit ranking and explainable task suggestions |
+| src/engine/rescue.js | Single-action recovery proposal using current availability and existing busy blocks |
 | src/engine/soundscape.js | Locally generated ambience |
 | src/engine/timer-alert.js | Locally generated focus/break completion chime |
 | src/engine/quick-capture.js | Offline Arabic/English task and date parser |
@@ -173,11 +174,13 @@ Manual QA matrix:
 - The Dashboard keeps the existing full priorities list; energy suggestions are additive and never mutate the task or calendar.
 - Automated fixtures compare all three levels, critical and near-deadline protection, filtering, reason text, and deterministic ordering.
 
-### Rescue Mode
-- Generate one small proposal using remaining time and task value.
-- Default to 15–20 minutes, allow shorter if appropriate.
-- Separate recommendation from plan mutation.
-- Never delete, downgrade, or reschedule the entire backlog.
+### Rescue Mode — implemented on feature branch; CI pending
+- Generate one achievable recovery proposal using remaining effort, priority, deadline urgency, and the next free window in the configured availability.
+- Default to 15–20 minutes; allow shorter actions when the task or free window is shorter.
+- Respect lectures and every existing planned block, including manual and locked blocks.
+- Offer one primary action only; if the highest-ranked task cannot fit, choose the next highest-ranked feasible task.
+- The proposal is read-only. Dismissal changes no task or calendar record; opening it in Focus Room prepares a paused timer without silently starting it.
+- Automated tests cover no tasks, no available time, critical and near-deadline tasks, short capacity, busy-block preservation, low energy, and deterministic output.
 
 ### Missed-work rescheduling
 - Reuse generateStudyWeek and existing atomic apply command where suitable.

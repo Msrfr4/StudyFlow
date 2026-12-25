@@ -217,19 +217,22 @@ Acceptance:
 
 ### 4.8 Rescue Mode — P1, v0.6.0
 
+**Status:** Implemented on `feat/rescue-mode`; Windows/Android CI and merge are pending.
+
 Requirements:
 - Offer a small recovery action when the day is disrupted.
-- Recommend one achievable action, normally 15–20 minutes, using deadlines, remaining effort, and availability.
+- Recommend one achievable action, normally 15–20 minutes, using priority, deadlines, remaining effort, daily energy, and the next free availability window.
+- Allow a shorter action when only a shorter task or time window fits.
 - Do not repack the entire backlog into the remaining day.
-- Preserve manual/locked blocks.
+- Treat lectures and all existing planned blocks as busy time, preserving manual/locked blocks.
 - Show a proposal; do not silently change the schedule.
 - Describe it as a recovery step, not as completion of the whole day.
 
 Acceptance:
 - One primary action and at most one optional follow-up.
 - No unrelated tasks are marked complete or silently moved.
-- Dismissal leaves stored data unchanged.
-- Test no available time, no open tasks, critical deadlines, and low capacity.
+- Dismissal leaves stored data unchanged; opening the proposal in Focus Room only prepares a paused timer.
+- Test no available time, no open tasks, critical deadlines, short availability windows, low energy, and preservation of existing busy blocks.
 
 ### 4.9 One-click missed-task rescheduling — P1, v0.6.0
 

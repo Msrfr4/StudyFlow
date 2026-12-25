@@ -18,7 +18,8 @@
 - Added deterministic, explainable recommendations based on task priority, deadline urgency, and remaining estimated effort; critical and tasks due within 48 hours remain protected at every energy level.
 - Kept energy recommendations additive: they do not change task data, schedule blocks, or existing priority lists.
 - Added unit tests for energy-level ranking differences, urgent-task protection, filtering, explanations, and deterministic output.
-- Rescue Mode, missed-task replanning, rest days, Weekly Insights, AI providers, and Muse remote control remain planned. See the roadmap for sequencing.
+- Added Rescue Mode as a read-only one-step recovery proposal using task value, deadlines, daily energy, and the next free availability window; dismissing it does not mutate the schedule, and it prepares a paused Focus Room timer.
+- Missed-task replanning, rest days, Weekly Insights, AI providers, and Muse remote control remain planned. See the roadmap for sequencing.
 - Physical-device installation, lifecycle, and visual QA remain outstanding before calling this a fully manually verified public release.
 
 ## 0.4.0 — Historical: Google Sign-In, Connectivity Probe & More Soundscapes
