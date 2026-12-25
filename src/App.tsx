@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ElementType, ReactNode } from "react";
+import type { ElementType, FormEvent, ReactNode } from "react";
 import QuickCapture from "./features/QuickCapture";
 import {
   Activity, AlarmClock, ArrowRight, ArrowUpRight, BookOpen, CalendarDays,
@@ -406,7 +406,7 @@ function FocusPage({focus,remaining,tasks,sessions,brainDumpCount,onAddBrainDump
  function toggleAmbience(){if(soundOn){audioRef.current?.stop();audioRef.current=null;setSoundOn(false);return;}startAmbience();}
  function chooseAmbience(profile:SoundscapeProfile){setSoundProfile(profile);localStorage.setItem("studyflow-soundscape",profile);if(soundOn)startAmbience(profile);}
  function changeVolume(value:number){const next=Math.min(0.7,Math.max(0,value));setVolume(next);localStorage.setItem("studyflow-sound-volume",String(next));audioRef.current?.setVolume(next);}
- async function captureBrainDump(event:React.FormEvent<HTMLFormElement>){
+ async function captureBrainDump(event:FormEvent<HTMLFormElement>){
    event.preventDefault();
    if(!brainDraft.trim()||brainSaving)return;
    setBrainSaving(true);
