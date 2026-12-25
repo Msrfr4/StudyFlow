@@ -67,7 +67,7 @@ function subtractBusy(slots, busy) {
  * availability and around fixed busy blocks. It accepts normal tasks and unfinished
  * exam topics, but never mutates the calendar itself.
  */
-export function generateStudyPlan({ date, tasks, examTopics = [], availability, busyBlocks = [], sessionMinutes = 45, breakMinutes = 10, maxDailyMinutes = 180, minSessionMinutes = 20 }) {
+export function generateStudyPlan({ date, tasks, examTopics = [], availability, busyBlocks = [], sessionMinutes = 45, breakMinutes = 10, maxDailyMinutes = 180, minSessionMinutes = 20, ignoreExpiredDeadlines = false, notBefore = null }) {
   if (!date || !Array.isArray(tasks) || !Array.isArray(examTopics) || !Array.isArray(availability)) {
     throw new Error("A date, tasks, exam topics, and availability are required.");
   }
@@ -77,7 +77,7 @@ export function generateStudyPlan({ date, tasks, examTopics = [], availability, 
   const freeSlots = subtractBusy(normalizedAvailability, normalizedBusy).sort((a, b) => a.start - b.start);
 
   const taskQueue = tasks.filter(task => !["completed", "cancelled"].includes(task.status))
-    .map(task => ({ ...task, kind: "task", remaining: Math.max(0, Number(task.estimate_minutes || 0) - Number(task.actual_minutes || 0)), score: scoreTask(task, now), dueSort: task.due_at || "9999", deadlineAt: deadlineOnDate(task.due_at, date) }))
+    .map(task => {\n      const due = task.due_at ? new Date(task.due_at) : null;\n      const cutoff = ignoreExpiredDeadlines && notBefore ? new Date(notBefore) : now;\n      const deadlineAt = due && Number.isFinite(due.getTime()) && due <= cutoff ? null : deadlineOnDate(task.due_at, date);\n      return { ...task, kind: "task", remaining: Math.max(0, Number(task.estimate_minutes || 0) - Number(task.actual_minutes || 0)), score: scoreTask(task, now), dueSort: task.due_at || "9999", deadlineAt };\n    })
     .filter(task => task.remaining > 0);
 
   const topicQueue = examTopics.filter(item => !item.completed)
