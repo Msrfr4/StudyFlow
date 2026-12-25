@@ -27,6 +27,7 @@ The project is designed to live at `study/StudyFlow/`.
 - Rolling weekly planning that carries unfinished task and exam-topic time forward across days
 - Atomic multi-day plan application that preserves manual and locked calendar blocks
 - Focus timer with pause/resume, selectable 25/40/50/60-minute focus presets, local recovery state, and an in-app completion chime for focus and break countdowns (not a guaranteed background/closed-app alarm)
+- Offline one-line Quick Capture on the Dashboard; understands Arabic and English task/date expressions, Arabic-Indic digits, weekdays, and asks AM/PM when a time is ambiguous
 - Focus Room ambient soundscapes (rain, ocean, forest, soft keys, gentle piano, fireplace, slow wind, and quiet night) synthesized locally with volume control; no streaming or downloaded music required
 - Profile & Connections page (no account required) with a probed internet status (Online / network available but no internet / Offline), YouTube Music launch / saved playlist shortcut with validated, tracking-stripped URLs, and a Google Calendar browser shortcut (shortcut only — not synchronized)
 - Habits and daily completion tracking

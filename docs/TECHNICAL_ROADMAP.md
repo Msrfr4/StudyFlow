@@ -1,6 +1,6 @@
 # StudyFlow — Technical Roadmap
 
-**Baseline commit:** 2f926531f02e35ebd9237b47fd13f77d87e827f1  
+**Baseline commit:** 37f77d25ed7441b887134c9a30c117d9055935b5  
 **Current app version:** 0.4.0  
 **Target:** v0.5.0–v0.8.0  
 **Status:** Engineering plan, not a statement that future features are already implemented.
@@ -27,6 +27,8 @@
 | src/engine/focus.js | Timestamp-based elapsed/checkpoint/recovery helpers |
 | src/engine/soundscape.js | Locally generated ambience |
 | src/engine/timer-alert.js | Locally generated focus/break completion chime |
+| src/engine/quick-capture.js | Offline Arabic/English task and date parser |
+| src/features/QuickCapture.tsx | Dashboard one-line task capture UI |
 | src-tauri/src/lib.rs | Tauri setup, migrations, transactional plan application and backup restore |
 | src-tauri/src/connections.rs | Allow-listed external URL opening and connectivity probe |
 | src-tauri/migrations | Ordered SQLite migrations |
@@ -49,6 +51,12 @@
 - CI artifacts are not proof of physical-device installation or manual QA.
 - A post-merge push build was triggered; check latest Actions status before release.
 - Workflows currently use npm install because no package lockfile is present. Add a reviewed lockfile before switching both workflows to npm ci.
+
+- PR #9 (offline Quick Capture) merged into main as `37f77d25`.
+- PR #9 CI passed on both platforms with 45/45 Node tests and generated artifacts:
+  - Windows: [51782715335](https://github.com/Msrfr4/StudyFlow/actions/runs/51782715335) — NSIS installer/executable artifact `StudyFlow-Windows-x64`.
+  - Android: [51782715312](https://github.com/Msrfr4/StudyFlow/actions/runs/51782715312) — ARM64 debug APK artifact `StudyFlow-Android-APK`.
+- Quick Capture has no database migration; it uses the existing `saveTask` repository path.
 
 ## 2. Architecture rules
 
@@ -129,16 +137,17 @@ Never silently discard a new table during restore.
 - Update test report with CI builds and manual QA gaps.
 - Keep current app version at 0.4.0 until the v0.5 release candidate is complete.
 
-### PR 2 — Quick Capture
-- Implement parser as a pure offline module.
+### PR 2 — Quick Capture (completed in PR #9; merged as `37f77d25`)
+- Implemented parser as a pure offline module.
 - Input: raw text, current local date/time, locale/timezone.
 - Output: title, optional due date/time, confidence, clarification needed.
 - No AI for simple input.
 - Normalize Arabic-Indic and Western digits.
 - Treat “بكرة 7” as ambiguous if AM/PM cannot safely be resolved.
 - Keep parse separate from save; preview never creates a record.
+- Initial UI is on Dashboard; a global navigation shortcut remains a possible refinement.
 
-Tests: Arabic/English, today/tomorrow/weekday expressions, 7am/7pm/ambiguous 7, midnight/month/year boundaries, Cairo timezone, empty/long/malformed input.
+Tests passed in CI (45/45 total Node tests on Windows and Android), including Arabic/English, today/tomorrow/weekday expressions, 7am/7pm/ambiguous 7, Arabic-Indic digits, date-only deadlines, invalid time, and empty input. Multi-timezone behavior beyond the CI runner still needs dedicated regression coverage.
 
 ### PR 3 — Resume Point and Brain Dump
 - Add migration 003.

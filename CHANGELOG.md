@@ -3,6 +3,7 @@
 ## Unreleased — Focus alerts and product roadmap
 
 - Added a locally generated three-note completion chime for Focus and Break countdowns. It uses the Web Audio API and requires no downloaded audio; native background/closed-app notifications remain separate work.
+- Added Dashboard Quick Capture: create tasks from one line offline, parse Arabic/English relative dates and weekdays, normalize Arabic-Indic digits, and request AM/PM clarification rather than guessing.
 - Added product requirements and technical roadmap documents for v0.5.0–v0.8.0, including Quick Capture, Resume Points, Brain Dump, Minimal Focus, adaptive planning, Flowtime, rest days, optional AI providers, and a secure Muse Connector concept.
 - Updated README and test report to distinguish current shipped behavior from planned capabilities and record the successful Windows/Android CI runs.
 

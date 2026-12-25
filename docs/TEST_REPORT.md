@@ -4,10 +4,16 @@
 
 The timer completion chime was added in PR #7 and merged into main as commit `2f926531f02e35ebd9237b47fd13f77d87e827f1`.
 
+PR #9 added offline Quick Capture and was merged into main as commit `37f77d25ed7441b887134c9a30c117d9055935b5`. Both PR #9 workflows passed all 45 Node tests; the Windows run also passed the SQLite smoke test.
+
+
+
 | Platform | Workflow run | Result | Artifact |
 |---|---:|---|---|
 | Windows x64 | [51740517570](https://github.com/Msrfr4/StudyFlow/actions/runs/51740517570) | PASS — tests, SQLite smoke check, Tauri/NSIS build, output verification, upload | `StudyFlow-Windows-x64` |
 | Android ARM64 | [51740517651](https://github.com/Msrfr4/StudyFlow/actions/runs/51740517651) | PASS — tests, Android project init, ARM64 debug APK build, output verification, upload | `StudyFlow-Android-APK` |
+| Windows x64 | [51782715335](https://github.com/Msrfr4/StudyFlow/actions/runs/51782715335) | PASS — 45/45 tests, SQLite smoke check, Tauri/NSIS build, output verification, upload | `StudyFlow-Windows-x64` |
+| Android ARM64 | [51782715312](https://github.com/Msrfr4/StudyFlow/actions/runs/51782715312) | PASS — 45/45 tests, Android project init, ARM64 debug APK build, output verification, upload | `StudyFlow-Android-APK` |
 
 The PR workflows produced CI artifacts (Windows x64 installer/executable and Android ARM64 debug APK). These are not evidence of physical-device installation or complete manual UI QA. A post-merge push build was also triggered; check the latest GitHub Actions status before preparing a release.
 
@@ -30,6 +36,10 @@ The PR workflows produced CI artifacts (Windows x64 installer/executable and And
 | Short focus recovery gap | PASS | A short gap after the latest checkpoint is included in recovered elapsed time |
 | Long focus recovery gap | PASS | A long unverified gap is not counted as focused time and is surfaced for review |
 | Focus target cap | PASS | Elapsed time never exceeds the configured session target |
+| Quick Capture Arabic/English parser | PASS | Parses Arabic and English relative dates, weekdays, explicit times, and date-only deadlines |
+| Quick Capture ambiguous time handling | PASS | Does not guess AM/PM for `بكرة 7`; requires an explicit choice |
+| Quick Capture Arabic-Indic digits | PASS | Normalizes Arabic-Indic digits and handles Arabic AM/PM markers including diacritics |
+| Quick Capture invalid/empty input | PASS | Rejects invalid times and creates no task from empty input |
 | Timer alert unavailable-audio fallback | PASS | Alert helper safely returns when audio is unavailable |
 | Timer alert chime scheduling | PASS | Three notes are scheduled with bounded attack/release timing |
 | SQLite migrations v1 + v2 | PASS | Both schema migrations applied successfully in Python SQLite |
@@ -40,7 +50,7 @@ The PR workflows produced CI artifacts (Windows x64 installer/executable and And
 | Temporary-stub strict type-check | PASS | Local source passed strict checking against temporary host declarations; this is not equivalent to real dependency typings |
 | Project configuration JSON | PASS | Package, TypeScript, Tauri, and capability JSON files parsed successfully |
 
-The Node test suite contains **17 passing tests** (`node --test tests/*.test.mjs`), including the two timer-alert tests added in PR #7. The SQLite smoke checks were executed separately using Python's built-in SQLite driver.
+The Node test suite contains **45 passing tests** (`node --test tests/*.test.mjs`), including 14 Quick Capture parser tests and the timer-alert tests. PR #9 confirmed 45/45 pass on both Windows and Android. The SQLite smoke checks were executed separately using Python's built-in SQLite driver.
 
 ## Manual checks still outstanding
 
@@ -56,7 +66,7 @@ The Node test suite contains **17 passing tests** (`node --test tests/*.test.mjs
 - Native Windows notifications, system tray, global shortcuts, and startup integration are not implemented.
 - The in-app completion chime is implemented; guaranteed background/closed-app notifications are not.
 - AI provider integration, Muse Connector/MCP remote control, and Google Calendar sync are not implemented.
-- Quick Capture, Resume Points, Brain Dump, Flowtime, energy-aware ranking, Rescue Mode, rest days, and automated missed-task replanning are not implemented.
+- Resume Points, Brain Dump, Flowtime, energy-aware ranking, Rescue Mode, rest days, and automated missed-task replanning are not implemented.
 - ICS import/export is not implemented in this build.
 - The planner currently generates one selected day's plan; multi-day exam revision distribution and a full weekly auto-planner remain future work.
 - Task create/edit/delete and subtask add/toggle/delete are implemented. Rich recurring tasks, tags, and full task history are not implemented.
@@ -68,11 +78,11 @@ The Node test suite contains **17 passing tests** (`node --test tests/*.test.mjs
 
 **Development build with successful CI packaging; physical-device/manual runtime verification remains outstanding.** Do not describe the app as a fully manually verified release until the outstanding platform checks above are completed.
 
-## Additional regression checks
+## Earlier baseline regression checks (before Quick Capture)
 
-- Node unit suite rerun under `TZ=UTC`: 15/15 PASS.
-- Node unit suite rerun under `TZ=Africa/Cairo`: 15/15 PASS.
-- Node unit suite rerun under `TZ=America/Los_Angeles`: 15/15 PASS.
+- Earlier baseline Node suite rerun under `TZ=UTC`: 15/15 PASS.
+- Earlier baseline Node suite rerun under `TZ=Africa/Cairo`: 15/15 PASS.
+- Earlier baseline Node suite rerun under `TZ=America/Los_Angeles`: 15/15 PASS.
 - Temporary-stub strict TypeScript/TSX check rerun after the SQL query updates: PASS. This remains a source-level check only, not a substitute for compiling against the real installed package declarations.
 - Tauri SQL query binding audit: frontend SQLite statements use the plugin's numbered `$1`, `$2`, ... binding syntax; Rust `rusqlite` commands use their own numbered `?1`, `?2`, ... syntax.
 - Database path audit: frontend SQL plugin and native Rust commands resolve `studyflow.db` through the same Tauri `AppConfig` directory.
