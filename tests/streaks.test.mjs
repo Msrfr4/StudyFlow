@@ -105,6 +105,7 @@ test("future rest markers are visible but do not count toward the current streak
   assert.equal(result.currentStreakDays, 1);
   assert.equal(result.calendar.find(day => day.date === "2026-12-25").status, "study");
   assert.equal(result.calendar.find(day => day.date === "2026-12-26").status, "rest");
+  assert.equal(result.calendar.find(day => day.date === "2026-12-27").status, "upcoming");
   assert.equal(result.currentStreakDays, 1);
 });
 
@@ -115,6 +116,16 @@ test("study-day count is based on verified activity inside the last 30 calendar 
     markers: [marker("2026-12-24", "rest")],
   });
   assert.equal(result.studyDaysLast30, 3);
+});
+
+test("last-30-day study count is independent of the visible calendar window", () => {
+  const result = calculateStudyRhythm({
+    today: "2026-12-25",
+    calendarDays: 14,
+    studyDays: study("2026-11-26", "2026-12-01", "2026-12-25", "2026-11-25"),
+  });
+  assert.equal(result.studyDaysLast30, 3);
+  assert.equal(result.calendar.length, 14);
 });
 
 test("calendar arithmetic crosses month and year boundaries", () => {
