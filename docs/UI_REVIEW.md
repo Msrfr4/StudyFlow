@@ -23,3 +23,8 @@ No new visual QA was performed for the 0.4.0 change (native Google sign-in, conn
 ## Account-free update
 
 Google sign-in has been removed from the interface and native commands. Windows and Android visual QA remains necessary. The profile page retains external music and calendar shortcuts.
+
+
+## Current account-free state (0.4.0)
+
+The Google OAuth notes above describe the historical 0.3.0 implementation and are superseded. Google sign-in and token handling have been removed from the current application on Windows and Android. The current Profile & Connections page contains local-workspace information, YouTube Music and Google Calendar browser shortcuts, and a connectivity indicator only. No live UI/device QA is implied by this source review.
