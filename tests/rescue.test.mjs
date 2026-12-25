@@ -3,6 +3,11 @@ import assert from "node:assert/strict";
 import { recommendRescueAction } from "../src/engine/rescue.js";
 
 const now = new Date("2026-12-25T18:00:00.000");
+const localIso = (hours, minutes) => {
+  const value = new Date(now);
+  value.setHours(hours, minutes, 0, 0);
+  return value.toISOString();
+};
 const availability = [{ start: "16:00", end: "22:00" }];
 const task = (id, extra = {}) => ({
   id,
@@ -29,7 +34,7 @@ test("no available time returns a clear empty result", () => {
     tasks: [task("chapter")],
     now,
     availability,
-    busyBlocks: [{ starts_at: "2026-12-25T16:00:00", ends_at: "2026-12-25T22:00:00" }],
+    busyBlocks: [{ starts_at: localIso(16, 0), ends_at: localIso(22, 0) }],
   });
   assert.equal(result.status, "no_time");
   assert.equal(result.action, null);
@@ -76,11 +81,11 @@ test("uses a short remaining free window without exceeding it", () => {
     tasks: [task("chapter")],
     now,
     availability,
-    busyBlocks: [{ starts_at: "2026-12-25T18:12:00", ends_at: "2026-12-25T22:00:00" }],
+    busyBlocks: [{ starts_at: localIso(18, 12), ends_at: localIso(22, 0) }],
   });
   assert.equal(result.status, "ready");
   assert.equal(result.action.durationMinutes, 12);
-  assert.equal(result.action.endsAt, "2026-12-25T18:12:00.000Z");
+  assert.equal(result.action.endsAt, localIso(18, 12));
 });
 
 test("preserves manual and locked blocks by treating every supplied block as busy", () => {
@@ -88,9 +93,9 @@ test("preserves manual and locked blocks by treating every supplied block as bus
     tasks: [task("chapter")],
     now,
     availability,
-    busyBlocks: [{ starts_at: "2026-12-25T18:00:00", ends_at: "2026-12-25T18:40:00" }],
+    busyBlocks: [{ starts_at: localIso(18, 0), ends_at: localIso(18, 40) }],
   });
-  assert.equal(result.action.startsAt, "2026-12-25T18:40:00.000Z");
+  assert.equal(result.action.startsAt, localIso(18, 40));
 });
 
 test("low energy offers a shorter step and explains the choice", () => {
@@ -111,7 +116,7 @@ test("short tasks can use a shorter action when appropriate", () => {
 
 test("discarding a recommendation cannot mutate tasks or busy blocks", () => {
   const tasks = [task("chapter")];
-  const busyBlocks = [{ starts_at: "2026-12-25T19:00:00", ends_at: "2026-12-25T19:30:00" }];
+  const busyBlocks = [{ starts_at: localIso(19, 0), ends_at: localIso(19, 30) }];
   const beforeTasks = structuredClone(tasks);
   const beforeBusy = structuredClone(busyBlocks);
   recommendRescueAction({ tasks, now, availability, busyBlocks });
@@ -127,4 +132,18 @@ test("same inputs produce the same recommendation", () => {
 test("invalid input is rejected", () => {
   assert.throws(() => recommendRescueAction({ tasks: null }), /array of tasks/);
   assert.throws(() => recommendRescueAction({ tasks: [], energyLevel: "exhausted" }), /Energy level/);
+});
+
+test("falls back to a smaller task when the highest-ranked task cannot fit", () => {
+  const result = recommendRescueAction({
+    tasks: [
+      task("critical-long", { priority: "critical", estimate_minutes: 180 }),
+      task("small-step", { priority: "low", estimate_minutes: 8 }),
+    ],
+    now,
+    availability: [{ start: "18:00", end: "18:08" }],
+  });
+  assert.equal(result.status, "ready");
+  assert.equal(result.action.task.id, "small-step");
+  assert.equal(result.action.durationMinutes, 8);
 });
