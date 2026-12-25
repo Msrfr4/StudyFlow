@@ -218,7 +218,7 @@ export default function App() {
     try{await deleteStudyDayMarker(date);await refresh();}
     catch(e){alert(e instanceof Error?e.message:String(e));}
   }
-    async function handleCreateDemo(){try{await createDemoData();await refresh();}catch(e){setError(String(e));}}
+  async function handleCreateDemo(){try{await createDemoData();await refresh();}catch(e){setError(String(e));}}
   async function handleSaveTask(data:Partial<Task>&Pick<Task,"title">){const taskId=await saveTask(selectedTask?{...selectedTask,...data,id:selectedTask.id}:data);if(typeof data.resume_point==="string")await saveResumePoint(taskId,data.resume_point);setModal(null);setSelectedTask(null);await refresh();}
   async function handleQuickCapture(title:string,dueAt:string|null){await saveTask({title,due_at:dueAt});await refresh();}
   async function handleAddBrainDump(content:string){await saveBrainDumpItem(content);await refresh();}
