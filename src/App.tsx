@@ -197,6 +197,11 @@ export default function App() {
   }
   async function handleApplyMissedReplan(){
     if(!replanPreview||replanPreview.status!=="ready"||!replanPreview.proposals.some(block=>block.block_type==="study"))return;
+    if(replanPreview.proposals.some(block=>new Date(block.starts_at).getTime()<Date.now())){
+      setReplanPreview(null);
+      alert("This preview has expired because a proposed time has passed. Generate a fresh preview before applying it.");
+      return;
+    }
     await applyGeneratedBlocks(replanPreview.startDate,replanPreview.endDate,replanPreview.proposals);
     setReplanPreview(null);
     await refresh();
