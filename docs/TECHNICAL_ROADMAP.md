@@ -39,7 +39,7 @@
 ### Current storage
 - Main records are in studyflow.db in each app's private application-config directory.
 - Windows and Android currently maintain separate databases; there is no sync layer.
-- Current schema migrations: 001 initial schema, 002 exam-topic linkage, 003 Resume Points and Brain Dump.
+- Main currently ships migrations 001 (initial schema), 002 (exam-topic linkage), and 003 (Resume Points and Brain Dump); `feat/planned-rest-days` adds migration 004 for date markers.
 - Focus live/recovery snapshot is in local storage; completed sessions are in SQLite.
 - Soundscape profile and volume preferences are stored locally.
 - Workspace backup is versioned JSON; restore uses a native SQLite transaction.
