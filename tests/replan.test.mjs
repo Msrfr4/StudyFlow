@@ -94,6 +94,7 @@ test("future generated work is included so applying a replan does not drop it", 
     existingBlocks: [block({ id: "future-block", task_id: "future", title: "Future scheduled task", starts_at: "2026-12-26T16:00:00", ends_at: "2026-12-26T16:45:00" })],
   });
   assert.ok(result.proposals.some(item => item.task_id === "future"));
+  assert.ok(result.replaceBlockIds.includes("future-block"));
 });
 
 test("a future generated block is reported as retained when the slot remains unchanged", () => {
@@ -105,6 +106,7 @@ test("a future generated block is reported as retained when the slot remains unc
     existingBlocks: [block({ id: "future-block", task_id: "future", title: "Future scheduled task", starts_at: "2026-12-26T16:00:00", ends_at: "2026-12-26T16:45:00" })],
   });
   assert.ok(result.changes.some(item => item.status === "retained" && item.id === "future-block"));
+  assert.ok(result.replaceBlockIds.includes("future-block"));
 });
 
 test("manual and locked blocks remain unavailable to the replan scheduler", () => {
@@ -145,6 +147,31 @@ test("if today's remaining capacity is too short, work remains unscheduled rathe
   assert.equal(result.unscheduledWork.length, 1);
 });
 
+test("unlinked generated study blocks are preserved and remain busy", () => {
+  const orphan = block({
+    id: "unlinked-generated",
+    task_id: null,
+    exam_topic_id: null,
+    title: "Unassigned focus",
+    starts_at: day + "T16:00:00",
+    ends_at: day + "T17:00:00",
+  });
+  const result = buildMissedWorkReplan({
+    now: localTime(day, 15),
+    horizonDays: 1,
+    tasks: [task()],
+    settings,
+    existingBlocks: [orphan],
+  });
+  assert.ok(!result.replaceBlockIds.includes(orphan.id));
+  assert.ok(!result.changes.some(item => item.id === orphan.id));
+  assert.ok(result.proposals.filter(item => item.block_type === "study").every(item => {
+    const start = new Date(item.starts_at).getTime();
+    const end = new Date(item.ends_at).getTime();
+    return end <= new Date(orphan.starts_at).getTime() || start >= new Date(orphan.ends_at).getTime();
+  }));
+});
+
 test("a currently running generated block stays busy and is not offered as a move", () => {
   const now = localTime(day, 16, 15);
   const running = block({
@@ -166,6 +193,7 @@ test("a currently running generated block stays busy and is not offered as a mov
     return end <= new Date(running.starts_at).getTime() || start >= new Date(running.ends_at).getTime();
   }));
   assert.ok(!result.changes.some(item => item.id === running.id));
+  assert.ok(!result.replaceBlockIds.includes(running.id));
 });
 
 test("exam topics are not replanned after the exam starts", () => {
@@ -215,6 +243,7 @@ test("replan proposal IDs cannot overwrite preserved completed generated blocks"
   assert.equal(result.status, "ready");
   assert.ok(result.proposals.length > 0);
   assert.notEqual(result.proposals[0].id, completed.id);
+  assert.ok(!result.replaceBlockIds.includes(completed.id));
   assert.match(result.proposals[0].id, /^replan-/);
 });
 
