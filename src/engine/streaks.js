@@ -42,10 +42,11 @@ function normalizeMarkers(markers) {
   return result;
 }
 
-function statusFor(date, studyMap, markerMap) {
+function statusFor(date, studyMap, markerMap, today) {
   if ((studyMap.get(date) || 0) > 0) return "study";
   const marker = markerMap.get(date);
-  return marker?.day_type || "missed";
+  if (marker) return marker.day_type;
+  return date > today ? "upcoming" : "missed";
 }
 
 /**
@@ -78,7 +79,7 @@ export function calculateStudyRhythm({
   const calendar = [];
   for (let offset = -pastDays; offset <= futureDays; offset += 1) {
     const date = addDays(today, offset);
-    const status = statusFor(date, studyMap, markerMap);
+    const status = statusFor(date, studyMap, markerMap, today);
     calendar.push({
       date,
       status,
@@ -87,18 +88,19 @@ export function calculateStudyRhythm({
     });
   }
 
-  const studyDaysLast30 = calendar
-    .filter(day => day.status === "study" && day.date >= addDays(today, -29) && day.date <= today)
+  const thirtyDayStart = addDays(today, -29);
+  const studyDaysLast30 = [...studyMap.keys()]
+    .filter(date => date >= thirtyDayStart && date <= today)
     .length;
 
-  const todayStatus = statusFor(today, studyMap, markerMap);
+  const todayStatus = statusFor(today, studyMap, markerMap, today);
   const awaitingToday = todayStatus === "missed";
   let cursor = awaitingToday ? addDays(today, -1) : today;
   const includedReverse = [];
   const maxHistoryDays = 36600;
 
   for (let index = 0; index < maxHistoryDays; index += 1) {
-    const status = statusFor(cursor, studyMap, markerMap);
+    const status = statusFor(cursor, studyMap, markerMap, today);
     if (status === "missed") break;
     includedReverse.push({ date: cursor, status, seconds: studyMap.get(cursor) || 0 });
     cursor = addDays(cursor, -1);
