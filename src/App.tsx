@@ -673,7 +673,7 @@ function StatisticsPage({analytics,sessions,studyRhythm,markers,onSaveMarker,onD
  const selectedDay=studyRhythm.calendar.find(day=>day.date===selectedDate)||null;
  const selectedHasStudy=selectedDay?.status==="study";
  useEffect(()=>{setMarkerType(selectedMarker?.day_type||"rest");setMarkerNote(selectedMarker?.note||"");},[selectedDate,selectedMarker?.day_type,selectedMarker?.note]);
- const statusLabel=(status:string)=>status==="study"?"Study day":status==="rest"?"Planned rest":status==="exception"?"Exception day":"No study mark";
+ const statusLabel=(status:string)=>status==="study"?"Study day":status==="rest"?"Planned rest":status==="exception"?"Exception day":status==="upcoming"?"Upcoming":"No study mark";
  return <><PageHeading eyebrow="MEASURE WHAT MATTERS" title="Your progress" description="Use the data to understand your habits, not to judge your day."/>
   <div className="metrics-grid stats-metrics"><Metric label="Total focus time" value={totalHours.toFixed(1)+"h"} detail="All recorded sessions" icon={Clock3}/><Metric label="Tasks completed" value={String(analytics?.completedTasks||0)} detail={"Out of "+(analytics?.totalTasks||0)+" tasks"} icon={CheckCircle2} accent="violet"/><Metric label="Completion rate" value={Math.round(completion)+"%"} detail="Across all tasks" icon={TrendingUp} accent="blue"/><Metric label="Focus sessions" value={String(sessions.filter(s=>s.status==="completed"&&["pomodoro","deep","flowtime"].includes(s.mode)).length)} detail="Recorded sessions" icon={Activity} accent="amber"/></div>
   <section className="panel rhythm-panel">
@@ -689,7 +689,7 @@ function StatisticsPage({analytics,sessions,studyRhythm,markers,onSaveMarker,onD
    <div className="rhythm-calendar" aria-label="Last five weeks of study activity">
     {studyRhythm.calendar.map(day=><button type="button" key={day.date} className={"rhythm-day status-"+day.status+(selectedDate===day.date?" selected":"")} title={formatDate(day.date,{weekday:"long",month:"short",day:"numeric"})+": "+statusLabel(day.status)} aria-label={formatDate(day.date,{weekday:"long",month:"short",day:"numeric"})+": "+statusLabel(day.status)} aria-pressed={selectedDate===day.date} onClick={()=>setSelectedDate(day.date)}><span>{Number(day.date.slice(-2))}</span></button>)}
    </div>
-   <div className="rhythm-legend"><span><i className="status-study"/> Study</span><span><i className="status-rest"/> Planned rest</span><span><i className="status-exception"/> Exception</span><span><i className="status-missed"/> Unmarked</span></div>
+   <div className="rhythm-legend"><span><i className="status-study"/> Study</span><span><i className="status-rest"/> Planned rest</span><span><i className="status-exception"/> Exception</span><span><i className="status-missed"/> Missed</span><span><i className="status-upcoming"/> Upcoming</span></div>
    <div className="rhythm-editor">
     <div className="rhythm-editor-heading"><div><div className="eyebrow">MARK A DAY</div><h3>{formatDate(selectedDate,{weekday:"long",month:"long",day:"numeric",year:"numeric"})}</h3></div>{selectedMarker&&<span className="rhythm-existing-label">Saved marker</span>}</div>
     <div className="rhythm-editor-fields">
