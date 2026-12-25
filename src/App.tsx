@@ -197,6 +197,11 @@ export default function App() {
   async function handleApplyMissedReplan(){
     const plan=missedWorkPlan;
     if(!plan||plan.status!=="ready"||!plan.newProposals.some(block=>block.block_type==="study"))return;
+    if(plan.newProposals.some(block=>block.block_type==="study"&&new Date(block.starts_at).getTime()<=Date.now())){
+      handleGenerateMissedReplan(plan.horizon);
+      setProposalNote("The preview was refreshed because a proposed start time had passed. Review the updated times before applying.");
+      return;
+    }
     await applyGeneratedBlocks(plan.startDate,plan.endDate,plan.proposals);
     setMissedWorkPlan(null);
     setProposal([]);
