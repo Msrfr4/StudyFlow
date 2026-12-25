@@ -1,6 +1,6 @@
 import Database from "@tauri-apps/plugin-sql";
 import { invoke } from "@tauri-apps/api/core";
-import type { Exam, ExamTopic, FocusSession, Habit, Lecture, PlannedBlock, ScheduleProposal, Settings, Subject, Subtask, Task } from "./types";
+import type { BrainDumpItem, Exam, ExamTopic, FocusSession, Habit, Lecture, PlannedBlock, ScheduleProposal, Settings, Subject, Subtask, Task } from "./types";
 
 let connection: Promise<Database> | null = null;
 const id = () => crypto.randomUUID();
@@ -39,8 +39,10 @@ export async function deleteSubject(subjectId: string): Promise<void> {
 
 export async function listTasks(): Promise<Task[]> {
   const db = await database();
-  return db.select<Task[]>(`SELECT t.*, s.name AS subject_name, s.color AS subject_color
+  return db.select<Task[]>(`SELECT t.*, s.name AS subject_name, s.color AS subject_color,
+    rp.note AS resume_point, rp.updated_at AS resume_updated_at
     FROM tasks t LEFT JOIN subjects s ON s.id=t.subject_id
+    LEFT JOIN task_resume_points rp ON rp.task_id=t.id
     ORDER BY CASE t.status WHEN 'completed' THEN 2 WHEN 'cancelled' THEN 3 ELSE 0 END,
     CASE t.priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,
     CASE WHEN t.due_at IS NULL THEN 1 ELSE 0 END, t.due_at ASC, t.created_at DESC`);
@@ -55,6 +57,69 @@ export async function saveTask(input: Partial<Task> & Pick<Task, "title">): Prom
     start_at=excluded.start_at,estimate_minutes=excluded.estimate_minutes,actual_minutes=excluded.actual_minutes,
     locked=excluded.locked,notes=excluded.notes,completed_at=excluded.completed_at,updated_at=CURRENT_TIMESTAMP`,
     [taskId,input.title,input.description||"",input.subject_id||null,input.category||"Study",input.priority||"medium",input.status||"not_started",input.due_at||null,input.start_at||null,Math.max(0,input.estimate_minutes||45),Math.max(0,input.actual_minutes||0),input.locked||0,input.notes||"",input.status==="completed"?(input.completed_at||new Date().toISOString()):null]);
+  return taskId;
+}
+
+export async function saveResumePoint(taskId: string, note: string): Promise<void> {
+  const db = await database();
+  const normalized = String(note || "").trim();
+  if (!normalized) {
+    await db.execute("DELETE FROM task_resume_points WHERE task_id = $1", [taskId]);
+    return;
+  }
+  if (normalized.length > 1000) throw new Error("Resume Point must be 1,000 characters or fewer.");
+  await db.execute(
+    "INSERT INTO task_resume_points(task_id,note,updated_at) VALUES($1,$2,CURRENT_TIMESTAMP) ON CONFLICT(task_id) DO UPDATE SET note=excluded.note,updated_at=CURRENT_TIMESTAMP",
+    [taskId, normalized],
+  );
+}
+
+export async function listBrainDumpItems(): Promise<BrainDumpItem[]> {
+  const db = await database();
+  return db.select<BrainDumpItem[]>(
+    "SELECT * FROM brain_dump_items WHERE state = 'open' ORDER BY created_at DESC",
+  );
+}
+
+export async function saveBrainDumpItem(content: string): Promise<string> {
+  const normalized = String(content || "").trim();
+  if (!normalized) throw new Error("Write a thought before saving it.");
+  if (normalized.length > 2000) throw new Error("Brain Dump entries must be 2,000 characters or fewer.");
+  const db = await database();
+  const itemId = id();
+  await db.execute(
+    "INSERT INTO brain_dump_items(id,content,state) VALUES($1,$2,'open')",
+    [itemId, normalized],
+  );
+  return itemId;
+}
+
+export async function resolveBrainDumpItem(itemId: string): Promise<void> {
+  const db = await database();
+  await db.execute(
+    "UPDATE brain_dump_items SET state='resolved',updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND state='open'",
+    [itemId],
+  );
+}
+
+export async function convertBrainDumpItemToTask(itemId: string): Promise<string> {
+  const db = await database();
+  const rows = await db.select<BrainDumpItem[]>(
+    "SELECT * FROM brain_dump_items WHERE id=$1",
+    [itemId],
+  );
+  const item = rows[0];
+  if (!item) throw new Error("This Brain Dump item no longer exists.");
+  if (item.state === "resolved") throw new Error("This Brain Dump item has already been resolved.");
+  if (item.state === "converted" && item.created_task_id) return item.created_task_id;
+
+  // A stable task ID makes retries idempotent if the app closes between the task save and item update.
+  const taskId = item.created_task_id || `brain-dump-${item.id}`;
+  await saveTask({ id: taskId, title: item.content, description: "Captured from Brain Dump" });
+  await db.execute(
+    "UPDATE brain_dump_items SET state='converted',created_task_id=$1,updated_at=CURRENT_TIMESTAMP WHERE id=$2 AND state='open'",
+    [taskId, itemId],
+  );
   return taskId;
 }
 
@@ -153,7 +218,9 @@ export async function getAnalytics():Promise<{totalSeconds:number;completedTasks
 }
 
 
-const BACKUP_TABLES = ["subjects","tasks","subtasks","lectures","exams","exam_topics","calendar_events","planned_blocks","focus_sessions","habits","habit_logs","settings"] as const;
+const REQUIRED_BACKUP_TABLES = ["subjects","tasks","subtasks","lectures","exams","exam_topics","calendar_events","planned_blocks","focus_sessions","habits","habit_logs","settings"] as const;
+const OPTIONAL_BACKUP_TABLES = ["task_resume_points","brain_dump_items"] as const;
+const BACKUP_TABLES = [...REQUIRED_BACKUP_TABLES, ...OPTIONAL_BACKUP_TABLES] as const;
 export async function exportWorkspace(): Promise<Record<string, unknown>> {
   const db = await database();
   const tables: Record<string, unknown[]> = {};
@@ -167,12 +234,17 @@ export async function restoreWorkspace(backup: unknown): Promise<void> {
   if (value.application !== "StudyFlow" || value.formatVersion !== 1 || !value.tables || typeof value.tables !== "object") {
     throw new Error("Unsupported backup format. Choose a StudyFlow backup created by this application.");
   }
-  for (const table of BACKUP_TABLES) {
+  for (const table of REQUIRED_BACKUP_TABLES) {
     if (!Array.isArray(value.tables[table])) throw new Error(`Backup is missing the ${table} table.`);
   }
+  const normalizedTables: Record<string, unknown> = { ...value.tables };
+  for (const table of OPTIONAL_BACKUP_TABLES) {
+    if (!Array.isArray(normalizedTables[table])) normalizedTables[table] = [];
+  }
+  const compatibleBackup = { ...value, tables: normalizedTables };
   const db = await database();
   await db.close();
   connection = null;
-  await invoke("restore_backup", { backupJson: JSON.stringify(value) });
+  await invoke("restore_backup", { backupJson: JSON.stringify(compatibleBackup) });
   await initializeDatabase();
 }
