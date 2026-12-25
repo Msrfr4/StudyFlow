@@ -77,7 +77,7 @@ export default function App() {
   const [focus,setFocus]=useState<FocusState>(()=>readFocus()||{taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null});
   const [now,setNow]=useState(Date.now());
   const [focusMinimal,setFocusMinimal]=useState(false);
-  const [breakSuggestion,setBreakSuggestion]=useState<number|null>(null);
+  const [breakSuggestion,setBreakSuggestion]=useState<{minutes:number;elapsedSeconds:number}|null>(null);
   const timerAudioRef=useRef<AudioContext|null>(null);
   const alertedFocusSessionRef=useRef<number|null>(null);
   const [search,setSearch]=useState("");
@@ -174,7 +174,7 @@ export default function App() {
     const suggestedBreak=focus.mode==="flowtime"?flowtimeBreakSuggestionMinutes(elapsed):0;
     const session:Partial<FocusSession> & Pick<FocusSession,"started_at"|"elapsed_seconds">={task_id:focus.taskId||null,subject_id:task?.subject_id||null,mode:focus.mode,target_minutes:focus.mode==="flowtime"?0:Math.round(focus.targetSeconds/60),started_at:new Date(focus.firstStartedAt||Date.now()-elapsed*1000).toISOString(),ended_at:new Date().toISOString(),elapsed_seconds:elapsed,status:"completed"};
     await saveFocusSession(session);
-    setBreakSuggestion(suggestedBreak||null);
+    setBreakSuggestion(suggestedBreak?{minutes:suggestedBreak,elapsedSeconds:elapsed}:null);
     setFocus({taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null});
     await refresh();
   }
@@ -403,7 +403,7 @@ function ExamsPage({exams,topics,onAdd,onAddTopic,onToggleTopic}:{exams:Exam[];t
  </>;
 }
 
-function FocusPage({focus,remaining,tasks,sessions,brainDumpCount,minimalMode,breakSuggestion,onToggleMinimal,onAddBrainDump,onSaveResumePoint,onStart,onPause,onResume,onFinish,onDiscard,onDismissBreakSuggestion,onStartSuggestedBreak,onTask,onMode,onDuration}:{focus:FocusState;remaining:number;tasks:Task[];sessions:FocusSession[];brainDumpCount:number;minimalMode:boolean;breakSuggestion:number|null;onToggleMinimal:()=>void;onAddBrainDump:(content:string)=>Promise<void>;onSaveResumePoint:(taskId:string,note:string)=>Promise<void>;onStart:()=>void;onPause:()=>void;onResume:()=>void;onFinish:()=>void;onDiscard:()=>void;onDismissBreakSuggestion:()=>void;onStartSuggestedBreak:(minutes:number)=>void;onTask:(id:string)=>void;onMode:(mode:string)=>void;onDuration:(minutes:number)=>void}){
+function FocusPage({focus,remaining,tasks,sessions,brainDumpCount,minimalMode,breakSuggestion,onToggleMinimal,onAddBrainDump,onSaveResumePoint,onStart,onPause,onResume,onFinish,onDiscard,onDismissBreakSuggestion,onStartSuggestedBreak,onTask,onMode,onDuration}:{focus:FocusState;remaining:number;tasks:Task[];sessions:FocusSession[];brainDumpCount:number;minimalMode:boolean;breakSuggestion:{minutes:number;elapsedSeconds:number}|null;onToggleMinimal:()=>void;onAddBrainDump:(content:string)=>Promise<void>;onSaveResumePoint:(taskId:string,note:string)=>Promise<void>;onStart:()=>void;onPause:()=>void;onResume:()=>void;onFinish:()=>void;onDiscard:()=>void;onDismissBreakSuggestion:()=>void;onStartSuggestedBreak:(minutes:number)=>void;onTask:(id:string)=>void;onMode:(mode:string)=>void;onDuration:(minutes:number)=>void}){
  const elapsed=focus.elapsedSeconds;
  const isFlowtime=focus.mode==="flowtime";
  const pct=isFlowtime?(elapsed%3600)/3600*100:Math.min(100,elapsed/focus.targetSeconds*100);
@@ -421,8 +421,8 @@ function FocusPage({focus,remaining,tasks,sessions,brainDumpCount,minimalMode,br
  const [resumeDraft,setResumeDraft]=useState(task?.resume_point||"");
  const [resumeSaving,setResumeSaving]=useState(false);
  const [resumeError,setResumeError]=useState("");
- const [suggestedBreakMinutes,setSuggestedBreakMinutes]=useState(breakSuggestion||5);
- useEffect(()=>{setSuggestedBreakMinutes(breakSuggestion||5);},[breakSuggestion]);
+ const [suggestedBreakMinutes,setSuggestedBreakMinutes]=useState(breakSuggestion?.minutes||5);
+ useEffect(()=>{setSuggestedBreakMinutes(breakSuggestion?.minutes||5);},[breakSuggestion]);
  useEffect(()=>{setResumeDraft(task?.resume_point||"");setResumeError("");},[focus.taskId,task?.resume_point]);
  useEffect(()=>()=>{audioRef.current?.stop();audioRef.current=null;},[]);
  function startAmbience(profile=soundProfile){
@@ -456,7 +456,7 @@ function FocusPage({focus,remaining,tasks,sessions,brainDumpCount,minimalMode,br
    {!minimalMode&&<div className="focus-mode-switch">{[{id:"pomodoro",label:"Pomodoro"},{id:"deep",label:"Deep work"},{id:"flowtime",label:"Flowtime"},{id:"short",label:"Short break"},{id:"long",label:"Long break"}].map(m=><button key={m.id} className={focus.mode===m.id?"selected":""} onClick={()=>onMode(m.id)} disabled={focus.running||focus.elapsedSeconds>0}>{m.label}</button>)}</div>}
    {!minimalMode&&isFlowtime&&<div className="flowtime-mode-hint"><Clock3 size={14}/> Open-ended focus · no countdown or automatic stop</div>}
    {!minimalMode&&(focus.mode==="pomodoro"||focus.mode==="deep")&&<div className="focus-duration-picker"><span>SESSION LENGTH</span>{[25,40,50,60].map(minutes=><button key={minutes} className={focus.targetSeconds===minutes*60?"selected":""} onClick={()=>onDuration(minutes)} disabled={focus.running||focus.elapsedSeconds>0}>{minutes}<small>min</small></button>)}</div>}
-   {breakSuggestion!==null&&<div className="flowtime-break-suggestion"><div className="flowtime-break-copy"><strong>Nice work. Take a breather?</strong><span>You focused for {formatClock(elapsed)}. A short reset can help you return fresh.</span></div><label><span>Break length</span><select value={suggestedBreakMinutes} onChange={event=>setSuggestedBreakMinutes(Number(event.target.value))}><option value={5}>5 minutes</option><option value={10}>10 minutes</option><option value={15}>15 minutes</option><option value={20}>20 minutes</option></select></label><button className="button primary small" onClick={()=>onStartSuggestedBreak(suggestedBreakMinutes)}>Start break</button><button className="button ghost small" onClick={onDismissBreakSuggestion}>Not now</button></div>}
+   {breakSuggestion!==null&&<div className="flowtime-break-suggestion"><div className="flowtime-break-copy"><strong>Nice work. Take a breather?</strong><span>You focused for {formatClock(breakSuggestion.elapsedSeconds)}. A short reset can help you return fresh.</span></div><label><span>Break length</span><select value={suggestedBreakMinutes} onChange={event=>setSuggestedBreakMinutes(Number(event.target.value))}><option value={5}>5 minutes</option><option value={10}>10 minutes</option><option value={15}>15 minutes</option><option value={20}>20 minutes</option></select></label><button className="button primary small" onClick={()=>onStartSuggestedBreak(suggestedBreakMinutes)}>Start break</button><button className="button ghost small" onClick={onDismissBreakSuggestion}>Not now</button></div>}
    {focus.needsRecovery&&<div className="recovery-banner"><AlarmClock size={16}/><div><strong>Session interrupted</strong><span>Your verified focus time is {formatClock(elapsed)}. {focus.recoveryGapSeconds?`An additional ${formatClock(focus.recoveryGapSeconds)} could not be verified because the app may have been closed or Windows was asleep. `:""}Resume from here or save the partial session.</span></div><button onClick={onDiscard} aria-label="Dismiss"><X size={16}/></button></div>}
    <div className="timer-stage"><div className="timer-aura"/><div className="timer-halo halo-one"/><div className="timer-halo halo-two"/><svg className="timer-svg" viewBox="0 0 300 300"><circle cx="150" cy="150" r="132" className="timer-track"/><circle cx="150" cy="150" r="132" className="timer-progress" style={{strokeDasharray:829,strokeDashoffset:829*(1-pct/100)}}/></svg><div className="timer-center"><span className="timer-state">{focus.running?"IN THE ZONE":!isFlowtime&&focus.elapsedSeconds>=focus.targetSeconds?"SESSION COMPLETE":focus.elapsedSeconds>0?"SESSION PAUSED":"READY WHEN YOU ARE"}</span><strong>{formatClock(remaining)}</strong><span>{isFlowtime?"FLOWTIME · ELAPSED":focus.mode==="pomodoro"?"FOCUS SESSION":focus.mode==="deep"?"DEEP WORK":focus.mode==="short"?"SHORT BREAK":"LONG BREAK"}</span></div></div>
    {minimalMode?<div className="focus-minimal-task"><span>FOCUSING ON</span>{task?<><strong>{task.title}</strong>{task.subject_name&&<small>{task.subject_name}</small>}</>:<select aria-label="Choose a task" value={focus.taskId} onChange={e=>onTask(e.target.value)} disabled={focus.running||focus.elapsedSeconds>0}><option value="">Choose a task (optional)</option>{tasks.map(t=><option value={t.id} key={t.id}>{t.title}</option>)}</select>}</div>:<div className="timer-task-select"><label>FOCUSING ON</label><select value={focus.taskId} onChange={e=>onTask(e.target.value)} disabled={focus.running||focus.elapsedSeconds>0}><option value="">Choose a task (optional)</option>{tasks.map(t=><option value={t.id} key={t.id}>{t.title}</option>)}</select><span>{task?.subject_name||"A session can be meaningful even without a linked task."}</span></div>}
