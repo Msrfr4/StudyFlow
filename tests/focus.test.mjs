@@ -33,3 +33,30 @@ test("long recovery gaps are not counted as focused time", () => {
 test("timer never exceeds the target duration", () => {
   assert.equal(elapsedFocusSeconds({ ...base, targetSeconds: 300, elapsedSeconds: 290, startedAt: 100_000 }, 120_000), 300);
 });
+
+test("Flowtime elapsed time is not capped by a countdown target", () => {
+  const flow = { ...base, mode: "flowtime", targetSeconds: 0, elapsedSeconds: 290, startedAt: 100_000 };
+  assert.equal(elapsedFocusSeconds(flow, 200_000), 390);
+});
+
+test("Flowtime checkpoints preserve elapsed time beyond the previous timer target", () => {
+  const flow = { ...base, mode: "flowtime", targetSeconds: 0, elapsedSeconds: 290 };
+  const checkpoint = checkpointFocusState(flow, 200_000);
+  assert.equal(checkpoint.elapsedSeconds, 390);
+  assert.equal(checkpoint.startedAt, 200_000);
+});
+
+test("Flowtime recovery does not clamp verified time to a countdown target", () => {
+  const flow = { ...base, mode: "flowtime", targetSeconds: 0, elapsedSeconds: 290, startedAt: 100_000 };
+  const recovered = recoverFocusState(flow, 130_000);
+  assert.equal(recovered.elapsedSeconds, 320);
+  assert.equal(recovered.running, false);
+});
+
+test("Flowtime recovery excludes an untrusted long app-closed gap", () => {
+  const flow = { ...base, mode: "flowtime", targetSeconds: 0, elapsedSeconds: 290, startedAt: 100_000 };
+  const recovered = recoverFocusState(flow, 700_000);
+  assert.equal(recovered.elapsedSeconds, 290);
+  assert.equal(recovered.running, false);
+  assert.equal(recovered.recoveryGapSeconds, 600);
+});

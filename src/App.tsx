@@ -17,6 +17,7 @@ import { buildAvailability, generateStudyPlan, generateStudyWeek } from "./engin
 import { createSoundscape, SOUNDSCAPES } from "./engine/soundscape.js";
 import type { SoundscapeHandle, SoundscapeProfile } from "./engine/soundscape.js";
 import { checkpointFocusState, recoverFocusState } from "./engine/focus.js";
+import { flowtimeBreakSuggestionMinutes } from "./engine/flowtime.js";
 import { playTimerAlert } from "./engine/timer-alert.js";
 import { checkConnectivity, openExternalUrl, validateYouTubeUrl } from "./lib/integrations";
 import type { ConnectivityState } from "./lib/integrations";
@@ -76,6 +77,7 @@ export default function App() {
   const [focus,setFocus]=useState<FocusState>(()=>readFocus()||{taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null});
   const [now,setNow]=useState(Date.now());
   const [focusMinimal,setFocusMinimal]=useState(false);
+  const [breakSuggestion,setBreakSuggestion]=useState<{minutes:number;elapsedSeconds:number}|null>(null);
   const timerAudioRef=useRef<AudioContext|null>(null);
   const alertedFocusSessionRef=useRef<number|null>(null);
   const [search,setSearch]=useState("");
@@ -94,14 +96,16 @@ export default function App() {
   },[]);
 
   const currentTasks=useMemo(()=>tasks.filter(t=>!['completed','cancelled'].includes(t.status)),[tasks]);
-  const focusElapsed=Math.min(focus.targetSeconds,focus.elapsedSeconds+(focus.running&&focus.startedAt?Math.max(0,Math.floor((now-focus.startedAt)/1000)):0));
-  const focusRemaining=Math.max(0,focus.targetSeconds-focusElapsed);
+  const focusElapsed=focus.mode==="flowtime"
+    ? focus.elapsedSeconds+(focus.running&&focus.startedAt?Math.max(0,Math.floor((now-focus.startedAt)/1000)):0)
+    : Math.min(focus.targetSeconds,focus.elapsedSeconds+(focus.running&&focus.startedAt?Math.max(0,Math.floor((now-focus.startedAt)/1000)):0));
+  const focusRemaining=focus.mode==="flowtime"?focusElapsed:Math.max(0,focus.targetSeconds-focusElapsed);
 
   useEffect(()=>{(async()=>{try{await initializeDatabase();await refresh();}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setLoading(false);}})();},[refresh]);
   useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),500);return()=>window.clearInterval(timer);},[]);
   useEffect(()=>{if(page!=="focus"&&focusMinimal)setFocusMinimal(false);},[page,focusMinimal]);
   useEffect(()=>{if(!focusMinimal)return;const onKeyDown=(event:KeyboardEvent)=>{if(event.key==="Escape")setFocusMinimal(false);};window.addEventListener("keydown",onKeyDown);return()=>window.removeEventListener("keydown",onKeyDown);},[focusMinimal]);
-  useEffect(()=>{if(focus.running&&focus.startedAt&&focusElapsed>=focus.targetSeconds){
+  useEffect(()=>{if(focus.mode!=="flowtime"&&focus.running&&focus.startedAt&&focusElapsed>=focus.targetSeconds){
     const sessionId=focus.firstStartedAt||focus.startedAt;
     if(alertedFocusSessionRef.current!==sessionId){alertedFocusSessionRef.current=sessionId;ringTimerAlert();}
     setFocus(current=>current.running?{...current,elapsedSeconds:current.targetSeconds,running:false,startedAt:null}:current);
@@ -160,17 +164,27 @@ export default function App() {
     if(context.state==="suspended"){void context.resume().then(()=>playTimerAlert(context)).catch(()=>{});return;}
     try{playTimerAlert(context);}catch{}
   }
-  function startFocus(){enableTimerAudio();setFocus(current=>({...current,running:true,startedAt:Date.now(),firstStartedAt:current.firstStartedAt||Date.now(),needsRecovery:false}));}
+  function startFocus(){enableTimerAudio();setBreakSuggestion(null);setFocus(current=>({...current,running:true,startedAt:Date.now(),firstStartedAt:current.firstStartedAt||Date.now(),needsRecovery:false}));}
   function pauseFocus(){setFocus(current=>({...current,elapsedSeconds:focusElapsed,running:false,startedAt:null}));}
-  function resumeFocus(){enableTimerAudio();setFocus(current=>({...current,running:true,startedAt:Date.now(),firstStartedAt:current.firstStartedAt||Date.now(),needsRecovery:false}));}
+  function resumeFocus(){enableTimerAudio();setBreakSuggestion(null);setFocus(current=>({...current,running:true,startedAt:Date.now(),firstStartedAt:current.firstStartedAt||Date.now(),needsRecovery:false}));}
   async function finishFocus(){
     const elapsed=focusElapsed;
-    if(elapsed<10){setFocus({...focus,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null,needsRecovery:false});return;}
+    if(elapsed<10){setBreakSuggestion(null);setFocus({...focus,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null,needsRecovery:false});return;}
     const task=tasks.find(t=>t.id===focus.taskId);
-    const session:Partial<FocusSession> & Pick<FocusSession,"started_at"|"elapsed_seconds">={task_id:focus.taskId||null,subject_id:task?.subject_id||null,mode:focus.mode,target_minutes:Math.round(focus.targetSeconds/60),started_at:new Date(focus.firstStartedAt||Date.now()-elapsed*1000).toISOString(),ended_at:new Date().toISOString(),elapsed_seconds:elapsed,status:"completed"};
-    await saveFocusSession(session);setFocus({taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null});await refresh();
+    const suggestedBreak=focus.mode==="flowtime"?flowtimeBreakSuggestionMinutes(elapsed):0;
+    const session:Partial<FocusSession> & Pick<FocusSession,"started_at"|"elapsed_seconds">={task_id:focus.taskId||null,subject_id:task?.subject_id||null,mode:focus.mode,target_minutes:focus.mode==="flowtime"?0:Math.round(focus.targetSeconds/60),started_at:new Date(focus.firstStartedAt||Date.now()-elapsed*1000).toISOString(),ended_at:new Date().toISOString(),elapsed_seconds:elapsed,status:"completed"};
+    await saveFocusSession(session);
+    setBreakSuggestion(suggestedBreak?{minutes:suggestedBreak,elapsedSeconds:elapsed}:null);
+    setFocus({taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null});
+    await refresh();
   }
-  function discardFocus(){setFocus({taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null});}
+  function startSuggestedBreak(minutes:number){
+    const startedAt=Date.now();
+    enableTimerAudio();
+    setBreakSuggestion(null);
+    setFocus({taskId:"",mode:"short",targetSeconds:Math.max(1,minutes)*60,elapsedSeconds:0,running:true,startedAt,firstStartedAt:startedAt});
+  }
+  function discardFocus(){setBreakSuggestion(null);setFocus({taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null});}
 
   async function generatePlan(date=planningDate){
     setPlanningDate(date);
@@ -224,7 +238,7 @@ export default function App() {
       <div className="workspace-switch" aria-label="Local workspace"><div className="workspace-avatar">S</div><div className="workspace-copy"><strong>My workspace</strong><span>Stored on this device</span></div><ChevronDown size={15}/></div>
       { ["Workspace","Academic","Productivity"].map(group=><div className="nav-group" key={group}><div className="nav-label">{group}</div>{NAV.filter(item=>item.group===group).map(item=>{const Icon=item.icon;return <button key={item.id} className={`nav-item ${page===item.id?"active":""}`} onClick={()=>setPage(item.id as Page)}><Icon size={17}/><span>{item.label}</span>{item.id==="tasks"&&currentTasks.length>0&&<small>{currentTasks.length}</small>}</button>;})}</div>) }
       <div className="sidebar-spacer"/>
-      <div className="sidebar-goal"><div className="goal-top"><span>Daily focus goal</span><Target size={15}/></div><strong>{formatDuration(settings.daily_goal_minutes)}</strong><div className="goal-meter"><span style={{width:`${Math.min(100,(sessions.filter(s=>localDateKey(new Date(s.started_at))===localDateKey()&&["pomodoro","deep"].includes(s.mode)).reduce((sum,s)=>sum+s.elapsed_seconds,0)/60/settings.daily_goal_minutes)*100)}%`}}/></div><small>Build a little momentum today.</small></div>
+      <div className="sidebar-goal"><div className="goal-top"><span>Daily focus goal</span><Target size={15}/></div><strong>{formatDuration(settings.daily_goal_minutes)}</strong><div className="goal-meter"><span style={{width:`${Math.min(100,(sessions.filter(s=>localDateKey(new Date(s.started_at))===localDateKey()&&["pomodoro","deep","flowtime"].includes(s.mode)).reduce((sum,s)=>sum+s.elapsed_seconds,0)/60/settings.daily_goal_minutes)*100)}%`}}/></div><small>Build a little momentum today.</small></div>
       <button className={`nav-item settings-link ${page==="profile"?"active":""}`} onClick={()=>setPage("profile")}><UserRound size={17}/><span>Profile & connections</span></button>
       <button className={`nav-item settings-link ${page==="settings"?"active":""}`} onClick={()=>setPage("settings")}><Settings2 size={17}/><span>Settings</span></button>
       <div className="sidebar-foot"><span className="status-dot"/> All data stays on this device</div>
@@ -242,7 +256,7 @@ export default function App() {
         {page==="tasks"&&<TasksPage tasks={tasks} subtasks={subtasks} subjects={subjects} search={search} onSearch={setSearch} onAdd={openNewTask} onEdit={openEditTask} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDeleteSubtask={handleDeleteSubtask} onDelete={async id=>{if(confirm("Delete this task and all of its steps?")){await deleteTask(id);await refresh();}}}/>}
         {page==="subjects"&&<SubjectsPage subjects={subjects} tasks={tasks} onAdd={()=>setModal("subject")} onDelete={async id=>{if(confirm("Delete this subject? Related tasks will remain but become unassigned.")){await deleteSubject(id);await refresh();}}}/>}
         {page==="exams"&&<ExamsPage exams={exams} topics={examTopics} onAdd={()=>setModal("exam")} onAddTopic={examId=>{setSelectedExamId(examId);setModal("topic");}} onToggleTopic={handleToggleTopic}/> }
-        {page==="focus"&&<FocusPage focus={{...focus,elapsedSeconds:focusElapsed}} remaining={focusRemaining} tasks={currentTasks} sessions={sessions} brainDumpCount={brainDumpItems.length} minimalMode={focusMinimal} onToggleMinimal={()=>setFocusMinimal(value=>!value)} onAddBrainDump={handleAddBrainDump} onSaveResumePoint={handleSaveFocusResumePoint} onStart={startFocus} onPause={pauseFocus} onResume={resumeFocus} onFinish={finishFocus} onDiscard={discardFocus} onTask={taskId=>setFocus(current=>({...current,taskId}))} onMode={mode=>setFocus(current=>({...current,mode,targetSeconds:mode==="pomodoro"?25*60:mode==="deep"?50*60:mode==="short"?settings.short_break_minutes*60:settings.long_break_minutes*60}))} onDuration={minutes=>setFocus(current=>({...current,targetSeconds:minutes*60}))}/>}
+        {page==="focus"&&<FocusPage focus={{...focus,elapsedSeconds:focusElapsed}} remaining={focusRemaining} tasks={currentTasks} sessions={sessions} brainDumpCount={brainDumpItems.length} minimalMode={focusMinimal} onToggleMinimal={()=>setFocusMinimal(value=>!value)} onAddBrainDump={handleAddBrainDump} onSaveResumePoint={handleSaveFocusResumePoint} onStart={startFocus} onPause={pauseFocus} onResume={resumeFocus} onFinish={finishFocus} onDiscard={discardFocus} breakSuggestion={breakSuggestion} onDismissBreakSuggestion={()=>setBreakSuggestion(null)} onStartSuggestedBreak={startSuggestedBreak} onTask={taskId=>setFocus(current=>({...current,taskId}))} onMode={mode=>{setBreakSuggestion(null);setFocus(current=>({...current,mode,targetSeconds:mode==="flowtime"?0:mode==="pomodoro"?25*60:mode==="deep"?50*60:mode==="short"?settings.short_break_minutes*60:settings.long_break_minutes*60}));}} onDuration={minutes=>setFocus(current=>({...current,targetSeconds:minutes*60}))}/>}
         {page==="habits"&&<HabitsPage habits={habits} onAdd={()=>setModal("habit")} onToggle={async(habit,checked)=>{await toggleHabit(habit.id,checked);await refresh();}}/>}
         {page==="statistics"&&<StatisticsPage analytics={analytics} sessions={sessions}/>}
         {page==="settings"&&<SettingsPage settings={settings} onUpdate={updateSettings} onDemo={handleCreateDemo} onExport={handleExport} onImport={handleImport}/>}
@@ -282,7 +296,7 @@ function Metric({label,value,detail,icon:Icon,accent="mint",trend}:{label:string
 function EmptyState({icon:Icon,title,description,action}:{icon:ElementType;title:string;description:string;action?:ReactNode}){return <div className="empty-state"><div className="empty-icon"><Icon size={23}/></div><strong>{title}</strong><p>{description}</p>{action}</div>;}
 
 function Dashboard({tasks,subtasks,subjects,exams,sessions,settings,brainDumpItems,onResolveBrainDump,onConvertBrainDump,onNavigate,onAddTask,onEditTask,onDeleteSubtask,onAddSubject,onComplete,onAddSubtask,onToggleSubtask,onDemo,onFocus,onQuickCapture}:{tasks:Task[];subtasks:Subtask[];subjects:Subject[];exams:Exam[];sessions:FocusSession[];settings:Settings;brainDumpItems:BrainDumpItem[];onResolveBrainDump:(id:string)=>void;onConvertBrainDump:(id:string)=>void;onNavigate:(p:Page)=>void;onAddTask:()=>void;onEditTask:(task:Task)=>void;onDeleteSubtask:(subtask:Subtask)=>void;onAddSubject:()=>void;onComplete:(task:Task)=>void;onAddSubtask:(taskId:string,title:string)=>void;onToggleSubtask:(subtask:Subtask,completed:boolean)=>void;onDemo:()=>void;onFocus:()=>void;onQuickCapture:(title:string,dueAt:string|null)=>Promise<void>}){
-  const today=localDateKey();const todaySeconds=sessions.filter(s=>localDateKey(new Date(s.started_at))===today&&s.status==="completed"&&["pomodoro","deep"].includes(s.mode)).reduce((sum,s)=>sum+s.elapsed_seconds,0);
+  const today=localDateKey();const todaySeconds=sessions.filter(s=>localDateKey(new Date(s.started_at))===today&&s.status==="completed"&&["pomodoro","deep","flowtime"].includes(s.mode)).reduce((sum,s)=>sum+s.elapsed_seconds,0);
   const completed=tasks.filter(t=>t.status==="completed").length;const open=tasks.filter(t=>!['completed','cancelled'].includes(t.status));const dueSoon=exams.filter(e=>daysUntil(e.starts_at)>=0).sort((a,b)=>a.starts_at.localeCompare(b.starts_at)).slice(0,2);
   const progress=Math.min(100,todaySeconds/60/settings.daily_goal_minutes*100);
   const resumeTask=[...tasks].filter(t=>t.resume_point?.trim()).sort((a,b)=>(b.resume_updated_at||"").localeCompare(a.resume_updated_at||""))[0];
@@ -389,9 +403,10 @@ function ExamsPage({exams,topics,onAdd,onAddTopic,onToggleTopic}:{exams:Exam[];t
  </>;
 }
 
-function FocusPage({focus,remaining,tasks,sessions,brainDumpCount,minimalMode,onToggleMinimal,onAddBrainDump,onSaveResumePoint,onStart,onPause,onResume,onFinish,onDiscard,onTask,onMode,onDuration}:{focus:FocusState;remaining:number;tasks:Task[];sessions:FocusSession[];brainDumpCount:number;minimalMode:boolean;onToggleMinimal:()=>void;onAddBrainDump:(content:string)=>Promise<void>;onSaveResumePoint:(taskId:string,note:string)=>Promise<void>;onStart:()=>void;onPause:()=>void;onResume:()=>void;onFinish:()=>void;onDiscard:()=>void;onTask:(id:string)=>void;onMode:(mode:string)=>void;onDuration:(minutes:number)=>void}){
+function FocusPage({focus,remaining,tasks,sessions,brainDumpCount,minimalMode,breakSuggestion,onToggleMinimal,onAddBrainDump,onSaveResumePoint,onStart,onPause,onResume,onFinish,onDiscard,onDismissBreakSuggestion,onStartSuggestedBreak,onTask,onMode,onDuration}:{focus:FocusState;remaining:number;tasks:Task[];sessions:FocusSession[];brainDumpCount:number;minimalMode:boolean;breakSuggestion:{minutes:number;elapsedSeconds:number}|null;onToggleMinimal:()=>void;onAddBrainDump:(content:string)=>Promise<void>;onSaveResumePoint:(taskId:string,note:string)=>Promise<void>;onStart:()=>void;onPause:()=>void;onResume:()=>void;onFinish:()=>void;onDiscard:()=>void;onDismissBreakSuggestion:()=>void;onStartSuggestedBreak:(minutes:number)=>void;onTask:(id:string)=>void;onMode:(mode:string)=>void;onDuration:(minutes:number)=>void}){
  const elapsed=focus.elapsedSeconds;
- const pct=Math.min(100,elapsed/focus.targetSeconds*100);
+ const isFlowtime=focus.mode==="flowtime";
+ const pct=isFlowtime?(elapsed%3600)/3600*100:Math.min(100,elapsed/focus.targetSeconds*100);
  const task=tasks.find(t=>t.id===focus.taskId);
  const recent=sessions.slice(0,4);
  const audioRef=useRef<SoundscapeHandle|null>(null);
@@ -406,6 +421,8 @@ function FocusPage({focus,remaining,tasks,sessions,brainDumpCount,minimalMode,on
  const [resumeDraft,setResumeDraft]=useState(task?.resume_point||"");
  const [resumeSaving,setResumeSaving]=useState(false);
  const [resumeError,setResumeError]=useState("");
+ const [suggestedBreakMinutes,setSuggestedBreakMinutes]=useState(breakSuggestion?.minutes||5);
+ useEffect(()=>{setSuggestedBreakMinutes(breakSuggestion?.minutes||5);},[breakSuggestion]);
  useEffect(()=>{setResumeDraft(task?.resume_point||"");setResumeError("");},[focus.taskId,task?.resume_point]);
  useEffect(()=>()=>{audioRef.current?.stop();audioRef.current=null;},[]);
  function startAmbience(profile=soundProfile){
@@ -436,10 +453,12 @@ function FocusPage({focus,remaining,tasks,sessions,brainDumpCount,minimalMode,on
  return <>{minimalMode?<div className="focus-minimal-heading"><div className="focus-minimal-brand"><span className="focus-minimal-mark">S</span><div><strong>StudyFlow</strong><span>MINIMAL FOCUS</span></div></div><button type="button" className="button secondary small" onClick={onToggleMinimal} aria-label="Exit minimal focus mode"><Minimize2 size={15}/> Exit focus <kbd>Esc</kbd></button></div>:<PageHeading eyebrow="MAKE SPACE TO THINK" title="Focus room" description="A calmer place to do meaningful work. Choose your rhythm, set the atmosphere, and begin." action={<button type="button" className="button secondary small" onClick={onToggleMinimal} aria-pressed={minimalMode}><Maximize2 size={15}/> Minimal focus</button>}/>}
   <div className="focus-layout"><section className={`focus-console ${focus.running?"focus-active":""} ${soundOn?"sound-active":""}`}>
    {!minimalMode&&<div className="focus-room-topline"><span><span className={`focus-live-dot ${focus.running?"live":""}`}/>{focus.running?"SESSION IN PROGRESS":"YOUR PERSONAL FOCUS SPACE"}</span><span>{soundOn?"AMBIENCE ON":"QUIET MODE"}</span></div>}
-   {!minimalMode&&<div className="focus-mode-switch">{[{id:"pomodoro",label:"Pomodoro"},{id:"deep",label:"Deep work"},{id:"short",label:"Short break"},{id:"long",label:"Long break"}].map(m=><button key={m.id} className={focus.mode===m.id?"selected":""} onClick={()=>onMode(m.id)} disabled={focus.running||focus.elapsedSeconds>0}>{m.label}</button>)}</div>}
+   {!minimalMode&&<div className="focus-mode-switch">{[{id:"pomodoro",label:"Pomodoro"},{id:"deep",label:"Deep work"},{id:"flowtime",label:"Flowtime"},{id:"short",label:"Short break"},{id:"long",label:"Long break"}].map(m=><button key={m.id} className={focus.mode===m.id?"selected":""} onClick={()=>onMode(m.id)} disabled={focus.running||focus.elapsedSeconds>0}>{m.label}</button>)}</div>}
+   {!minimalMode&&isFlowtime&&<div className="flowtime-mode-hint"><Clock3 size={14}/> Open-ended focus · no countdown or automatic stop</div>}
    {!minimalMode&&(focus.mode==="pomodoro"||focus.mode==="deep")&&<div className="focus-duration-picker"><span>SESSION LENGTH</span>{[25,40,50,60].map(minutes=><button key={minutes} className={focus.targetSeconds===minutes*60?"selected":""} onClick={()=>onDuration(minutes)} disabled={focus.running||focus.elapsedSeconds>0}>{minutes}<small>min</small></button>)}</div>}
+   {breakSuggestion!==null&&<div className="flowtime-break-suggestion"><div className="flowtime-break-copy"><strong>Nice work. Take a breather?</strong><span>You focused for {formatClock(breakSuggestion.elapsedSeconds)}. A short reset can help you return fresh.</span></div><label><span>Break length</span><select value={suggestedBreakMinutes} onChange={event=>setSuggestedBreakMinutes(Number(event.target.value))}><option value={5}>5 minutes</option><option value={10}>10 minutes</option><option value={15}>15 minutes</option><option value={20}>20 minutes</option></select></label><button className="button primary small" onClick={()=>onStartSuggestedBreak(suggestedBreakMinutes)}>Start break</button><button className="button ghost small" onClick={onDismissBreakSuggestion}>Not now</button></div>}
    {focus.needsRecovery&&<div className="recovery-banner"><AlarmClock size={16}/><div><strong>Session interrupted</strong><span>Your verified focus time is {formatClock(elapsed)}. {focus.recoveryGapSeconds?`An additional ${formatClock(focus.recoveryGapSeconds)} could not be verified because the app may have been closed or Windows was asleep. `:""}Resume from here or save the partial session.</span></div><button onClick={onDiscard} aria-label="Dismiss"><X size={16}/></button></div>}
-   <div className="timer-stage"><div className="timer-aura"/><div className="timer-halo halo-one"/><div className="timer-halo halo-two"/><svg className="timer-svg" viewBox="0 0 300 300"><circle cx="150" cy="150" r="132" className="timer-track"/><circle cx="150" cy="150" r="132" className="timer-progress" style={{strokeDasharray:829,strokeDashoffset:829*(1-pct/100)}}/></svg><div className="timer-center"><span className="timer-state">{focus.running?"IN THE ZONE":focus.elapsedSeconds>=focus.targetSeconds?"SESSION COMPLETE":focus.elapsedSeconds>0?"SESSION PAUSED":"READY WHEN YOU ARE"}</span><strong>{formatClock(remaining)}</strong><span>{focus.mode==="pomodoro"?"FOCUS SESSION":focus.mode==="deep"?"DEEP WORK":focus.mode==="short"?"SHORT BREAK":"LONG BREAK"}</span></div></div>
+   <div className="timer-stage"><div className="timer-aura"/><div className="timer-halo halo-one"/><div className="timer-halo halo-two"/><svg className="timer-svg" viewBox="0 0 300 300"><circle cx="150" cy="150" r="132" className="timer-track"/><circle cx="150" cy="150" r="132" className="timer-progress" style={{strokeDasharray:829,strokeDashoffset:829*(1-pct/100)}}/></svg><div className="timer-center"><span className="timer-state">{focus.running?"IN THE ZONE":!isFlowtime&&focus.elapsedSeconds>=focus.targetSeconds?"SESSION COMPLETE":focus.elapsedSeconds>0?"SESSION PAUSED":"READY WHEN YOU ARE"}</span><strong>{formatClock(remaining)}</strong><span>{isFlowtime?"FLOWTIME · ELAPSED":focus.mode==="pomodoro"?"FOCUS SESSION":focus.mode==="deep"?"DEEP WORK":focus.mode==="short"?"SHORT BREAK":"LONG BREAK"}</span></div></div>
    {minimalMode?<div className="focus-minimal-task"><span>FOCUSING ON</span>{task?<><strong>{task.title}</strong>{task.subject_name&&<small>{task.subject_name}</small>}</>:<select aria-label="Choose a task" value={focus.taskId} onChange={e=>onTask(e.target.value)} disabled={focus.running||focus.elapsedSeconds>0}><option value="">Choose a task (optional)</option>{tasks.map(t=><option value={t.id} key={t.id}>{t.title}</option>)}</select>}</div>:<div className="timer-task-select"><label>FOCUSING ON</label><select value={focus.taskId} onChange={e=>onTask(e.target.value)} disabled={focus.running||focus.elapsedSeconds>0}><option value="">Choose a task (optional)</option>{tasks.map(t=><option value={t.id} key={t.id}>{t.title}</option>)}</select><span>{task?.subject_name||"A session can be meaningful even without a linked task."}</span></div>}
    {task&&<form className="focus-resume-point" onSubmit={saveFocusResumePoint}>
     <label htmlFor="focus-resume-note">Where did you stop?</label>
@@ -468,7 +487,7 @@ function FocusPage({focus,remaining,tasks,sessions,brainDumpCount,minimalMode,on
     {audioError&&<div className="audio-error">{audioError}</div>}
     <div className="audio-footnote"><Headphones size={13}/> Sound stops automatically when you leave Focus Room.</div>
    </section>
-   <div className="panel session-summary"><div className="eyebrow">TODAY'S FOCUS</div><h3>{formatDuration(Math.floor(sessions.filter(s=>localDateKey(new Date(s.started_at))===localDateKey()&&s.status==="completed"&&["pomodoro","deep"].includes(s.mode)).reduce((sum,s)=>sum+s.elapsed_seconds,0)/60))}</h3><span>Recorded focus time</span><div className="session-divider"/><div className="session-detail"><span>Sessions completed</span><strong>{sessions.filter(s=>localDateKey(new Date(s.started_at))===localDateKey()&&s.status==="completed"&&["pomodoro","deep"].includes(s.mode)).length}</strong></div></div>
+   <div className="panel session-summary"><div className="eyebrow">TODAY'S FOCUS</div><h3>{formatDuration(Math.floor(sessions.filter(s=>localDateKey(new Date(s.started_at))===localDateKey()&&s.status==="completed"&&["pomodoro","deep","flowtime"].includes(s.mode)).reduce((sum,s)=>sum+s.elapsed_seconds,0)/60))}</h3><span>Recorded focus time</span><div className="session-divider"/><div className="session-detail"><span>Sessions completed</span><strong>{sessions.filter(s=>localDateKey(new Date(s.started_at))===localDateKey()&&s.status==="completed"&&["pomodoro","deep","flowtime"].includes(s.mode)).length}</strong></div></div>
    <div className="panel recent-sessions"><div className="panel-heading"><div><div className="eyebrow">YOUR HISTORY</div><h3>Recent sessions</h3></div><Clock3 size={16}/></div>{recent.length?recent.map(s=><div className="recent-session-row" key={s.id}><div className="session-bullet"><Check size={13}/></div><div><strong>{s.task_title||s.mode}</strong><span>{formatTime(s.started_at)} · {s.subject_name||"Focus"}</span></div><small>{formatDuration(Math.round(s.elapsed_seconds/60))}</small></div>):<div className="compact-empty">Your completed sessions will show here.</div>}</div>
   </aside></div>
  </>;
@@ -485,7 +504,7 @@ function HabitsPage({habits,onAdd,onToggle}:{habits:Habit[];onAdd:()=>void;onTog
 function StatisticsPage({analytics,sessions}:{analytics:Awaited<ReturnType<typeof getAnalytics>>|null;sessions:FocusSession[]}){
  const totalHours=(analytics?.totalSeconds||0)/3600;const completion=analytics?.totalTasks?analytics.completedTasks/analytics.totalTasks*100:0;const maxDaily=Math.max(1,...(analytics?.daily.map(x=>x.seconds)||[0]));
  return <><PageHeading eyebrow="MEASURE WHAT MATTERS" title="Your progress" description="Use the data to understand your habits, not to judge your day."/>
-  <div className="metrics-grid stats-metrics"><Metric label="Total focus time" value={`${totalHours.toFixed(1)}h`} detail="All recorded sessions" icon={Clock3}/><Metric label="Tasks completed" value={String(analytics?.completedTasks||0)} detail={`Out of ${analytics?.totalTasks||0} tasks`} icon={CheckCircle2} accent="violet"/><Metric label="Completion rate" value={`${Math.round(completion)}%`} detail="Across all tasks" icon={TrendingUp} accent="blue"/><Metric label="Focus sessions" value={String(sessions.filter(s=>s.status==="completed"&&["pomodoro","deep"].includes(s.mode)).length)} detail="Recorded sessions" icon={Activity} accent="amber"/></div>
+  <div className="metrics-grid stats-metrics"><Metric label="Total focus time" value={`${totalHours.toFixed(1)}h`} detail="All recorded sessions" icon={Clock3}/><Metric label="Tasks completed" value={String(analytics?.completedTasks||0)} detail={`Out of ${analytics?.totalTasks||0} tasks`} icon={CheckCircle2} accent="violet"/><Metric label="Completion rate" value={`${Math.round(completion)}%`} detail="Across all tasks" icon={TrendingUp} accent="blue"/><Metric label="Focus sessions" value={String(sessions.filter(s=>s.status==="completed"&&["pomodoro","deep","flowtime"].includes(s.mode)).length)} detail="Recorded sessions" icon={Activity} accent="amber"/></div>
   <div className="stats-grid"><section className="panel chart-panel"><div className="panel-heading"><div><div className="eyebrow">LAST 7 DAYS</div><h2>Daily focus time</h2></div><span className="chart-unit">Minutes</span></div><div className="bar-chart">{Array.from({length:7},(_,i)=>{const day=new Date();day.setDate(day.getDate()-6+i);const key=localDateKey(day);const found=analytics?.daily.find(x=>x.day===key);const mins=(found?.seconds||0)/60;return <div className="bar-column" key={key}><div className="bar-value">{mins?Math.round(mins):"–"}</div><div className="bar-track"><span style={{height:`${Math.max(mins?5:0,mins/maxDaily*100)}%`}}/></div><small>{new Intl.DateTimeFormat("en-US",{weekday:"short"}).format(day)}</small></div>;})}</div></section>
   <section className="panel subject-breakdown"><div className="panel-heading"><div><div className="eyebrow">WHERE YOUR TIME GOES</div><h2>By subject</h2></div></div>{analytics?.bySubject.length?analytics.bySubject.map(row=><div className="breakdown-row" key={row.name}><span className="subject-dot" style={{background:row.color}}/><strong>{row.name}</strong><span>{formatDuration(Math.round(row.seconds/60))}</span><div className="breakdown-meter"><i style={{width:`${row.seconds/Math.max(1,analytics.totalSeconds)*100}%`,background:row.color}}/></div></div>):<div className="compact-empty">Complete a few focus sessions to see your subject breakdown.</div>}</section></div>
   <div className="insight-strip"><div className="insight-icon"><Sparkles size={18}/></div><div><strong>A useful planning habit</strong><span>Compare your planned duration with recorded focus time each week. Adjust estimates gradually instead of filling every open minute.</span></div></div>

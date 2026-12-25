@@ -26,7 +26,7 @@ The project is designed to live at `study/StudyFlow/`.
 - Daily and seven-day study planner with availability windows, busy-time exclusion, task priority, session splitting, breaks, and daily capacity limits
 - Rolling weekly planning that carries unfinished task and exam-topic time forward across days
 - Atomic multi-day plan application that preserves manual and locked calendar blocks
-- Focus timer with pause/resume, selectable 25/40/50/60-minute focus presets, local recovery state, and an in-app completion chime for focus and break countdowns (not a guaranteed background/closed-app alarm)
+- Focus timer with pause/resume, selectable 25/40/50/60-minute focus presets, open-ended Flowtime sessions, timestamp-based recovery, and an in-app completion chime for countdown modes (not a guaranteed background/closed-app alarm)
 - Per-task Resume Points: save where you stopped from task details or Focus Room, see the latest stopping point on Dashboard, and keep notes in local backup/restore
 - Focus Room Brain Dump: capture a thought without pausing the timer, then resolve it or convert it into a task from Dashboard
 - Minimal Focus: hide navigation, backlog, soundscape controls, and analytics while keeping the active task, shared timer, Resume Point, and Brain Dump available; exit with the on-screen button or Esc on desktop

@@ -157,12 +157,13 @@ Manual QA matrix:
 
 ## 6. v0.6.0 sequence — Adaptive Study
 
-### Flowtime
-- Extend timer domain model; don't model Flowtime as an enormous countdown.
-- Store mode = flowtime.
-- User ends session manually.
-- Derive break suggestion from verified elapsed time with a documented deterministic function.
-- Test short/long/paused/resumed/recovered/manual finish.
+### Flowtime — implemented in feature branch
+- Store mode = flowtime with target_minutes = 0; do not invent a countdown target.
+- Elapsed time is open-ended and the user ends the session manually.
+- Pause/checkpoint/recovery use verified timestamps without clamping to a countdown target.
+- Break suggestion: after 15 minutes, 5 minutes per complete 25-minute focus interval, minimum 5 and maximum 20; user can adjust or dismiss.
+- Automated tests cover no-target elapsed time, checkpoint, recovery, and break-suggestion boundaries.
+- Windows/Android CI and packaged runtime verification remain required before merge.
 
 ### Energy selection
 - Store one optional energy level per local date.

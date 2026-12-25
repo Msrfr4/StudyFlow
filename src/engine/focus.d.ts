@@ -1,6 +1,7 @@
 export interface FocusSnapshot {
   targetSeconds: number;
   elapsedSeconds: number;
+  mode?: string;
   running: boolean;
   startedAt: number | null;
 }
