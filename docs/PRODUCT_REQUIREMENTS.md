@@ -36,6 +36,7 @@ StudyFlow helps a student decide what to work on, begin with very little frictio
 - Exam dates and exam-topic tracking.
 - Weekly lecture timetable.
 - Daily and seven-day planning, availability windows, busy-time exclusion, priorities, split sessions, breaks, and capacity limits.
+- Daily High / Medium / Low energy selection with deterministic, offline task-fit suggestions and explanations; critical and near-deadline work remains protected (implemented on the current feature branch; CI pending).
 - Generated schedule proposals can be reviewed before application; native plan application uses a SQLite transaction and preserves locked/manual blocks.
 - Focus timer with Pomodoro, Deep Work, Short Break, and Long Break; 25/40/50/60-minute focus presets; pause/resume; timestamp-based elapsed-time and recovery.
 - A locally generated three-note completion chime for focus and break countdowns. This is an in-app Web Audio alert, not a guaranteed OS alarm when Android is backgrounded or the app is closed.
@@ -51,7 +52,6 @@ StudyFlow helps a student decide what to work on, begin with very little frictio
 ### Not implemented today
 
 - Configurable alert enable/disable, volume and test-sound preferences, plus guaranteed native/background timer notifications.
-- Energy-aware task ranking.
 - One-click missed-task redistribution with a reviewable preview.
 - Rescue Mode.
 - Planned rest days / exception days in streak calculations.
@@ -198,10 +198,13 @@ Acceptance:
 
 ### 4.7 Energy-aware recommendations — P1, v0.6.0
 
+**Status:** Implemented on `feat/energy-aware-recommendations`; Windows/Android CI and merge are pending.
+
 Requirements:
 - Let the user select daily energy: High, Medium, or Low.
-- Rank tasks by suitability using local, explainable rules.
-- Preserve urgency and importance; low energy must not hide critical deadlines.
+- Rank tasks by remaining estimated effort, task priority, and deadline urgency using local, explainable rules.
+- Keep critical tasks and deadlines within 48 hours ahead of energy-fit suggestions, including at Low energy.
+- Preserve the full existing task-priority list; recommendations are additive and do not change tasks or calendar blocks.
 - Explain why a task was suggested.
 - Allow changing energy at any time.
 - Never infer health or emotional conditions from usage data.
@@ -210,6 +213,7 @@ Acceptance:
 - High/Medium/Low produce meaningfully different recommendations on test fixtures.
 - Critical and near-deadline work remains visible.
 - Ranking is deterministic, explainable, and offline.
+- The daily selection is stored locally by device date; no database migration or cloud service is required.
 
 ### 4.8 Rescue Mode — P1, v0.6.0
 

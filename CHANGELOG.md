@@ -11,13 +11,14 @@
 - Verified Windows x64 NSIS installer and Android ARM64 debug APK builds in PR CI; the test suite reports 49/49 passing on both platforms and the Windows SQLite migration smoke test passes.
 - Removed Google OAuth sign-in from the current product. Profile & Connections is account-free; the older 0.4.0 OAuth history below is retained only as a record of past development.
 
-## Unreleased — Flowtime
+## Unreleased — Adaptive Study
 
-- Added an open-ended Flowtime focus mode that records elapsed time without a countdown target or automatic stop.
-- Preserved timestamp-based pause, checkpoint, and recovery behavior for Flowtime sessions.
-- Added a deterministic, optional break suggestion after 15 minutes of focused work (5 minutes per complete 25-minute interval, capped at 20 minutes); users can adjust or dismiss it.
-- Included Flowtime sessions in recorded focus totals and task actual-time updates.
-- Native/background timer notifications, configurable alert preferences, energy-aware recommendations, Rescue Mode, missed-task replanning, rest days, Weekly Insights, AI providers, and Muse remote control remain planned. See the roadmap for sequencing.
+- Merged open-ended Flowtime focus mode into main: elapsed time is recorded without a countdown target or automatic stop, with timestamp-based pause/checkpoint/recovery and an optional adjustable break suggestion.
+- Added daily High / Medium / Low energy selection to the Dashboard, saved locally for the current device date.
+- Added deterministic, explainable recommendations based on task priority, deadline urgency, and remaining estimated effort; critical and tasks due within 48 hours remain protected at every energy level.
+- Kept energy recommendations additive: they do not change task data, schedule blocks, or existing priority lists.
+- Added unit tests for energy-level ranking differences, urgent-task protection, filtering, explanations, and deterministic output.
+- Rescue Mode, missed-task replanning, rest days, Weekly Insights, AI providers, and Muse remote control remain planned. See the roadmap for sequencing.
 - Physical-device installation, lifecycle, and visual QA remain outstanding before calling this a fully manually verified public release.
 
 ## 0.4.0 — Historical: Google Sign-In, Connectivity Probe & More Soundscapes

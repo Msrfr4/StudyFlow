@@ -4,7 +4,7 @@ import QuickCapture from "./features/QuickCapture";
 import {
   Activity, AlarmClock, ArrowRight, ArrowUpRight, BookOpen, CalendarDays, Maximize2, Minimize2,
   Check, CheckCircle2, ChevronDown, Circle, Clock3, Download, Flame,
-  GraduationCap, Headphones, LayoutDashboard, ListChecks, MessageSquare, Moon, MoreHorizontal, Pencil, Plus, Settings2,
+  GraduationCap, Headphones, LayoutDashboard, Leaf, ListChecks, MessageSquare, Moon, MoreHorizontal, Pencil, Plus, Settings2,
   Sparkles, Sun, Target, Trash2, TrendingUp, X, Zap, UserRound, Wifi, WifiOff, ExternalLink, Music,
 } from "lucide-react";
 import {
@@ -18,6 +18,8 @@ import { createSoundscape, SOUNDSCAPES } from "./engine/soundscape.js";
 import type { SoundscapeHandle, SoundscapeProfile } from "./engine/soundscape.js";
 import { checkpointFocusState, recoverFocusState } from "./engine/focus.js";
 import { flowtimeBreakSuggestionMinutes } from "./engine/flowtime.js";
+import { recommendEnergyTasks } from "./engine/energy.js";
+import type { EnergyLevel, EnergyRecommendation } from "./engine/energy.js";
 import { playTimerAlert } from "./engine/timer-alert.js";
 import { checkConnectivity, openExternalUrl, validateYouTubeUrl } from "./lib/integrations";
 import type { ConnectivityState } from "./lib/integrations";
@@ -42,6 +44,14 @@ const MOBILE_LABELS: Record<string, string> = { planner: "Planner", tasks: "Task
 type Modal = "task" | "subject" | "exam" | "lecture" | "habit" | "topic" | null;
 type FocusState = { taskId: string; mode: string; targetSeconds: number; elapsedSeconds: number; running: boolean; startedAt: number | null; firstStartedAt: number | null; needsRecovery?: boolean; recoveryGapSeconds?: number };
 const defaultSettings: Settings = { theme: "dark", daily_goal_minutes: 180, preferred_session_minutes: 45, short_break_minutes: 10, long_break_minutes: 20, available_days: [1,2,3,4,5,6], availability_start: "16:00", availability_end: "22:00" };
+
+function readDailyEnergyLevel(date: string): EnergyLevel {
+  try {
+    const saved = localStorage.getItem("studyflow-energy-" + date);
+    if (saved === "high" || saved === "medium" || saved === "low") return saved;
+  } catch { /* Keep the default when local storage is unavailable. */ }
+  return "medium";
+}
 
 function readFocus(): FocusState | null {
   try {
@@ -70,12 +80,16 @@ export default function App() {
   const [brainDumpItems,setBrainDumpItems]=useState<BrainDumpItem[]>([]);
   const [analytics,setAnalytics]=useState<Awaited<ReturnType<typeof getAnalytics>>|null>(null);
   const [settings,setSettings]=useState<Settings>(defaultSettings);
+  const [energyLevel,setEnergyLevel]=useState<EnergyLevel>(()=>readDailyEnergyLevel(localDateKey()));
+  const [energyDate,setEnergyDate]=useState(()=>localDateKey());
   const [modal,setModal]=useState<Modal>(null);
   const [selectedTask,setSelectedTask]=useState<Task|null>(null);
   const [proposal,setProposal]=useState<ScheduleProposal[]>([]);
   const [proposalNote,setProposalNote]=useState("");
   const [focus,setFocus]=useState<FocusState>(()=>readFocus()||{taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null});
   const [now,setNow]=useState(Date.now());
+  const todayKey=localDateKey(new Date(now));
+  const energyClockMinute=Math.floor(now/60000);
   const [focusMinimal,setFocusMinimal]=useState(false);
   const [breakSuggestion,setBreakSuggestion]=useState<{minutes:number;elapsedSeconds:number}|null>(null);
   const timerAudioRef=useRef<AudioContext|null>(null);
@@ -96,12 +110,14 @@ export default function App() {
   },[]);
 
   const currentTasks=useMemo(()=>tasks.filter(t=>!['completed','cancelled'].includes(t.status)),[tasks]);
+  const energyRecommendations=useMemo(()=>recommendEnergyTasks({tasks:currentTasks,energyLevel,now:new Date(energyClockMinute*60000),limit:3}),[currentTasks,energyLevel,energyClockMinute]);
   const focusElapsed=focus.mode==="flowtime"
     ? focus.elapsedSeconds+(focus.running&&focus.startedAt?Math.max(0,Math.floor((now-focus.startedAt)/1000)):0)
     : Math.min(focus.targetSeconds,focus.elapsedSeconds+(focus.running&&focus.startedAt?Math.max(0,Math.floor((now-focus.startedAt)/1000)):0));
   const focusRemaining=focus.mode==="flowtime"?focusElapsed:Math.max(0,focus.targetSeconds-focusElapsed);
 
   useEffect(()=>{(async()=>{try{await initializeDatabase();await refresh();}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setLoading(false);}})();},[refresh]);
+  useEffect(()=>{if(energyDate!==todayKey){setEnergyDate(todayKey);setEnergyLevel(readDailyEnergyLevel(todayKey));}},[todayKey,energyDate]);
   useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),500);return()=>window.clearInterval(timer);},[]);
   useEffect(()=>{if(page!=="focus"&&focusMinimal)setFocusMinimal(false);},[page,focusMinimal]);
   useEffect(()=>{if(!focusMinimal)return;const onKeyDown=(event:KeyboardEvent)=>{if(event.key==="Escape")setFocusMinimal(false);};window.addEventListener("keydown",onKeyDown);return()=>window.removeEventListener("keydown",onKeyDown);},[focusMinimal]);
@@ -130,6 +146,11 @@ export default function App() {
     const timer=window.setInterval(()=>{if(document.visibilityState==="visible")void probe();},60_000);
     return()=>{cancelled=true;window.removeEventListener("online",onOnline);window.removeEventListener("offline",onOffline);window.clearInterval(timer);};
   },[]);
+  function handleEnergyLevelChange(level:EnergyLevel){
+    setEnergyLevel(level);
+    setEnergyDate(todayKey);
+    try{localStorage.setItem("studyflow-energy-"+todayKey,level);}catch{ /* Suggestions remain usable for this session. */ }
+  }
   async function handleCreateDemo(){try{await createDemoData();await refresh();}catch(e){setError(String(e));}}
   async function handleSaveTask(data:Partial<Task>&Pick<Task,"title">){const taskId=await saveTask(selectedTask?{...selectedTask,...data,id:selectedTask.id}:data);if(typeof data.resume_point==="string")await saveResumePoint(taskId,data.resume_point);setModal(null);setSelectedTask(null);await refresh();}
   async function handleQuickCapture(title:string,dueAt:string|null){await saveTask({title,due_at:dueAt});await refresh();}
@@ -250,7 +271,7 @@ export default function App() {
         <div className="top-actions"><div className="date-chip"><CalendarDays size={15}/>{new Intl.DateTimeFormat("en-US",{weekday:"short",month:"short",day:"numeric"}).format(new Date())}</div><button className="icon-button" title="Toggle theme" onClick={()=>updateSettings("theme",settings.theme==="dark"?"light":"dark")}>{settings.theme==="dark"?<Sun size={17}/>:<Moon size={17}/>}</button><button className="avatar-button" title="Open profile" aria-label="Open profile" onClick={()=>setPage("profile")}>S</button></div>
       </header>
       <div className="page-scroll">
-        {page==="dashboard"&&<Dashboard tasks={tasks} subtasks={subtasks} subjects={subjects} exams={exams} sessions={sessions} settings={settings} brainDumpItems={brainDumpItems} onResolveBrainDump={handleResolveBrainDump} onConvertBrainDump={handleConvertBrainDump} onNavigate={setPage} onAddTask={openNewTask} onEditTask={openEditTask} onDeleteSubtask={handleDeleteSubtask} onAddSubject={()=>setModal("subject")} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDemo={handleCreateDemo} onFocus={()=>setPage("focus")} onQuickCapture={handleQuickCapture}/>}
+        {page==="dashboard"&&<Dashboard tasks={tasks} subtasks={subtasks} subjects={subjects} exams={exams} sessions={sessions} settings={settings} energyLevel={energyLevel} energyRecommendations={energyRecommendations} onEnergyLevelChange={handleEnergyLevelChange} brainDumpItems={brainDumpItems} onResolveBrainDump={handleResolveBrainDump} onConvertBrainDump={handleConvertBrainDump} onNavigate={setPage} onAddTask={openNewTask} onEditTask={openEditTask} onDeleteSubtask={handleDeleteSubtask} onAddSubject={()=>setModal("subject")} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDemo={handleCreateDemo} onFocus={()=>setPage("focus")} onQuickCapture={handleQuickCapture}/>}
         {page==="planner"&&<Planner tasks={currentTasks} settings={settings} blocks={blocks} proposals={proposal} note={proposalNote} date={planningDate} mode={planningMode} dailySummaries={dailySummaries} onModeChange={mode=>{setPlanningMode(mode);setProposal([]);setDailySummaries([]);setProposalNote("");}} onDateChange={date=>{setPlanningDate(date);setProposal([]);setDailySummaries([]);setProposalNote("");}} onGenerate={date=>planningMode==="week"?generateWeekPlan(date||planningDate):generatePlan(date)} onApply={applyPlan} onClear={()=>{setProposal([]);setDailySummaries([]);setProposalNote("");}}/>}
         {page==="calendar"&&<CalendarPage blocks={blocks} lectures={lectures} onAddLecture={()=>setModal("lecture")}/>}
         {page==="tasks"&&<TasksPage tasks={tasks} subtasks={subtasks} subjects={subjects} search={search} onSearch={setSearch} onAdd={openNewTask} onEdit={openEditTask} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDeleteSubtask={handleDeleteSubtask} onDelete={async id=>{if(confirm("Delete this task and all of its steps?")){await deleteTask(id);await refresh();}}}/>}
@@ -295,7 +316,7 @@ function PageHeading({eyebrow,title,description,action}:{eyebrow:string;title:st
 function Metric({label,value,detail,icon:Icon,accent="mint",trend}:{label:string;value:string;detail:string;icon:ElementType;accent?:string;trend?:string}){return <div className="metric-card"><div className={`metric-icon ${accent}`}><Icon size={18}/></div><div className="metric-label">{label}</div><div className="metric-value">{value}</div><div className="metric-detail">{trend&&<span className="trend-pill"><ArrowUpRight size={12}/>{trend}</span>}{detail}</div></div>;}
 function EmptyState({icon:Icon,title,description,action}:{icon:ElementType;title:string;description:string;action?:ReactNode}){return <div className="empty-state"><div className="empty-icon"><Icon size={23}/></div><strong>{title}</strong><p>{description}</p>{action}</div>;}
 
-function Dashboard({tasks,subtasks,subjects,exams,sessions,settings,brainDumpItems,onResolveBrainDump,onConvertBrainDump,onNavigate,onAddTask,onEditTask,onDeleteSubtask,onAddSubject,onComplete,onAddSubtask,onToggleSubtask,onDemo,onFocus,onQuickCapture}:{tasks:Task[];subtasks:Subtask[];subjects:Subject[];exams:Exam[];sessions:FocusSession[];settings:Settings;brainDumpItems:BrainDumpItem[];onResolveBrainDump:(id:string)=>void;onConvertBrainDump:(id:string)=>void;onNavigate:(p:Page)=>void;onAddTask:()=>void;onEditTask:(task:Task)=>void;onDeleteSubtask:(subtask:Subtask)=>void;onAddSubject:()=>void;onComplete:(task:Task)=>void;onAddSubtask:(taskId:string,title:string)=>void;onToggleSubtask:(subtask:Subtask,completed:boolean)=>void;onDemo:()=>void;onFocus:()=>void;onQuickCapture:(title:string,dueAt:string|null)=>Promise<void>}){
+function Dashboard({tasks,subtasks,subjects,exams,sessions,settings,energyLevel,energyRecommendations,onEnergyLevelChange,brainDumpItems,onResolveBrainDump,onConvertBrainDump,onNavigate,onAddTask,onEditTask,onDeleteSubtask,onAddSubject,onComplete,onAddSubtask,onToggleSubtask,onDemo,onFocus,onQuickCapture}:{tasks:Task[];subtasks:Subtask[];subjects:Subject[];exams:Exam[];sessions:FocusSession[];settings:Settings;energyLevel:EnergyLevel;energyRecommendations:EnergyRecommendation[];onEnergyLevelChange:(level:EnergyLevel)=>void;brainDumpItems:BrainDumpItem[];onResolveBrainDump:(id:string)=>void;onConvertBrainDump:(id:string)=>void;onNavigate:(p:Page)=>void;onAddTask:()=>void;onEditTask:(task:Task)=>void;onDeleteSubtask:(subtask:Subtask)=>void;onAddSubject:()=>void;onComplete:(task:Task)=>void;onAddSubtask:(taskId:string,title:string)=>void;onToggleSubtask:(subtask:Subtask,completed:boolean)=>void;onDemo:()=>void;onFocus:()=>void;onQuickCapture:(title:string,dueAt:string|null)=>Promise<void>}){
   const today=localDateKey();const todaySeconds=sessions.filter(s=>localDateKey(new Date(s.started_at))===today&&s.status==="completed"&&["pomodoro","deep","flowtime"].includes(s.mode)).reduce((sum,s)=>sum+s.elapsed_seconds,0);
   const completed=tasks.filter(t=>t.status==="completed").length;const open=tasks.filter(t=>!['completed','cancelled'].includes(t.status));const dueSoon=exams.filter(e=>daysUntil(e.starts_at)>=0).sort((a,b)=>a.starts_at.localeCompare(b.starts_at)).slice(0,2);
   const progress=Math.min(100,todaySeconds/60/settings.daily_goal_minutes*100);
@@ -306,6 +327,27 @@ function Dashboard({tasks,subtasks,subjects,exams,sessions,settings,brainDumpIte
     <QuickCapture onSave={onQuickCapture}/>
     <div className="dashboard-banner"><div className="banner-copy"><div className="banner-kicker"><Sparkles size={14}/> YOUR DAY, MADE CLEARER</div><h2>Make room for what matters.</h2><p>Start with one meaningful task. The rest gets easier from there.</p><button className="button banner-button" onClick={onFocus}><Zap size={15}/> Start a focus session</button></div><div className="banner-art"><div className="art-orbit orbit-one"/><div className="art-orbit orbit-two"/><div className="art-core"><Target size={37}/></div><div className="art-star star-one">✦</div><div className="art-star star-two">✧</div><div className="art-star star-three">·</div></div></div>
     <div className="metrics-grid"><Metric label="Focus today" value={formatDuration(Math.floor(todaySeconds/60))} detail="Recorded study time" icon={Clock3}/><Metric label="Open tasks" value={String(open.length).padStart(2,"0")} detail={`${completed} completed overall`} icon={ListChecks} accent="violet"/><Metric label="Subjects" value={String(subjects.length).padStart(2,"0")} detail="In your workspace" icon={BookOpen} accent="amber"/><Metric label="Daily goal" value={`${Math.round(progress)}%`} detail={`${formatDuration(settings.daily_goal_minutes)} target`} icon={Target} accent="blue"/></div>
+
+    <section className="panel energy-panel" aria-labelledby="energy-heading">
+      <div className="energy-panel-top">
+        <div className="energy-panel-copy">
+          <div className="eyebrow">ENERGY-AWARE SUGGESTIONS</div>
+          <h2 id="energy-heading">What feels doable today?</h2>
+          <p>Choose your energy level. Urgent work stays visible at every level.</p>
+        </div>
+        <div className="energy-level-switch" role="group" aria-label="Today's energy level">
+          {([{value:"high",label:"High",detail:"Deep work",icon:Zap},{value:"medium",label:"Medium",detail:"Balanced",icon:Activity},{value:"low",label:"Low",detail:"Quick wins",icon:Leaf}] as const).map(option=>{const Icon=option.icon;return <button key={option.value} type="button" className={"energy-level-option " + (energyLevel===option.value?"active":"")} aria-pressed={energyLevel===option.value} onClick={()=>onEnergyLevelChange(option.value)}><Icon size={16}/><span><strong>{option.label}</strong><small>{option.detail}</small></span></button>;})}
+        </div>
+      </div>
+      <div className="energy-recommendation-grid">
+        {energyRecommendations.length?energyRecommendations.map(item=><article className={"energy-task-card " + (item.isUrgent?"urgent":"")} key={item.task.id}>
+          <div className="energy-task-meta"><span className="energy-fit-label">{item.fitLabel}</span>{item.isUrgent&&<span className="energy-urgent-label">Priority</span>}</div>
+          <strong className="energy-task-title">{item.task.title}</strong>
+          <p>{item.reason}</p>
+          <div className="energy-task-footer"><span>{formatDuration(item.remainingMinutes)} remaining</span><button type="button" className="text-button" onClick={()=>onEditTask(item.task)}>Open task <ArrowUpRight size={13}/></button></div>
+        </article>):<div className="energy-empty"><Sparkles size={16}/><span>No open tasks to recommend yet. Add a task and StudyFlow will find a sensible next step.</span></div>}
+      </div>
+    </section>
     <div className="dashboard-columns"><section className="panel today-panel"><div className="panel-heading"><div><div className="eyebrow">YOUR NEXT STEPS</div><h2>Today's priorities</h2></div><button className="icon-button subtle" onClick={()=>onNavigate("tasks")}><MoreHorizontal size={18}/></button></div>
       {open.length ? (
         <div className="task-preview-list">{open.slice(0,5).map(task=><TaskRow key={task.id} task={task} subtasks={subtasks.filter(item=>item.task_id===task.id)} onComplete={()=>onComplete(task)} onEdit={onEditTask} onDeleteSubtask={onDeleteSubtask} onAddSubtask={onAddSubtask} onToggleSubtask={onToggleSubtask}/>)}</div>
