@@ -1,4 +1,4 @@
-export type StudyDayStatus = "study" | "rest" | "exception" | "missed";
+export type StudyDayStatus = "study" | "rest" | "exception" | "missed" | "upcoming";
 
 export interface StudyDayMarker {
   date: string;
