@@ -168,7 +168,7 @@ export function buildMissedWorkPlan({
     settings,
     lectures,
     existingBlocks: schedulingBlocks,
-    notBefore: nowDate.toISOString(),
+    notBefore: nowDate.toISOString(),\n    ignoreExpiredDeadlines: true,
   });
 
   const newProposals = weekly.proposals;
