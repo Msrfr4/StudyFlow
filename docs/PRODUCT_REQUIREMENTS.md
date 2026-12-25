@@ -1,7 +1,7 @@
 # StudyFlow — Product Requirements
 
-**Status:** v0.5.0 Focus & Flow shipped baseline; later milestones remain proposed  
-**Baseline:** main after v0.5.0 feature merges (commit `c1566a55`)  
+**Status:** v0.5.0 Focus & Flow shipped; v0.6.0 Adaptive Study features are landing incrementally  
+**Baseline:** main after Rescue Mode merge (commit `999c99b3`)  
 **Planning horizon:** v0.6.0–v0.8.0
 
 This is the product source of truth for the next development cycle. It separates verified current behavior from proposed work. A roadmap item is not shipped until its acceptance criteria pass and the change is merged.
@@ -36,8 +36,8 @@ StudyFlow helps a student decide what to work on, begin with very little frictio
 - Exam dates and exam-topic tracking.
 - Weekly lecture timetable.
 - Daily and seven-day planning, availability windows, busy-time exclusion, priorities, split sessions, breaks, and capacity limits.
-- Daily High / Medium / Low energy selection with deterministic, offline task-fit suggestions and explanations; critical and near-deadline work remains protected (implemented on the current feature branch; CI pending).
-- Generated schedule proposals can be reviewed before application; native plan application uses a SQLite transaction and preserves locked/manual blocks.
+- Daily High / Medium / Low energy selection with deterministic, offline task-fit suggestions and explanations; critical and near-deadline work remains protected (merged in PR #15; Windows and Android CI passed).
+- Rescue Mode offers one offline, explainable recovery step that respects energy, urgency, and available time (merged in PR #16; Windows and Android CI passed).\n- Generated schedule proposals can be reviewed before application; native plan application uses a SQLite transaction and preserves locked/manual blocks and completed history.
 - Focus timer with Pomodoro, Deep Work, Short Break, and Long Break; 25/40/50/60-minute focus presets; pause/resume; timestamp-based elapsed-time and recovery.
 - A locally generated three-note completion chime for focus and break countdowns. This is an in-app Web Audio alert, not a guaranteed OS alarm when Android is backgrounded or the app is closed.
 - Per-task Resume Points, surfaced from task details, Focus Room capture, and the Dashboard return-to-study card; included in local backup/restore (migration 003).
@@ -179,7 +179,7 @@ Acceptance:
 
 ### 4.6 Flowtime — P1, v0.6.0
 
-**Status:** Implemented on PR #14's feature branch; awaiting Windows/Android CI and merge. The timer is open-ended, persists verified elapsed time through pause/checkpoint/recovery, and offers a deterministic adjustable break suggestion after 15 minutes.
+**Status:** Implemented and merged in PR #14; Windows and Android CI passed. The timer is open-ended, persists verified elapsed time through pause/checkpoint/recovery, and offers a deterministic adjustable break suggestion after 15 minutes.
 
 Requirements:
 - Add Flowtime as a distinct mode; do not change Pomodoro/Deep Work behavior.
@@ -198,7 +198,7 @@ Acceptance:
 
 ### 4.7 Energy-aware recommendations — P1, v0.6.0
 
-**Status:** Implemented on `feat/energy-aware-recommendations`; Windows/Android CI and merge are pending.
+**Status:** Implemented and merged in PR #15; Windows and Android CI passed.
 
 Requirements:
 - Let the user select daily energy: High, Medium, or Low.
@@ -217,7 +217,7 @@ Acceptance:
 
 ### 4.8 Rescue Mode — P1, v0.6.0
 
-**Status:** Implemented on `feat/rescue-mode`; Windows/Android CI and merge are pending.
+**Status:** Implemented and merged in PR #16; Windows and Android CI passed.
 
 Requirements:
 - Offer a small recovery action when the day is disrupted.
