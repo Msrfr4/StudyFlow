@@ -1,8 +1,8 @@
 # StudyFlow — Product Requirements
 
-**Status:** Proposed product baseline  
-**Baseline:** main after commit 37f77d25 (offline Quick Capture merged)  
-**Planning horizon:** v0.5.0–v0.8.0
+**Status:** v0.5.0 Focus & Flow shipped baseline; later milestones remain proposed  
+**Baseline:** main after v0.5.0 feature merges (commit `c1566a55`)  
+**Planning horizon:** v0.6.0–v0.8.0
 
 This is the product source of truth for the next development cycle. It separates verified current behavior from proposed work. A roadmap item is not shipped until its acceptance criteria pass and the change is merged.
 
@@ -39,6 +39,9 @@ StudyFlow helps a student decide what to work on, begin with very little frictio
 - Generated schedule proposals can be reviewed before application; native plan application uses a SQLite transaction and preserves locked/manual blocks.
 - Focus timer with Pomodoro, Deep Work, Short Break, and Long Break; 25/40/50/60-minute focus presets; pause/resume; timestamp-based elapsed-time and recovery.
 - A locally generated three-note completion chime for focus and break countdowns. This is an in-app Web Audio alert, not a guaranteed OS alarm when Android is backgrounded or the app is closed.
+- Per-task Resume Points, surfaced from task details, Focus Room capture, and the Dashboard return-to-study card; included in local backup/restore (migration 003).
+- Focus Room Brain Dump, which captures thoughts without pausing the timer and exposes an inbox on Dashboard for resolving or converting entries into tasks.
+- Minimal Focus presentation, which hides navigation and secondary panels while retaining the active task, shared timer, Resume Point, Brain Dump, and an explicit exit control.
 - Focus Room soundscapes synthesized locally, with profile and volume controls.
 - Habits and daily completion tracking.
 - Analytics from saved focus sessions.
@@ -47,10 +50,7 @@ StudyFlow helps a student decide what to work on, begin with very little frictio
 
 ### Not implemented today
 
-- Per-task Resume Point / “where I stopped” history.
-- Focus-room Brain Dump.
-- A true distraction-free single-task focus screen.
-- Configurable alarm preferences or guaranteed native/background timer notifications.
+- Configurable alert enable/disable, volume and test-sound preferences, plus guaranteed native/background timer notifications.
 - Energy-aware task ranking.
 - One-click missed-task redistribution with a reviewable preview.
 - Rescue Mode.
@@ -65,7 +65,7 @@ StudyFlow helps a student decide what to work on, begin with very little frictio
 ### Important architectural facts
 
 - SQLite is in each app installation's private application-config storage. Windows and Android currently have separate local databases; there is no cross-device sync.
-- Existing schema migrations are 001 (initial schema) and 002 (exam-topic linkage). New schema changes must use new migrations; never edit a shipped migration.
+- Existing schema migrations are 001 (initial schema), 002 (exam-topic linkage), and 003 (Resume Points and Brain Dump). New schema changes must use new migrations; never edit a shipped migration.
 - Focus live/recovery snapshot is currently stored in local storage, while completed focus sessions are persisted in SQLite.
 - The scheduler is deterministic JavaScript in src/engine/scheduler.js. It proposes work and does not directly mutate the calendar.
 - UI pages and state orchestration are concentrated in src/App.tsx. Extract modules incrementally; do not replace the app shell in one risky rewrite.
@@ -109,6 +109,8 @@ Acceptance:
 
 ### 4.2 Resume Point — P0, v0.5.0
 
+**Status:** Implemented and merged in PR #11 (`6c20d8be`). Each task stores one current editable stopping note. It can be updated from task details or Focus Room, appears in the Dashboard return-to-study card, and is included in backup/restore. Migration 003 adds the table; older v1 backups are restored with an empty Resume Point table.
+
 Requirements:
 - Each task can hold one current editable resume note, for example “وقفت عند ص 42 بعد شرح EPON”.
 - Show the latest note when opening a task and as a compact “Pick up where you left off” card on return.
@@ -124,6 +126,8 @@ Acceptance:
 - Old backups restore with an empty note; new backups round-trip the value.
 
 ### 4.3 Brain Dump — P0, v0.5.0
+
+**Status:** Implemented and merged in PR #11 (`6c20d8be`). Focus Room captures a thought without pausing the timer. Open items appear on Dashboard and can be resolved or converted into tasks; conversion uses a stable task ID to prevent duplicates on retry.
 
 Requirements:
 - Add a small capture affordance inside Focus Room.
@@ -141,6 +145,8 @@ Acceptance:
 
 ### 4.4 Distraction-free Focus Screen — P0, v0.5.0
 
+**Status:** Implemented and merged in PR #12 (`c1566a55`). Minimal Focus hides the sidebar, top bar, mobile navigation, duration/mode selectors, ambience, and history panels. It retains the current task, shared timer, essential controls, Resume Point, and Brain Dump. Desktop users can exit with Esc; touch users have an on-screen exit button. The mode does not create a second timer or reset the active session.
+
 Requirements:
 - Offer a minimal presentation showing one task (or “unassigned focus”), timer, and essential controls only.
 - Keep Pause/Resume, Finish, and Brain Dump reachable.
@@ -154,7 +160,7 @@ Acceptance:
 - No unrelated data is visible in the minimal layout.
 - Works at 920px desktop width and common Android phone sizes.
 
-### 4.5 Timer alerts and native notifications — P0 follow-up, v0.5.0
+### 4.5 Native/background timer notifications — P0 follow-up, v0.6.0
 
 Requirements:
 - Preserve the existing in-app completion chime.
@@ -364,9 +370,9 @@ Acceptance:
 ### v0.5.0 — Focus & Flow
 Outcome: starting and returning to study takes less effort.
 
-Scope: Quick Capture (shipped in PR #9), Resume Point, Brain Dump, Minimal Focus, timer alert settings/native notification investigation, and incremental focus-module extraction.
+Scope: Quick Capture (PR #9), Resume Point and Brain Dump (PR #11), Minimal Focus (PR #12), and the in-app Focus/Break completion chime (PR #7). Native/background notifications and configurable alert preferences are deferred to v0.6.0.
 
-Release gate: existing data/backups survive migrations; capture/resume/Brain Dump work offline; timer behavior is correct through navigation, pause/resume, restart, and permission denial; Windows and Android builds pass.
+Release gate: existing data/backups survive migration 003; Quick Capture, Resume Point, Brain Dump, and Minimal Focus work offline; in-app timer alerts are accurately documented; Windows and Android CI builds pass. Physical-device installation and full manual UI/lifecycle QA remain outstanding.
 
 ### v0.6.0 — Adaptive Study
 Outcome: StudyFlow adapts to real energy and interruptions.

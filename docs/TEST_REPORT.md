@@ -1,21 +1,22 @@
-# Test report — current development snapshot
+# Test report — StudyFlow v0.5.0 development candidate
 
 ## Current CI verification
 
-The timer completion chime was added in PR #7 and merged into main as commit `2f926531f02e35ebd9237b47fd13f77d87e827f1`.
+The current v0.5.0 feature baseline is main commit `c1566a55dc0e47b1517ae5570b136b2a8bdf7ecb`.
 
-PR #9 added offline Quick Capture and was merged into main as commit `37f77d25ed7441b887134c9a30c117d9055935b5`. Both PR #9 workflows passed all 45 Node tests; the Windows run also passed the SQLite smoke test.
+- PR #7 added the in-app Focus/Break completion chime.
+- PR #9 added offline Arabic/English Quick Capture.
+- PR #11 added Resume Points, Brain Dump, migration 003, and backup compatibility.
+- PR #12 added the distraction-free Minimal Focus presentation.
 
+| Change | Platform | Workflow run | Result | Artifact |
+|---|---|---:|---|---|
+| PR #11 — Resume Point + Brain Dump | Windows x64 | [51786468076](https://github.com/Msrfr4/StudyFlow/actions/runs/51786468076) | PASS — 49/49 Node tests, SQLite smoke test, NSIS build, output verification, upload | `StudyFlow-Windows-x64` |
+| PR #11 — Resume Point + Brain Dump | Android ARM64 | [51786468250](https://github.com/Msrfr4/StudyFlow/actions/runs/51786468250) | PASS — 49/49 Node tests, Android initialization, ARM64 APK build, output verification, upload | `StudyFlow-Android-APK` |
+| PR #12 — Minimal Focus | Windows x64 | [51788280464](https://github.com/Msrfr4/StudyFlow/actions/runs/51788280464) | PASS — 49/49 Node tests, SQLite smoke test, NSIS build, output verification, upload | `StudyFlow-Windows-x64` |
+| PR #12 — Minimal Focus | Android ARM64 | [51788280445](https://github.com/Msrfr4/StudyFlow/actions/runs/51788280445) | PASS — 49/49 Node tests, Android initialization, ARM64 APK build, output verification, upload | `StudyFlow-Android-APK` |
 
-
-| Platform | Workflow run | Result | Artifact |
-|---|---:|---|---|
-| Windows x64 | [51740517570](https://github.com/Msrfr4/StudyFlow/actions/runs/51740517570) | PASS — tests, SQLite smoke check, Tauri/NSIS build, output verification, upload | `StudyFlow-Windows-x64` |
-| Android ARM64 | [51740517651](https://github.com/Msrfr4/StudyFlow/actions/runs/51740517651) | PASS — tests, Android project init, ARM64 debug APK build, output verification, upload | `StudyFlow-Android-APK` |
-| Windows x64 | [51782715335](https://github.com/Msrfr4/StudyFlow/actions/runs/51782715335) | PASS — 45/45 tests, SQLite smoke check, Tauri/NSIS build, output verification, upload | `StudyFlow-Windows-x64` |
-| Android ARM64 | [51782715312](https://github.com/Msrfr4/StudyFlow/actions/runs/51782715312) | PASS — 45/45 tests, Android project init, ARM64 debug APK build, output verification, upload | `StudyFlow-Android-APK` |
-
-The PR workflows produced CI artifacts (Windows x64 installer/executable and Android ARM64 debug APK). These are not evidence of physical-device installation or complete manual UI QA. A post-merge push build was also triggered; check the latest GitHub Actions status before preparing a release.
+The PR workflows produced Windows x64 installer/executable and Android ARM64 debug APK artifacts. CI success is not evidence of physical-device installation, packaged-app runtime, or complete manual visual QA. The main-branch push workflows after the v0.5.0 merges should also be checked before preparing a release.
 
 ## Executed checks
 
@@ -42,15 +43,19 @@ The PR workflows produced CI artifacts (Windows x64 installer/executable and And
 | Quick Capture invalid/empty input | PASS | Rejects invalid times and creates no task from empty input |
 | Timer alert unavailable-audio fallback | PASS | Alert helper safely returns when audio is unavailable |
 | Timer alert chime scheduling | PASS | Three notes are scheduled with bounded attack/release timing |
-| SQLite migrations v1 + v2 | PASS | Both schema migrations applied successfully in Python SQLite |
+| SQLite migrations v1 + v2 + v3 | PASS | Initial schema, exam-topic linkage, Resume Points and Brain Dump migrations applied successfully in Python SQLite |
 | Exam-topic foreign-key behavior | PASS | Deleting an exam topic clears its optional planned-block reference (`ON DELETE SET NULL`) |
+| Resume Point task cascade | PASS | Deleting a task cascades to its Resume Point row |
+| Brain Dump task reference | PASS | Converted-task reference is optional and uses `ON DELETE SET NULL` |
+| Brain Dump idempotent conversion | PASS | A retry uses the stable target task ID instead of creating a duplicate |
+| Backup compatibility | PASS | Legacy v1 backups normalize missing optional tables; current Resume Point and Brain Dump data are included in backup/restore |
 | Subtask persistence and cascade | PASS | Subtasks can be stored/toggled; deleting a parent task cascades to its subtasks |
 | SQLite constraints and seed settings | PASS | Default settings exist and invalid task status is rejected |
 | TypeScript/TSX syntax transpilation | PASS | Source parsed through the installed global TypeScript compiler |
 | Temporary-stub strict type-check | PASS | Local source passed strict checking against temporary host declarations; this is not equivalent to real dependency typings |
 | Project configuration JSON | PASS | Package, TypeScript, Tauri, and capability JSON files parsed successfully |
 
-The Node test suite contains **45 passing tests** (`node --test tests/*.test.mjs`), including 14 Quick Capture parser tests and the timer-alert tests. PR #9 confirmed 45/45 pass on both Windows and Android. The SQLite smoke checks were executed separately using Python's built-in SQLite driver.
+The Node test suite contains **49 passing tests** (`node --test tests/*.test.mjs`), including Quick Capture parser, timer-alert, Resume Point/Brain Dump backup compatibility, and other engine tests. PR #11 and PR #12 each confirmed 49/49 pass on both Windows and Android. The Windows SQLite smoke check also verified migration 003 and its foreign-key/cascade behavior.
 
 ## Manual checks still outstanding
 
@@ -58,7 +63,8 @@ The Node test suite contains **45 passing tests** (`node --test tests/*.test.mjs
 - Install the Android debug APK on a physical ARM64 phone; verify first launch, database persistence, navigation, and timer behavior.
 - Test Windows sleep/resume, minimized-window timing, native notifications, and packaged-app lifecycle.
 - Test Android foreground/background, screen lock, notification permission, battery optimization, force-stop, and timer delivery.
-- Perform live visual inspection at 1366×768 and 1920×1080, both themes, and common Android phone sizes.
+- Perform live visual inspection of Minimal Focus at 1366×768 and 1920×1080, both themes, and common Android phone sizes; verify keyboard Escape and touch exit.
+- Verify Brain Dump entry conversion and Resume Point save/edit through the packaged UI on both platforms.
 - Exercise the Rust backup restore and generated-plan transaction through the packaged Tauri runtime (CI compiles them, but the smoke suite does not cover every runtime path).
 
 ## Current implementation limitations
@@ -66,7 +72,7 @@ The Node test suite contains **45 passing tests** (`node --test tests/*.test.mjs
 - Native Windows notifications, system tray, global shortcuts, and startup integration are not implemented.
 - The in-app completion chime is implemented; guaranteed background/closed-app notifications are not.
 - AI provider integration, Muse Connector/MCP remote control, and Google Calendar sync are not implemented.
-- Resume Points, Brain Dump, Flowtime, energy-aware ranking, Rescue Mode, rest days, and automated missed-task replanning are not implemented.
+- Flowtime, energy-aware ranking, Rescue Mode, planned rest/exception days, and automated missed-task replanning are not implemented.
 - ICS import/export is not implemented in this build.
 - The planner currently generates one selected day's plan; multi-day exam revision distribution and a full weekly auto-planner remain future work.
 - Task create/edit/delete and subtask add/toggle/delete are implemented. Rich recurring tasks, tags, and full task history are not implemented.
@@ -76,7 +82,7 @@ The Node test suite contains **45 passing tests** (`node --test tests/*.test.mjs
 
 ## Release status
 
-**Development build with successful CI packaging; physical-device/manual runtime verification remains outstanding.** Do not describe the app as a fully manually verified release until the outstanding platform checks above are completed.
+**v0.5.0 CI-packaged development candidate.** Windows and Android CI builds and automated tests pass, but physical-device installation, packaged runtime, background/notification lifecycle, and manual visual verification remain outstanding. Do not describe this as a fully manually verified public release.
 
 ## Earlier baseline regression checks (before Quick Capture)
 

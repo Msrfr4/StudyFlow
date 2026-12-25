@@ -1,21 +1,24 @@
 # Changelog
 
-## Unreleased — Focus alerts and product roadmap
+## 0.5.0 — Focus & Flow
 
-- Added a locally generated three-note completion chime for Focus and Break countdowns. It uses the Web Audio API and requires no downloaded audio; native background/closed-app notifications remain separate work.
-- Added Dashboard Quick Capture: create tasks from one line offline, parse Arabic/English relative dates and weekdays, normalize Arabic-Indic digits, and request AM/PM clarification rather than guessing.
-- Added product requirements and technical roadmap documents for v0.5.0–v0.8.0, including Quick Capture, Resume Points, Brain Dump, Minimal Focus, adaptive planning, Flowtime, rest days, optional AI providers, and a secure Muse Connector concept.
-- Updated README and test report to distinguish current shipped behavior from planned capabilities and record the successful Windows/Android CI runs.
+- Added offline Dashboard Quick Capture for one-line Arabic/English tasks and date expressions, with AM/PM clarification for ambiguous times.
+- Added per-task Resume Points with editing from task details and Focus Room, a Dashboard return-to-study card, and backup/restore support.
+- Added Focus Room Brain Dump so thoughts can be captured without pausing the timer, then resolved or converted into tasks from Dashboard.
+- Added Minimal Focus mode: hides navigation and secondary panels while keeping the active task, shared timer, Resume Point, and Brain Dump available; desktop users can exit with Esc and touch users have an on-screen exit control.
+- Added an in-app three-note completion chime for Focus and Break countdowns using the Web Audio API. It does not guarantee delivery when the app is backgrounded, suspended, or closed.
+- Added SQLite migration 003 for Resume Points and Brain Dump, plus compatibility for restoring older version-1 workspace backups.
+- Verified Windows x64 NSIS installer and Android ARM64 debug APK builds in PR CI; the test suite reports 49/49 passing on both platforms and the Windows SQLite migration smoke test passes.
+- Removed Google OAuth sign-in from the current product. Profile & Connections is account-free; the older 0.4.0 OAuth history below is retained only as a record of past development.
 
-## Unreleased — Android target & CI
+## Unreleased
 
-- Added an Android target (Tauri 2 mobile, minSdk 24 / Android 7.0+) from the same codebase, keeping the `com.studyflow.desktop` identifier. The Android GitHub Actions workflow builds an ARM64 debug-signed, sideloadable APK on pull requests to `main`, pushes to `main` / `upgrade/**`, and manual dispatch; it reclaims unused runner disk space and uploads `StudyFlow-Android-APK`. Release signing still needs Mohamed's own keystore; iOS remains out of scope (requires macOS/Xcode).
-- Removed Google OAuth sign-in entirely from Windows and Android. Profile & Connections is account-free and provides only local-workspace information and browser shortcuts; no Google OAuth client, account, or token is required.
-- Replaced the desktop-only `open` crate with `tauri-plugin-opener` (Rust-side only, no new frontend capability permission) so allowlisted YouTube / Google Calendar links open in the system browser on Android as well as Windows. Desktop behavior is unchanged.
+- Native/background timer notifications, configurable alert preferences, Flowtime, energy-aware recommendations, Rescue Mode, missed-task replanning, rest days, Weekly Insights, AI providers, and Muse remote control remain planned. See the roadmap for sequencing.
+- Physical-device installation, lifecycle, and visual QA remain outstanding before calling this a fully manually verified public release.
 
-## 0.4.0 — Native Google Sign-In, Connectivity Probe & More Soundscapes
+## 0.4.0 — Historical: Google Sign-In, Connectivity Probe & More Soundscapes
 
-- Moved the Google OAuth flow into the Rust backend (`google_connect`): PKCE, the loopback callback, the token exchange, and the profile lookup now happen natively, and the frontend never fetches Google endpoints or handles access tokens. Added matching `google_disconnect` and `google_connection_status` commands; the profile page restores a stored connection on launch and disconnect clears it.
+- Historical note: this OAuth implementation was later removed from the current product in v0.5.0; do not reintroduce it without a new product decision.\n- Moved the Google OAuth flow into the Rust backend (`google_connect`): PKCE, the loopback callback, the token exchange, and the profile lookup now happen natively, and the frontend never fetches Google endpoints or handles access tokens. Added matching `google_disconnect` and `google_connection_status` commands; the profile page restores a stored connection on launch and disconnect clears it.
 - Replaced the `navigator.onLine`-only indicator with a real connectivity probe (`check_connectivity`, re-checked on network changes and every 60 seconds while the window is visible). The profile pill now distinguishes Online, "Network available, no internet", Offline, and Checking….
 - Strengthened YouTube / YouTube Music URL validation: HTTPS only on exact allow-listed hosts, `www.youtube.com` canonicalized to `youtube.com`, tracking parameters (`si`, `feature`, `utm_*`, …) stripped while `list`/`v`/`t` are kept, and links with embedded credentials or non-443 ports rejected. Covered by new unit tests.
 - Added three locally synthesized Focus Room soundscapes — fireplace (brown-noise rumble with random crackles), slow wind (band-passed noise with drifting filter), and quiet night (still air with pulsing crickets) — for eight profiles total.

@@ -1,9 +1,9 @@
 # StudyFlow — Technical Roadmap
 
-**Baseline commit:** 37f77d25ed7441b887134c9a30c117d9055935b5  
-**Current app version:** 0.4.0  
-**Target:** v0.5.0–v0.8.0  
-**Status:** Engineering plan, not a statement that future features are already implemented.
+**Baseline commit:** c1566a55dc0e47b1517ae5570b136b2a8bdf7ecb (v0.5.0 feature baseline)  
+**Current app version:** 0.5.0  
+**Target:** v0.6.0–v0.8.0  
+**Status:** v0.5.0 Focus & Flow is merged; later milestones are engineering plans, not shipped features.
 
 ## 1. Current architecture
 
@@ -37,26 +37,22 @@
 ### Current storage
 - Main records are in studyflow.db in each app's private application-config directory.
 - Windows and Android currently maintain separate databases; there is no sync layer.
-- Current schema migrations: 001 initial schema, 002 exam-topic linkage.
+- Current schema migrations: 001 initial schema, 002 exam-topic linkage, 003 Resume Points and Brain Dump.
 - Focus live/recovery snapshot is in local storage; completed sessions are in SQLite.
 - Soundscape profile and volume preferences are stored locally.
 - Workspace backup is versioned JSON; restore uses a native SQLite transaction.
 
 ### Current build/verification
-- PR #7 (timer completion chime) merged into main as 2f926531.
-- Pull-request CI passed:
-  - Android run: https://github.com/Msrfr4/StudyFlow/actions/runs/51740517651
-  - Windows run: https://github.com/Msrfr4/StudyFlow/actions/runs/51740517570
-- Both PR workflows ran tests and produced Windows installer / Android ARM64 APK artifacts.
-- CI artifacts are not proof of physical-device installation or manual QA.
-- A post-merge push build was triggered; check latest Actions status before release.
-- Workflows currently use npm install because no package lockfile is present. Add a reviewed lockfile before switching both workflows to npm ci.
-
-- PR #9 (offline Quick Capture) merged into main as `37f77d25`.
-- PR #9 CI passed on both platforms with 45/45 Node tests and generated artifacts:
-  - Windows: [51782715335](https://github.com/Msrfr4/StudyFlow/actions/runs/51782715335) — NSIS installer/executable artifact `StudyFlow-Windows-x64`.
-  - Android: [51782715312](https://github.com/Msrfr4/StudyFlow/actions/runs/51782715312) — ARM64 debug APK artifact `StudyFlow-Android-APK`.
-- Quick Capture has no database migration; it uses the existing `saveTask` repository path.
+- PR #7 (in-app Focus/Break completion chime) is merged. The chime uses Web Audio and is not a guaranteed background/closed-app alarm.
+- PR #9 (offline Quick Capture) is merged as `37f77d25`; CI passed 45/45 Node tests on Windows and Android.
+- PR #11 (Resume Points + Brain Dump) is merged as `6c20d8be`. CI passed 49/49 Node tests on both platforms; Windows also passed the SQLite migration/relationship smoke test:
+  - Windows: [51786468076](https://github.com/Msrfr4/StudyFlow/actions/runs/51786468076)
+  - Android: [51786468250](https://github.com/Msrfr4/StudyFlow/actions/runs/51786468250)
+- PR #12 (Minimal Focus) is merged as `c1566a55`. CI passed 49/49 Node tests on both platforms, verified the installer/APK outputs, and uploaded artifacts:
+  - Windows: [51788280464](https://github.com/Msrfr4/StudyFlow/actions/runs/51788280464)
+  - Android: [51788280445](https://github.com/Msrfr4/StudyFlow/actions/runs/51788280445)
+- These are CI build artifacts, not proof of physical-device installation, packaged-app runtime, or manual visual QA.
+- Workflows still use `npm install`; no package lockfile is committed. Add and review a lockfile before switching both workflows to `npm ci`.
 
 ## 2. Architecture rules
 
@@ -89,14 +85,14 @@ Extract a module when a feature needs a stable boundary or a test becomes materi
 
 ## 4. Data model and migrations
 
-### Migration 003 — capture and resume data (v0.5.0)
+### Migration 003 — capture and resume data (shipped in v0.5.0 / PR #11)
 
-Candidate schema:
-- Add resume_note and resume_updated_at to tasks, or a separate task_resume_points table if history will be visible.
-- Add brain_dump_items with stable ID, content, created/updated timestamps, open/resolved/converted state, and optional created_task_id.
-- Add indexes for open Brain Dump items and task update ordering.
+Implemented schema:
+- `task_resume_points`: one current editable note per task, keyed by task ID and cascaded when its task is deleted.
+- `brain_dump_items`: stable ID, content, timestamps, open/resolved/converted state, and optional `created_task_id` reference.
+- Indexes support ordering open Brain Dump items and recently updated Resume Points.
 
-Recommendation: start with one current resume note per task plus a simple Brain Dump inbox. Do not add note version history until there is a real UI need.
+The implementation intentionally stores one current Resume Point per task rather than a note history. Brain Dump conversion uses a stable task ID so retrying a conversion does not create duplicate tasks. Migration and backup/restore smoke tests pass.
 
 ### Focus persistence review
 
@@ -128,52 +124,30 @@ Every migration updates:
 
 Never silently discard a new table during restore.
 
-## 5. v0.5.0 sequence — Focus & Flow
+## 5. v0.5.0 — Focus & Flow (shipped baseline)
 
-### PR 1 — Stabilize baseline
-- Verify latest main push workflows after PR #7.
-- Add package-lock.json with intended Node version and reviewed dependency tree.
-- Switch Windows and Android workflows from npm install to npm ci only after lockfile is committed and tested.
-- Update test report with CI builds and manual QA gaps.
-- Keep current app version at 0.4.0 until the v0.5 release candidate is complete.
+Release scope completed:
+- PR #9 — Quick Capture, offline Arabic/English one-line task capture.
+- PR #11 — Resume Points, Dashboard “Pick up where you left off”, Brain Dump capture/inbox/conversion, migration 003, and backup compatibility.
+- PR #12 — Minimal Focus with shared timer state, Escape/visible exit, and responsive desktop/mobile layout.
+- PR #7 — in-app completion chime for Focus and Break countdowns.
 
-### PR 2 — Quick Capture (completed in PR #9; merged as `37f77d25`)
-- Implemented parser as a pure offline module.
-- Input: raw text, current local date/time, locale/timezone.
-- Output: title, optional due date/time, confidence, clarification needed.
-- No AI for simple input.
-- Normalize Arabic-Indic and Western digits.
-- Treat “بكرة 7” as ambiguous if AM/PM cannot safely be resolved.
-- Keep parse separate from save; preview never creates a record.
-- Initial UI is on Dashboard; a global navigation shortcut remains a possible refinement.
+CI acceptance:
+- Windows x64 and Android ARM64 PR workflows passed.
+- The latest PRs report 49/49 Node tests passing on both platforms.
+- Windows SQLite smoke tests include migration 003, Resume Point task cascade, Brain Dump task reference, subtask cascade, and exam-topic SET NULL behavior.
+- Physical-device install, app lifecycle, and full visual QA remain outstanding.
 
-Tests passed in CI (45/45 total Node tests on Windows and Android), including Arabic/English, today/tomorrow/weekday expressions, 7am/7pm/ambiguous 7, Arabic-Indic digits, date-only deadlines, invalid time, and empty input. Multi-timezone behavior beyond the CI runner still needs dedicated regression coverage.
+Remaining v0.5 engineering hygiene:
+- Commit a reviewed `package-lock.json` and only then move CI from `npm install` to `npm ci`.
+- Keep manual runtime QA as a release checklist, not an assumed CI result.
 
-### PR 3 — Resume Point and Brain Dump
-- Add migration 003.
-- Add typed repository functions in src/lib/db.ts.
-- Add Resume Point editor to Task details.
-- Add Dashboard “Pick up where you left off” card.
-- Add Brain Dump capture to Focus Room and a review inbox.
-- Add one-click conversion to Task.
-- Include all data in backup/restore.
-
-Tests: empty/v2 migration, create/edit/clear note, save/list/resolve/convert dump, duplicate conversion retry, old backup restore, new backup round-trip.
-
-### PR 4 — Minimal Focus
-- Extract timer state/UI enough to support minimal presentation.
-- Show one task, timer, Pause/Resume, Finish, Brain Dump only.
-- Keep app-level timer state alive when focus view is hidden.
-- Preserve keyboard/touch controls.
-- Test navigation without timer reset.
-
-### PR 5 — Alarm preferences/native notifications
-- Keep current Web Audio chime as in-app fallback.
+### Native/background timer notifications — follow-up moved to v0.6.0
+- Keep the current Web Audio chime as the in-app fallback.
 - Add enabled/disabled and volume preferences.
-- Define typed notification adapter and platform implementations.
-- Verify Tauri notification plugin support and Android permission behavior before selecting the exact plugin/API.
-- Do not add foreground service or exact alarm without a focused design and permission/policy review.
-- Schedule against trusted target timestamp; cancel/reschedule on pause, resume, discard, duration changes.
+- Select a typed platform notification adapter after verifying Tauri notification support and Android permissions.
+- Do not add a foreground service or exact alarm without a focused design and permission/policy review.
+- Schedule against a trusted target timestamp; cancel/reschedule on pause, resume, discard, and duration changes.
 - Reconcile pending notification after process restart/recovery.
 
 Manual QA matrix:
