@@ -2,12 +2,14 @@
 
 ## Current CI verification
 
-The current v0.5.0 feature baseline is main commit `c1566a55dc0e47b1517ae5570b136b2a8bdf7ecb`.
+The current app version remains v0.5.0. PR #19 was squash-merged into `main` as `54aeac2a`; its feature commit `ef7595d8` passed the final Windows and Android PR workflows.
 
 - PR #7 added the in-app Focus/Break completion chime.
 - PR #9 added offline Arabic/English Quick Capture.
 - PR #11 added Resume Points, Brain Dump, migration 003, and backup compatibility.
 - PR #12 added the distraction-free Minimal Focus presentation.
+- PR #15 added Energy Levels; PR #16 added Rescue Mode; PR #18 added preview-first missed-work replanning.
+- PR #19 added Planned Rest / Exception Day markers, transparent continuity streaks, migration 004, and backup compatibility.
 
 | Change | Platform | Workflow run | Result | Artifact |
 |---|---|---:|---|---|
@@ -15,8 +17,10 @@ The current v0.5.0 feature baseline is main commit `c1566a55dc0e47b1517ae5570b13
 | PR #11 — Resume Point + Brain Dump | Android ARM64 | [51786468250](https://github.com/Msrfr4/StudyFlow/actions/runs/51786468250) | PASS — 49/49 Node tests, Android initialization, ARM64 APK build, output verification, upload | `StudyFlow-Android-APK` |
 | PR #12 — Minimal Focus | Windows x64 | [51788280464](https://github.com/Msrfr4/StudyFlow/actions/runs/51788280464) | PASS — 49/49 Node tests, SQLite smoke test, NSIS build, output verification, upload | `StudyFlow-Windows-x64` |
 | PR #12 — Minimal Focus | Android ARM64 | [51788280445](https://github.com/Msrfr4/StudyFlow/actions/runs/51788280445) | PASS — 49/49 Node tests, Android initialization, ARM64 APK build, output verification, upload | `StudyFlow-Android-APK` |
+| PR #19 — Planned Rest / Exception Days | Windows x64 | [51827131636](https://github.com/Msrfr4/StudyFlow/actions/runs/51827131636) | PASS — 108/108 Node tests, SQLite migration smoke test, NSIS installer/executable build, output verification, upload | `StudyFlow-Windows-x64` |
+| PR #19 — Planned Rest / Exception Days | Android ARM64 | [51827131596](https://github.com/Msrfr4/StudyFlow/actions/runs/51827131596) | PASS — 108/108 Node tests, Android initialization, ARM64 debug APK build, output verification, upload | `StudyFlow-Android-APK` |
 
-The PR workflows produced Windows x64 installer/executable and Android ARM64 debug APK artifacts. CI success is not evidence of physical-device installation, packaged-app runtime, or complete manual visual QA. The main-branch push workflows after the v0.5.0 merges should also be checked before preparing a release.
+PR #19 artifacts were uploaded successfully and remain available until 2027-01-08. CI success is not evidence of physical-device installation, packaged-app runtime, or complete manual visual QA; those checks remain outstanding.
 
 ## Executed checks
 
@@ -72,7 +76,7 @@ The Node test suite contains **49 passing tests** (`node --test tests/*.test.mjs
 - Native Windows notifications, system tray, global shortcuts, and startup integration are not implemented.
 - The in-app completion chime is implemented; guaranteed background/closed-app notifications are not.
 - AI provider integration, Muse Connector/MCP remote control, and Google Calendar sync are not implemented.
-- Flowtime, energy-aware ranking, Rescue Mode, and automated missed-task replanning are implemented and merged. Planned rest/exception-day tracking is in progress on PR #19.
+- Flowtime, energy-aware ranking, Rescue Mode, automated missed-task replanning, and Planned Rest / Exception Day tracking are implemented and merged (PRs #14–#19).
 - ICS import/export is not implemented in this build.
 - The planner currently generates one selected day's plan; multi-day exam revision distribution and a full weekly auto-planner remain future work.
 - Task create/edit/delete and subtask add/toggle/delete are implemented. Rich recurring tasks, tags, and full task history are not implemented.
