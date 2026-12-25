@@ -1,0 +1,209 @@
+import { generateStudyWeek } from "./scheduler.js";
+
+function localDateKey(value) {
+  return value.getFullYear() + "-" + String(value.getMonth() + 1).padStart(2, "0") + "-" + String(value.getDate()).padStart(2, "0");
+}
+
+function addDays(date, offset) {
+  const value = new Date(date + "T12:00:00");
+  value.setDate(value.getDate() + offset);
+  return localDateKey(value);
+}
+
+function isActive(block) {
+  return !["completed", "cancelled"].includes(block.status);
+}
+
+function validTime(value) {
+  const time = new Date(value).getTime();
+  return Number.isFinite(time) ? time : null;
+}
+
+function workKey(item) {
+  return item.exam_topic_id ? "topic:" + item.exam_topic_id : item.task_id ? "task:" + item.task_id : null;
+}
+
+function titleForTask(task) {
+  return task.title;
+}
+
+function titleForTopic(topic) {
+  return topic.exam_title ? topic.exam_title + ": " + topic.title : topic.title;
+}
+
+/**
+ * Build a review-only recovery proposal for unfinished work that was missed.
+ * Existing generated work inside the selected horizon is regenerated too, so
+ * applying the proposal cannot silently delete unrelated future generated work.
+ * Manual, locked and currently-running blocks are treated as busy time.
+ */
+export function buildMissedWorkReplan({
+  now = new Date(),
+  horizonDays = 7,
+  tasks = [],
+  examTopics = [],
+  settings,
+  lectures = [],
+  existingBlocks = [],
+} = {}) {
+  const currentNow = now instanceof Date ? new Date(now.getTime()) : new Date(now);
+  if (!Number.isFinite(currentNow.getTime())) throw new Error("A valid current date is required.");
+  if (!Array.isArray(tasks) || !Array.isArray(examTopics) || !Array.isArray(existingBlocks) || !settings) {
+    throw new Error("Tasks, exam topics, existing blocks, and study settings are required.");
+  }
+
+  const days = Number(horizonDays) === 1 ? 1 : 7;
+  const startDate = localDateKey(currentNow);
+  const endDate = addDays(startDate, days - 1);
+  const inRange = block => {
+    const start = validTime(block.starts_at);
+    return start !== null && localDateKey(new Date(start)) >= startDate && localDateKey(new Date(start)) <= endDate;
+  };
+
+  const activeStudyBlocks = existingBlocks.filter(block =>
+    block.block_type === "study" && isActive(block) &&
+    validTime(block.ends_at) !== null && validTime(block.starts_at) !== null
+  );
+  const missedTaskReasons = new Map();
+  const missedTopicReasons = new Map();
+
+  for (const task of tasks) {
+    if (["completed", "cancelled"].includes(task.status)) continue;
+    const remaining = Math.max(0, Number(task.estimate_minutes || 0) - Number(task.actual_minutes || 0));
+    if (remaining <= 0) continue;
+    const due = task.due_at ? validTime(task.due_at) : null;
+    const missedBlock = activeStudyBlocks.some(block =>
+      block.task_id === task.id && validTime(block.ends_at) < currentNow.getTime()
+    );
+    const reasons = [];
+    if (due !== null && due < currentNow.getTime()) reasons.push("The task deadline has passed");
+    if (missedBlock) reasons.push("A planned study session was missed");
+    if (reasons.length) missedTaskReasons.set(task.id, reasons.join(" · "));
+  }
+
+  for (const topic of examTopics) {
+    if (topic.completed) continue;
+    const examTime = topic.exam_starts_at ? validTime(topic.exam_starts_at) : null;
+    if (examTime !== null && examTime <= currentNow.getTime()) continue;
+    const missedBlock = activeStudyBlocks.some(block =>
+      block.exam_topic_id === topic.id && validTime(block.ends_at) < currentNow.getTime()
+    );
+    if (missedBlock) missedTopicReasons.set(topic.id, "A planned study session was missed");
+  }
+
+  const replaceableFutureBlocks = existingBlocks.filter(block =>
+    block.source === "generated" && Number(block.locked) !== 1 &&
+    block.block_type === "study" && isActive(block) && inRange(block) &&
+    validTime(block.starts_at) >= currentNow.getTime()
+  );
+
+  const taskIds = new Set(missedTaskReasons.keys());
+  const topicIds = new Set(missedTopicReasons.keys());
+  for (const block of replaceableFutureBlocks) {
+    if (block.task_id) taskIds.add(block.task_id);
+    if (block.exam_topic_id) topicIds.add(block.exam_topic_id);
+  }
+
+  const missedWork = [
+    ...tasks.filter(task => missedTaskReasons.has(task.id)).map(task => ({
+      id: task.id,
+      kind: "task",
+      title: titleForTask(task),
+      reason: missedTaskReasons.get(task.id),
+    })),
+    ...examTopics.filter(topic => missedTopicReasons.has(topic.id)).map(topic => ({
+      id: topic.id,
+      kind: "exam_topic",
+      title: titleForTopic(topic),
+      reason: missedTopicReasons.get(topic.id),
+    })),
+  ].sort((a, b) => a.title.localeCompare(b.title));
+
+  if (!missedWork.length) {
+    return {
+      status: "nothing_to_replan",
+      startDate,
+      endDate,
+      days,
+      missedWork: [],
+      changes: [],
+      newlyScheduled: [],
+      unscheduledWork: [],
+      proposals: [],
+      plannedMinutes: 0,
+      sessionCount: 0,
+      movedCount: 0,
+      retainedCount: 0,
+    };
+  }
+
+  const candidateTasks = tasks.filter(task =>
+    taskIds.has(task.id) &&
+    !["completed", "cancelled"].includes(task.status) &&
+    Number(task.estimate_minutes || 0) - Number(task.actual_minutes || 0) > 0
+  );
+  const candidateTopics = examTopics.filter(topic => topicIds.has(topic.id) && !topic.completed);
+
+  // Keep an in-progress generated block busy and outside the replacement set.
+  const schedulerBlocks = existingBlocks.map(block => {
+    const start = validTime(block.starts_at);
+    const end = validTime(block.ends_at);
+    const running = start !== null && end !== null && start <= currentNow.getTime() && end > currentNow.getTime();
+    return running && block.source === "generated" ? { ...block, locked: 1 } : block;
+  });
+
+  const result = generateStudyWeek({
+    startDate,
+    days,
+    tasks: candidateTasks,
+    examTopics: candidateTopics,
+    settings,
+    lectures,
+    existingBlocks: schedulerBlocks,
+    notBefore: currentNow.toISOString(),
+  });
+
+  const studyProposals = result.proposals.filter(block => block.block_type === "study");
+  const changes = replaceableFutureBlocks.map(block => {
+    const key = workKey(block);
+    const options = studyProposals.filter(proposal => workKey(proposal) === key);
+    const same = options.find(proposal =>
+      proposal.starts_at === block.starts_at && proposal.ends_at === block.ends_at
+    );
+    const replacement = options[0];
+    const status = same ? "retained" : replacement ? "moved" : "not_placed";
+    return {
+      id: block.id,
+      title: block.title,
+      status,
+      fromStart: block.starts_at,
+      fromEnd: block.ends_at,
+      toStart: status === "retained" ? same.starts_at : replacement?.starts_at ?? null,
+      toEnd: status === "retained" ? same.ends_at : replacement?.ends_at ?? null,
+    };
+  });
+
+  const previouslyScheduledKeys = new Set(replaceableFutureBlocks.map(workKey).filter(Boolean));
+  const newlyScheduled = missedWork.flatMap(item => {
+    const key = item.kind === "task" ? "task:" + item.id : "topic:" + item.id;
+    if (previouslyScheduledKeys.has(key)) return [];
+    const proposal = studyProposals.find(block => workKey(block) === key);
+    return proposal ? [{ ...item, startsAt: proposal.starts_at, endsAt: proposal.ends_at }] : [];
+  });
+
+  return {
+    status: "ready",
+    startDate,
+    endDate,
+    days,
+    missedWork,
+    changes,
+    newlyScheduled,
+    unscheduledWork: result.remainingTasks,
+    proposals: result.proposals,
+    plannedMinutes: result.plannedMinutes,
+    sessionCount: result.sessionCount,
+    movedCount: changes.filter(item => item.status === "moved").length,
+    retainedCount: changes.filter(item => item.status === "retained").length,
+  };
+}
