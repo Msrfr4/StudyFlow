@@ -38,7 +38,7 @@ StudyFlow helps a student decide what to work on, begin with very little frictio
 - Daily and seven-day planning, availability windows, busy-time exclusion, priorities, split sessions, breaks, and capacity limits.
 - Daily High / Medium / Low energy selection with deterministic, offline task-fit suggestions and explanations; critical and near-deadline work remains protected (merged in PR #15; Windows and Android CI passed).
 - Rescue Mode offers one offline, explainable recovery step that respects energy, urgency, and available time (merged in PR #16; Windows and Android CI passed).\n- Generated schedule proposals can be reviewed before application; native plan application uses a SQLite transaction and preserves locked/manual blocks and completed history.
-- Focus timer with Pomodoro, Deep Work, Short Break, and Long Break; 25/40/50/60-minute focus presets; pause/resume; timestamp-based elapsed-time and recovery.
+- Focus timer with Pomodoro, Deep Work, Flowtime, Short Break, and Long Break; 25/40/50/60-minute focus presets; pause/resume; timestamp-based elapsed-time and recovery.
 - A locally generated three-note completion chime for focus and break countdowns. This is an in-app Web Audio alert, not a guaranteed OS alarm when Android is backgrounded or the app is closed.
 - Per-task Resume Points, surfaced from task details, Focus Room capture, and the Dashboard return-to-study card; included in local backup/restore (migration 003).
 - Focus Room Brain Dump, which captures thoughts without pausing the timer and exposes an inbox on Dashboard for resolving or converting entries into tasks.
