@@ -1,7 +1,7 @@
 import Database from "@tauri-apps/plugin-sql";
 import { invoke } from "@tauri-apps/api/core";
 import { prepareWorkspaceBackupForRestore, WORKSPACE_BACKUP_TABLES } from "../engine/backup-compat.js";
-import type { BrainDumpItem, Exam, ExamTopic, FocusSession, Habit, Lecture, PlannedBlock, ScheduleProposal, Settings, Subject, Subtask, Task } from "./types";
+import type { BrainDumpItem, Exam, ExamTopic, FocusSession, Habit, Lecture, PlannedBlock, ScheduleProposal, Settings, Subject, Subtask, Task, StudyDayEvidence, StudyDayMarker } from "./types";
 
 let connection: Promise<Database> | null = null;
 const id = () => crypto.randomUUID();
@@ -207,6 +207,38 @@ export async function createDemoData():Promise<void>{
   await saveTask({title:"Read search algorithms notes",subject_id:subjects[1].id,priority:"medium",estimate_minutes:45,category:"Study"});
   await saveHabit({title:"Review yesterday's material",frequency:"daily",target_per_week:6});
   await saveHabit({title:"Practice questions",frequency:"weekly",target_per_week:4});
+}
+
+export async function getStudyRhythmData():Promise<{studyDays:StudyDayEvidence[];markers:StudyDayMarker[]}>{
+  const db=await database();
+  const [studyDays,markers]=await Promise.all([
+    db.select<StudyDayEvidence[]>(`SELECT date(started_at,'localtime') AS date,COALESCE(SUM(elapsed_seconds),0) AS seconds FROM focus_sessions WHERE status='completed' AND mode IN ('pomodoro','deep','flowtime') AND elapsed_seconds>0 GROUP BY date(started_at,'localtime') ORDER BY date`),
+    db.select<StudyDayMarker[]>("SELECT date,day_type,note,created_at,updated_at FROM study_day_markers ORDER BY date DESC"),
+  ]);
+  return {studyDays,markers};
+}
+
+function isValidStudyDayDate(value:string):boolean{
+  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(value))return false;
+  const date=new Date(value+"T12:00:00");
+  return Number.isFinite(date.getTime())&&`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`===value;
+}
+
+export async function saveStudyDayMarker(date:string,dayType:StudyDayMarker["day_type"],note=""):Promise<void>{
+  if(!isValidStudyDayDate(date))throw new Error("Choose a valid calendar date.");
+  if(!["rest","exception"].includes(dayType))throw new Error("Choose Planned Rest or Exception Day.");
+  const safeNote=String(note||"").trim();
+  if(safeNote.length>500)throw new Error("The note must be 500 characters or fewer.");
+  const db=await database();
+  await db.execute(`INSERT INTO study_day_markers(date,day_type,note) VALUES($1,$2,$3)
+    ON CONFLICT(date) DO UPDATE SET day_type=excluded.day_type,note=excluded.note,updated_at=CURRENT_TIMESTAMP`,
+    [date,dayType,safeNote]);
+}
+
+export async function deleteStudyDayMarker(date:string):Promise<void>{
+  if(!isValidStudyDayDate(date))throw new Error("Choose a valid calendar date.");
+  const db=await database();
+  await db.execute("DELETE FROM study_day_markers WHERE date=$1",[date]);
 }
 
 export async function getAnalytics():Promise<{totalSeconds:number;completedTasks:number;totalTasks:number;bySubject:{name:string;color:string;seconds:number}[];daily:{day:string;seconds:number}[]}>{
