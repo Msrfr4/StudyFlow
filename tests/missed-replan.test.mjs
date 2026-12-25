@@ -181,3 +181,17 @@ test("future sessions for task-locked work are retained during another replan", 
   assert.ok(result.retainedBlocks.some(item => item.id === "keep-locked-future"));
   assert.ok(result.proposals.some(item => item.id === "keep-locked-future"));
 });
+
+test("tasks whose deadline passed earlier today can still be scheduled after now", () => {
+  const result = buildMissedWorkPlan({
+    now, horizon: "today",
+    tasks: [task("same-day-overdue", { due_at: "2026-12-25T16:30:00", estimate_minutes: 45 })],
+    settings,
+    existingBlocks: [
+      block("same-day-old-session", "same-day-overdue", "2026-12-25T16:00:00", "2026-12-25T16:45:00"),
+    ],
+  });
+  const work = result.newProposals.filter(item => item.block_type === "study" && item.task_id === "same-day-overdue");
+  assert.ok(work.length > 0);
+  assert.ok(work.every(item => new Date(item.starts_at) >= new Date(now)));
+});
