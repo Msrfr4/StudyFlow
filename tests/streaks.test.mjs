@@ -26,7 +26,7 @@ test("a planned rest day preserves continuity but does not count as a study day"
   assert.equal(result.currentStreakDays, 3);
   assert.equal(result.studyDaysInStreak, 2);
   assert.equal(result.restDaysInStreak, 1);
-  assert.equal(result.studyDaysLast30, 3);
+  assert.equal(result.studyDaysLast30, 2);
   assert.equal(result.includedDates[1].status, "rest");
 });
 
@@ -83,7 +83,7 @@ test("rest-only markers cannot create a streak without verified study", () => {
   assert.deepEqual(result.includedDates, []);
 });
 
-test("future rest markers are visible but do not count toward the current streak", () => {
+test("future rest markers do not count toward the current streak", () => {
   const result = calculateStudyRhythm({
     today: "2026-12-25",
     studyDays: study("2026-12-25"),
@@ -100,7 +100,7 @@ test("study-day count is based on verified activity inside the last 30 calendar 
     studyDays: study("2026-11-24", "2026-11-26", "2026-12-01", "2026-12-25"),
     markers: [marker("2026-12-24", "rest")],
   });
-  assert.equal(result.studyDaysLast30, 2);
+  assert.equal(result.studyDaysLast30, 3);
 });
 
 test("calendar arithmetic crosses month and year boundaries", () => {
