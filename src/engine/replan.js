@@ -19,6 +19,12 @@ function validTime(value) {
   return Number.isFinite(time) ? time : null;
 }
 
+function isRunning(block, now) {
+  const start = validTime(block.starts_at);
+  const end = validTime(block.ends_at);
+  return start !== null && end !== null && start <= now.getTime() && end > now.getTime();
+}
+
 function workKey(item) {
   return item.exam_topic_id ? "topic:" + item.exam_topic_id : item.task_id ? "task:" + item.task_id : null;
 }
@@ -155,31 +161,37 @@ export function buildMissedWorkReplan({
   // Only delete generated study blocks whose underlying work is part of this
   // proposal. Unlinked or otherwise unrelated generated blocks remain busy.
   const replaceableGeneratedBlocks = generatedStudyBlocksInRange.filter(block =>
-    (block.task_id && candidateTaskIds.has(block.task_id)) ||
-    (block.exam_topic_id && candidateTopicIds.has(block.exam_topic_id))
+    !isRunning(block, currentNow) && (
+      (block.task_id && candidateTaskIds.has(block.task_id)) ||
+      (block.exam_topic_id && candidateTopicIds.has(block.exam_topic_id))
+    )
   );
   const replaceableKeys = new Set(replaceableGeneratedBlocks.map(workKey).filter(Boolean));
-  const generatedBreakBlocks = existingBlocks.filter(block => {
-    if (block.source !== "generated" || Number(block.locked) === 1 || block.block_type !== "break" || block.status !== "planned" || !inRange(block)) return false;
-    const start = validTime(block.starts_at);
-    const end = validTime(block.ends_at);
-    return start !== null && end !== null && !(start <= currentNow.getTime() && end > currentNow.getTime());
-  });
+  const replaceableBreakIds = new Set(replaceableGeneratedBlocks.map(block => block.ends_at));
+  const generatedBreakBlocks = existingBlocks.filter(block =>
+    block.source === "generated" && Number(block.locked) !== 1 &&
+    block.block_type === "break" && block.status === "planned" &&
+    inRange(block) && !isRunning(block, currentNow) &&
+    replaceableBreakIds.has(block.starts_at)
+  );
   const replaceBlockIds = [...replaceableGeneratedBlocks, ...generatedBreakBlocks].map(block => block.id);
+  const replaceableBreakIdsById = new Set(generatedBreakBlocks.map(block => block.id));
 
   // Keep in-progress sessions, completed/non-planned generated records, and
-  // unrelated generated study blocks busy or untouched during regeneration.
+  // unrelated generated study/break blocks busy or untouched during regeneration.
   const schedulerBlocks = existingBlocks.map(block => {
-    const start = validTime(block.starts_at);
-    const end = validTime(block.ends_at);
-    const running = start !== null && end !== null && start <= currentNow.getTime() && end > currentNow.getTime();
+    const running = isRunning(block, currentNow);
     const unrelatedGeneratedStudy = block.source === "generated" &&
       block.block_type === "study" && inRange(block) &&
       !replaceableKeys.has(workKey(block));
-    const protectedGeneratedRecord = block.source === "generated" &&
+    const protectedGeneratedStudy = block.source === "generated" &&
       block.block_type === "study" && inRange(block) &&
       block.status !== "planned";
-    return (running && block.source === "generated") || unrelatedGeneratedStudy || protectedGeneratedRecord
+    const preservedGeneratedBreak = block.source === "generated" &&
+      block.block_type === "break" && inRange(block) &&
+      !replaceableBreakIdsById.has(block.id);
+    return (running && block.source === "generated") || unrelatedGeneratedStudy ||
+      protectedGeneratedStudy || preservedGeneratedBreak
       ? { ...block, locked: 1 }
       : block;
   });
