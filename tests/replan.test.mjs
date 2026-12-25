@@ -260,6 +260,26 @@ test("same input and local date/timezone produce a deterministic preview", () =>
   assert.deepEqual(buildMissedWorkReplan(input), buildMissedWorkReplan(input));
 });
 
+test("cancelled generated sessions do not block the recovery schedule or get replaced", () => {
+  const cancelled = block({
+    id: "cancelled-generated",
+    status: "cancelled",
+    starts_at: day + "T16:00:00",
+    ends_at: day + "T17:00:00",
+  });
+  const result = buildMissedWorkReplan({
+    now: localTime(day, 15),
+    horizonDays: 1,
+    tasks: [task()],
+    settings,
+    existingBlocks: [cancelled],
+  });
+  assert.ok(!result.replaceBlockIds.includes(cancelled.id));
+  assert.ok(result.proposals.some(item =>
+    item.block_type === "study" && new Date(item.starts_at).getTime() === new Date(cancelled.starts_at).getTime()
+  ));
+});
+
 test("replan proposal IDs cannot overwrite preserved completed generated blocks", () => {
   const completed = block({
     id: "generated-" + day + "-1-task-1",
