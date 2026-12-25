@@ -2,7 +2,7 @@
 
 StudyFlow is a local-first application for academic planning, tasks, focus sessions, habits, and study analytics — Windows desktop first, with an Android build from the same codebase.
 
-> **Current status:** Windows releases and a debug-signed Android APK are built on GitHub Actions. This branch adds a redesigned Focus Room, eight original offline soundscapes including gentle piano, fireplace, wind, and night, a seven-day planning engine, and account-free profile shortcuts and a real connectivity probe; see Actions for the latest tested build.
+> **Current status:** The Windows installer is built and tested by GitHub Actions. The Android workflow builds a debug-signed ARM64 APK for compatible Android phones; check the latest Android workflow result before installing. This app is local-first and does not require Google sign-in.
 
 ## Technology
 
@@ -42,7 +42,7 @@ You can build the Windows installer in GitHub Actions without installing Visual 
 
 ## Android
 
-The same Tauri codebase builds for Android (minimum Android 7.0 / API 24). The **Build StudyFlow for Android** workflow (`.github/workflows/android-build.yml`) runs on pushes to `upgrade/**` branches and on manual dispatch, and uploads a `StudyFlow-Android-APK` artifact.
+The same Tauri codebase builds for Android (minimum Android 7.0 / API 24). The **Build StudyFlow for Android** workflow (`.github/workflows/android-build.yml`) runs for pull requests targeting `main`, pushes to `main` and `upgrade/**`, and manual dispatch. CI produces an ARM64 debug-signed APK and uploads it as the `StudyFlow-Android-APK` artifact. It targets 64-bit ARM phones; older 32-bit-only Android devices are not supported by this CI package.
 
 To install it on your phone:
 
@@ -56,7 +56,7 @@ Notes and differences from Windows:
 - Data is **not synced** between Windows and Android; each device has its own local database. Use Settings → Workspace data backup/restore to move a workspace manually.
 - **iOS is out of scope for now**: building for iOS requires macOS with Xcode, which the current CI does not provide.
 
-To build the APK locally instead, install JDK 17, the Android SDK + NDK (set `ANDROID_HOME` and `NDK_HOME`), and the Rust Android targets (`rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android`), then run `npm run tauri:android:build`. The generated Android project is committed at `src-tauri/gen/android`; only re-run `npm run tauri:android:init` if that folder is deleted (it regenerates defaults and would drop any hand edits).
+To build the ARM64 APK locally, install JDK 17, the Android SDK + NDK (set `ANDROID_HOME` and `NDK_HOME`), and the Rust Android target (`rustup target add aarch64-linux-android`), then run `npm run tauri:android:build`. The generated Android Gradle project is created by `npm run tauri:android:init`; it is not committed, and the CI workflow initializes it automatically on each clean runner.
 
 ## Development
 
