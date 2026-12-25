@@ -147,7 +147,8 @@ export function buildMissedWorkPlan({
     const { start, end } = blockTime(block);
     if (!isValidDate(start) || !isValidDate(end) || end <= nowDate) return false;
     const key = blockKey(block);
-    if (key && missedItemKeys.has(key)) return false;
+    const inProgress = start <= nowDate && end > nowDate;
+    if (key && missedItemKeys.has(key) && !inProgress) return false;
     if (block.task_id && !activeTaskIds.has(block.task_id)) return false;
     if (block.exam_topic_id && !openTopicIds.has(block.exam_topic_id)) return false;
     return true;
@@ -194,6 +195,7 @@ export function buildMissedWorkPlan({
     if (!key || !missedItemKeys.has(key) || block.source !== "generated" || block.block_type !== "study" || block.status !== "planned" || Number(block.locked || 0) === 1) continue;
     const { start, end } = blockTime(block);
     if (!isValidDate(start) || !isValidDate(end)) continue;
+    if (start <= nowDate && end > nowDate) continue;
     const startsInsideHorizon = localDateKey(start) >= startDate && localDateKey(start) <= endDate;
     if (end > nowDate && !startsInsideHorizon) continue;
     const current = oldBlocksByKey.get(key) || [];
