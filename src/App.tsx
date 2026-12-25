@@ -128,6 +128,7 @@ export default function App() {
   async function handleQuickCapture(title:string,dueAt:string|null){await saveTask({title,due_at:dueAt});await refresh();}
   async function handleAddBrainDump(content:string){await saveBrainDumpItem(content);await refresh();}
   async function handleResolveBrainDump(itemId:string){await resolveBrainDumpItem(itemId);await refresh();}
+  async function handleSaveFocusResumePoint(taskId:string,note:string){await saveResumePoint(taskId,note);await refresh();}
   async function handleConvertBrainDump(itemId:string){await convertBrainDumpItemToTask(itemId);await refresh();}
   function openNewTask(){setSelectedTask(null);setModal("task");}
   function openEditTask(task:Task){setSelectedTask(task);setModal("task");}
@@ -238,7 +239,7 @@ export default function App() {
         {page==="tasks"&&<TasksPage tasks={tasks} subtasks={subtasks} subjects={subjects} search={search} onSearch={setSearch} onAdd={openNewTask} onEdit={openEditTask} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDeleteSubtask={handleDeleteSubtask} onDelete={async id=>{if(confirm("Delete this task and all of its steps?")){await deleteTask(id);await refresh();}}}/>}
         {page==="subjects"&&<SubjectsPage subjects={subjects} tasks={tasks} onAdd={()=>setModal("subject")} onDelete={async id=>{if(confirm("Delete this subject? Related tasks will remain but become unassigned.")){await deleteSubject(id);await refresh();}}}/>}
         {page==="exams"&&<ExamsPage exams={exams} topics={examTopics} onAdd={()=>setModal("exam")} onAddTopic={examId=>{setSelectedExamId(examId);setModal("topic");}} onToggleTopic={handleToggleTopic}/> }
-        {page==="focus"&&<FocusPage focus={{...focus,elapsedSeconds:focusElapsed}} remaining={focusRemaining} tasks={currentTasks} sessions={sessions} brainDumpCount={brainDumpItems.length} onAddBrainDump={handleAddBrainDump} onStart={startFocus} onPause={pauseFocus} onResume={resumeFocus} onFinish={finishFocus} onDiscard={discardFocus} onTask={taskId=>setFocus(current=>({...current,taskId}))} onMode={mode=>setFocus(current=>({...current,mode,targetSeconds:mode==="pomodoro"?25*60:mode==="deep"?50*60:mode==="short"?settings.short_break_minutes*60:settings.long_break_minutes*60}))} onDuration={minutes=>setFocus(current=>({...current,targetSeconds:minutes*60}))}/>}
+        {page==="focus"&&<FocusPage focus={{...focus,elapsedSeconds:focusElapsed}} remaining={focusRemaining} tasks={currentTasks} sessions={sessions} brainDumpCount={brainDumpItems.length} onAddBrainDump={handleAddBrainDump} onSaveResumePoint={handleSaveFocusResumePoint} onStart={startFocus} onPause={pauseFocus} onResume={resumeFocus} onFinish={finishFocus} onDiscard={discardFocus} onTask={taskId=>setFocus(current=>({...current,taskId}))} onMode={mode=>setFocus(current=>({...current,mode,targetSeconds:mode==="pomodoro"?25*60:mode==="deep"?50*60:mode==="short"?settings.short_break_minutes*60:settings.long_break_minutes*60}))} onDuration={minutes=>setFocus(current=>({...current,targetSeconds:minutes*60}))}/>}
         {page==="habits"&&<HabitsPage habits={habits} onAdd={()=>setModal("habit")} onToggle={async(habit,checked)=>{await toggleHabit(habit.id,checked);await refresh();}}/>}
         {page==="statistics"&&<StatisticsPage analytics={analytics} sessions={sessions}/>}
         {page==="settings"&&<SettingsPage settings={settings} onUpdate={updateSettings} onDemo={handleCreateDemo} onExport={handleExport} onImport={handleImport}/>}
@@ -385,7 +386,7 @@ function ExamsPage({exams,topics,onAdd,onAddTopic,onToggleTopic}:{exams:Exam[];t
  </>;
 }
 
-function FocusPage({focus,remaining,tasks,sessions,brainDumpCount,onAddBrainDump,onStart,onPause,onResume,onFinish,onDiscard,onTask,onMode,onDuration}:{focus:FocusState;remaining:number;tasks:Task[];sessions:FocusSession[];brainDumpCount:number;onAddBrainDump:(content:string)=>Promise<void>;onStart:()=>void;onPause:()=>void;onResume:()=>void;onFinish:()=>void;onDiscard:()=>void;onTask:(id:string)=>void;onMode:(mode:string)=>void;onDuration:(minutes:number)=>void}){
+function FocusPage({focus,remaining,tasks,sessions,brainDumpCount,onAddBrainDump,onSaveResumePoint,onStart,onPause,onResume,onFinish,onDiscard,onTask,onMode,onDuration}:{focus:FocusState;remaining:number;tasks:Task[];sessions:FocusSession[];brainDumpCount:number;onAddBrainDump:(content:string)=>Promise<void>;onSaveResumePoint:(taskId:string,note:string)=>Promise<void>;onStart:()=>void;onPause:()=>void;onResume:()=>void;onFinish:()=>void;onDiscard:()=>void;onTask:(id:string)=>void;onMode:(mode:string)=>void;onDuration:(minutes:number)=>void}){
  const elapsed=focus.elapsedSeconds;
  const pct=Math.min(100,elapsed/focus.targetSeconds*100);
  const task=tasks.find(t=>t.id===focus.taskId);
@@ -399,6 +400,10 @@ function FocusPage({focus,remaining,tasks,sessions,brainDumpCount,onAddBrainDump
  const [brainDraft,setBrainDraft]=useState("");
  const [brainSaving,setBrainSaving]=useState(false);
  const [brainDumpError,setBrainDumpError]=useState("");
+ const [resumeDraft,setResumeDraft]=useState(task?.resume_point||"");
+ const [resumeSaving,setResumeSaving]=useState(false);
+ const [resumeError,setResumeError]=useState("");
+ useEffect(()=>{setResumeDraft(task?.resume_point||"");setResumeError("");},[focus.taskId,task?.resume_point]);
  useEffect(()=>()=>{audioRef.current?.stop();audioRef.current=null;},[]);
  function startAmbience(profile=soundProfile){
    try{audioRef.current?.stop();audioRef.current=createSoundscape(profile,volume);setAudioError("");setSoundOn(true);}
@@ -416,6 +421,15 @@ function FocusPage({focus,remaining,tasks,sessions,brainDumpCount,onAddBrainDump
    catch(error){setBrainDumpError(error instanceof Error?error.message:"Could not save this thought.");}
    finally{setBrainSaving(false);}
  }
+ async function saveFocusResumePoint(event:FormEvent<HTMLFormElement>){
+   event.preventDefault();
+   if(!task||resumeSaving)return;
+   setResumeSaving(true);
+   setResumeError("");
+   try{await onSaveResumePoint(task.id,resumeDraft.trim());}
+   catch(error){setResumeError(error instanceof Error?error.message:"Could not save this stopping point.");}
+   finally{setResumeSaving(false);}
+ }
  return <><PageHeading eyebrow="MAKE SPACE TO THINK" title="Focus room" description="A calmer place to do meaningful work. Choose your rhythm, set the atmosphere, and begin."/>
   <div className="focus-layout"><section className={`focus-console ${focus.running?"focus-active":""} ${soundOn?"sound-active":""}`}>
    <div className="focus-room-topline"><span><span className={`focus-live-dot ${focus.running?"live":""}`}/>{focus.running?"SESSION IN PROGRESS":"YOUR PERSONAL FOCUS SPACE"}</span><span>{soundOn?"AMBIENCE ON":"QUIET MODE"}</span></div>
@@ -424,6 +438,12 @@ function FocusPage({focus,remaining,tasks,sessions,brainDumpCount,onAddBrainDump
    {focus.needsRecovery&&<div className="recovery-banner"><AlarmClock size={16}/><div><strong>Session interrupted</strong><span>Your verified focus time is {formatClock(elapsed)}. {focus.recoveryGapSeconds?`An additional ${formatClock(focus.recoveryGapSeconds)} could not be verified because the app may have been closed or Windows was asleep. `:""}Resume from here or save the partial session.</span></div><button onClick={onDiscard} aria-label="Dismiss"><X size={16}/></button></div>}
    <div className="timer-stage"><div className="timer-aura"/><div className="timer-halo halo-one"/><div className="timer-halo halo-two"/><svg className="timer-svg" viewBox="0 0 300 300"><circle cx="150" cy="150" r="132" className="timer-track"/><circle cx="150" cy="150" r="132" className="timer-progress" style={{strokeDasharray:829,strokeDashoffset:829*(1-pct/100)}}/></svg><div className="timer-center"><span className="timer-state">{focus.running?"IN THE ZONE":focus.elapsedSeconds>=focus.targetSeconds?"SESSION COMPLETE":focus.elapsedSeconds>0?"SESSION PAUSED":"READY WHEN YOU ARE"}</span><strong>{formatClock(remaining)}</strong><span>{focus.mode==="pomodoro"?"FOCUS SESSION":focus.mode==="deep"?"DEEP WORK":focus.mode==="short"?"SHORT BREAK":"LONG BREAK"}</span></div></div>
    <div className="timer-task-select"><label>FOCUSING ON</label><select value={focus.taskId} onChange={e=>onTask(e.target.value)} disabled={focus.running||focus.elapsedSeconds>0}><option value="">Choose a task (optional)</option>{tasks.map(t=><option value={t.id} key={t.id}>{t.title}</option>)}</select><span>{task?.subject_name||"A session can be meaningful even without a linked task."}</span></div>
+   {task&&<form className="focus-resume-point" onSubmit={saveFocusResumePoint}>
+    <label htmlFor="focus-resume-note">Where did you stop?</label>
+    <textarea id="focus-resume-note" maxLength={1000} rows={2} value={resumeDraft} onChange={event=>setResumeDraft(event.target.value)} placeholder="e.g. Page 42 — finished EPON types, next: compare GPON."/>
+    <div className="focus-resume-footer"><span>{resumeDraft.length}/1000 · Saved on this device</span><button type="submit" className="button secondary small" disabled={resumeSaving}>{resumeSaving?"Saving…":"Save stopping point"}</button></div>
+    {resumeError&&<div className="quick-capture-message error" role="status">{resumeError}</div>}
+   </form>}
    <div className="timer-actions">{focus.running?<button className="button secondary large" onClick={onPause}><span className="pause-icon">Ⅱ</span> Pause</button>:focus.elapsedSeconds>0?<button className="button primary large" onClick={onResume}><ArrowRight size={17}/> Resume</button>:<button className="button primary large" onClick={onStart}><Zap size={17}/> Start focusing</button>}{focus.elapsedSeconds>0&&<button className="button ghost" onClick={onFinish}><Check size={16}/> Finish session</button>}{focus.elapsedSeconds>0&&<button className="button ghost" onClick={onDiscard}><X size={16}/></button>}</div>
    <div className={`focus-brain-dump ${brainDumpOpen?"expanded":""}`}>
     <button type="button" className="brain-dump-toggle" onClick={()=>setBrainDumpOpen(value=>!value)} aria-expanded={brainDumpOpen}>
