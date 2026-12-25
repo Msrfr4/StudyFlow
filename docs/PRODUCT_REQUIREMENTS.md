@@ -257,17 +257,25 @@ Acceptance:
 
 ### 4.10 Planned rest and exception days — P1, v0.6.0
 
+**Status:** Implementation in progress on `feat/planned-rest-days`; migration 004 and the deterministic streak engine are implemented, with Windows/Android CI pending.
+
 Requirements:
 - Allow marking a date Planned Rest or Exception Day.
-- A rest day does not count as a study day but does not break continuity streak.
+- A Study day requires a completed Pomodoro, Deep Work, or Flowtime session with verified elapsed seconds.
+- Planned Rest and Exception Day markers preserve an existing continuity streak but do not count as study days or add focus time/completed sessions.
 - Keep “days studied” and “streak continuity” as separate metrics.
-- Never auto-label a missed day as rest.
-- Allow editing/removal and explain streak treatment.
+- An unmarked missed day breaks continuity; never auto-label a missed day as rest.
+- A study record takes precedence over a marker on the same date.
+- An unmarked current day remains open and does not prematurely break yesterday's streak.
+- Allow editing/removal, optional notes, and inspection of the dates included in a streak.
+- Use device-local calendar dates and include markers in workspace backup/restore.
 
 Acceptance:
 - Streak logic is transparent and tested across study days, rest days, exception days, and unmarked missed days.
 - Rest days never inflate focus time or completed session counts.
 - User can inspect dates included in a streak.
+- Old version-1 backups restore with an empty marker table; new backups preserve markers on round-trip.
+- Rest-only/exception-only markers cannot create a streak without at least one verified study day.
 
 ### 4.11 Weekly Insights — P1, v0.6.0
 
