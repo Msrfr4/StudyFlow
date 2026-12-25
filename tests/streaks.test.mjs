@@ -74,6 +74,19 @@ test("real focus activity takes precedence over a rest or exception marker", () 
   assert.equal(result.restDaysInStreak, 0);
 });
 
+test("rest or exception markers before the first study day cannot extend the streak backward", () => {
+  const result = calculateStudyRhythm({
+    today: "2026-12-25",
+    studyDays: study("2026-12-25"),
+    markers: [marker("2026-12-23", "rest"), marker("2026-12-24", "exception")],
+  });
+  assert.equal(result.currentStreakDays, 1);
+  assert.equal(result.studyDaysInStreak, 1);
+  assert.equal(result.restDaysInStreak, 0);
+  assert.equal(result.exceptionDaysInStreak, 0);
+  assert.deepEqual(result.includedDates.map(day => day.date), ["2026-12-25"]);
+});
+
 test("rest-only markers cannot create a streak without verified study", () => {
   const result = calculateStudyRhythm({
     today: "2026-12-25",
@@ -83,15 +96,16 @@ test("rest-only markers cannot create a streak without verified study", () => {
   assert.deepEqual(result.includedDates, []);
 });
 
-test("future rest markers do not count toward the current streak", () => {
+test("future rest markers are visible but do not count toward the current streak", () => {
   const result = calculateStudyRhythm({
     today: "2026-12-25",
     studyDays: study("2026-12-25"),
     markers: [marker("2026-12-26", "rest")],
   });
   assert.equal(result.currentStreakDays, 1);
-  assert.equal(result.calendar.at(-1).date, "2026-12-25");
-  assert.equal(result.calendar.at(-1).status, "study");
+  assert.equal(result.calendar.find(day => day.date === "2026-12-25").status, "study");
+  assert.equal(result.calendar.find(day => day.date === "2026-12-26").status, "rest");
+  assert.equal(result.currentStreakDays, 1);
 });
 
 test("study-day count is based on verified activity inside the last 30 calendar days", () => {
