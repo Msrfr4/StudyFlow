@@ -682,3 +682,13 @@ button{transition:transform .16s ease,background .18s ease,border-color .18s eas
  .minimal-focus-shell .focus-console.sound-active:after{animation:none}
 }
 
+
+/* Flowtime */
+.flowtime-mode-hint{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 auto 16px;color:var(--muted);font-size:12px}
+.flowtime-break-suggestion{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 16px;margin:0 0 18px;border:1px solid var(--line);border-radius:14px;background:var(--panel-soft,rgba(127,139,151,.08))}
+.flowtime-break-copy{display:flex;flex:1 1 190px;flex-direction:column;gap:4px}
+.flowtime-break-copy strong{font-size:13px}
+.flowtime-break-copy span,.flowtime-break-suggestion label span{font-size:11px;color:var(--muted)}
+.flowtime-break-suggestion label{display:flex;align-items:center;gap:8px;font-size:12px}
+.flowtime-break-suggestion select{max-width:120px}
+@media(max-width:640px){.flowtime-break-suggestion{align-items:stretch}.flowtime-break-suggestion label{justify-content:space-between}.flowtime-break-suggestion .button{flex:1}}
