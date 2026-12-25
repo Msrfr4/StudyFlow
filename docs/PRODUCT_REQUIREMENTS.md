@@ -1,7 +1,7 @@
 # StudyFlow — Product Requirements
 
 **Status:** Proposed product baseline  
-**Baseline:** main after commit 2f926531 (focus completion chime merged)  
+**Baseline:** main after commit 37f77d25 (offline Quick Capture merged)  
 **Planning horizon:** v0.5.0–v0.8.0
 
 This is the product source of truth for the next development cycle. It separates verified current behavior from proposed work. A roadmap item is not shipped until its acceptance criteria pass and the change is merged.
@@ -31,6 +31,7 @@ StudyFlow helps a student decide what to work on, begin with very little frictio
 - Tauri 2 shell with React + TypeScript frontend, Rust native layer, and SQLite persistence.
 - Windows x64 NSIS installer workflow and Android ARM64 debug APK workflow.
 - Dashboard summaries for tasks, subjects, exams, and focus.
+- One-line offline Quick Capture on Dashboard; parser supports common Arabic/English dates and weekdays, Arabic-Indic digits, and explicit AM/PM clarification for ambiguous times.
 - Subject and task management, including subtasks.
 - Exam dates and exam-topic tracking.
 - Weekly lecture timetable.
@@ -46,7 +47,6 @@ StudyFlow helps a student decide what to work on, begin with very little frictio
 
 ### Not implemented today
 
-- One-line natural-language Quick Capture.
 - Per-task Resume Point / “where I stopped” history.
 - Focus-room Brain Dump.
 - A true distraction-free single-task focus screen.
@@ -83,18 +83,20 @@ StudyFlow helps a student decide what to work on, begin with very little frictio
 
 ## 4. Product requirements and acceptance criteria
 
-### 4.1 Quick Capture — P0, v0.5.0
+### 4.1 Quick Capture — P0, v0.5.0 (implemented in PR #9)
+
+**Status:** Implemented and merged in PR #9. It is available on the Dashboard and saves directly through the existing local task repository without a database migration.
 
 Create a useful task without opening a multi-field form.
 
 Requirements:
-- Provide a globally reachable Quick Capture input from Dashboard and the main navigation shell.
+- Provide a one-line Quick Capture input on the Dashboard. A global navigation shortcut is a follow-up refinement, not part of this first implementation slice.
 - Accept examples such as “شيت 3 بكرة 7”, “Revise lecture 4 tomorrow at 7pm”, or simply “Read chapter 2”.
 - Parse title and clearly recognized date/time locally, without network or AI.
 - Show a compact preview when date/time is inferred.
 - Ambiguous times such as “7” without sufficient context must be confirmed; never silently guess AM/PM.
 - Save a title-only task when no date/time is supplied.
-- Support Arabic and English expressions, Cairo-local interpretation, Western and Arabic-Indic digits, and unambiguous timestamp persistence.
+- Support Arabic and English expressions, device-local date/time interpretation (including Africa/Cairo when that is the device timezone), Western and Arabic-Indic digits, and unambiguous timestamp persistence.
 - Preserve original input for correction and prevent duplicate creation on retry/double-submit.
 
 Acceptance:
@@ -362,7 +364,7 @@ Acceptance:
 ### v0.5.0 — Focus & Flow
 Outcome: starting and returning to study takes less effort.
 
-Scope: Quick Capture, Resume Point, Brain Dump, Minimal Focus, timer alert settings/native notification investigation, and incremental focus-module extraction.
+Scope: Quick Capture (shipped in PR #9), Resume Point, Brain Dump, Minimal Focus, timer alert settings/native notification investigation, and incremental focus-module extraction.
 
 Release gate: existing data/backups survive migrations; capture/resume/Brain Dump work offline; timer behavior is correct through navigation, pause/resume, restart, and permission denial; Windows and Android builds pass.
 
