@@ -145,6 +145,29 @@ test("if today's remaining capacity is too short, work remains unscheduled rathe
   assert.equal(result.unscheduledWork.length, 1);
 });
 
+test("a currently running generated block stays busy and is not offered as a move", () => {
+  const now = localTime(day, 16, 15);
+  const running = block({
+    id: "running-block",
+    starts_at: day + "T16:00:00",
+    ends_at: day + "T17:00:00",
+  });
+  const result = buildMissedWorkReplan({
+    now,
+    horizonDays: 1,
+    tasks: [task()],
+    settings,
+    existingBlocks: [running],
+  });
+  assert.ok(result.proposals.filter(item => item.block_type === "study").length > 0);
+  assert.ok(result.proposals.every(item => {
+    const start = new Date(item.starts_at).getTime();
+    const end = new Date(item.ends_at).getTime();
+    return end <= new Date(running.starts_at).getTime() || start >= new Date(running.ends_at).getTime();
+  }));
+  assert.ok(!result.changes.some(item => item.id === running.id));
+});
+
 test("exam topics are not replanned after the exam starts", () => {
   const result = buildMissedWorkReplan({
     now: localTime(day, 15),
