@@ -398,6 +398,7 @@ function FocusPage({focus,remaining,tasks,sessions,brainDumpCount,onAddBrainDump
  const [brainDumpOpen,setBrainDumpOpen]=useState(false);
  const [brainDraft,setBrainDraft]=useState("");
  const [brainSaving,setBrainSaving]=useState(false);
+ const [brainDumpError,setBrainDumpError]=useState("");
  useEffect(()=>()=>{audioRef.current?.stop();audioRef.current=null;},[]);
  function startAmbience(profile=soundProfile){
    try{audioRef.current?.stop();audioRef.current=createSoundscape(profile,volume);setAudioError("");setSoundOn(true);}
@@ -410,7 +411,9 @@ function FocusPage({focus,remaining,tasks,sessions,brainDumpCount,onAddBrainDump
    event.preventDefault();
    if(!brainDraft.trim()||brainSaving)return;
    setBrainSaving(true);
+   setBrainDumpError("");
    try{await onAddBrainDump(brainDraft.trim());setBrainDraft("");setBrainDumpOpen(false);}
+   catch(error){setBrainDumpError(error instanceof Error?error.message:"Could not save this thought.");}
    finally{setBrainSaving(false);}
  }
  return <><PageHeading eyebrow="MAKE SPACE TO THINK" title="Focus room" description="A calmer place to do meaningful work. Choose your rhythm, set the atmosphere, and begin."/>
@@ -429,7 +432,7 @@ function FocusPage({focus,remaining,tasks,sessions,brainDumpCount,onAddBrainDump
     {brainDumpOpen&&<form className="brain-dump-capture" onSubmit={captureBrainDump}>
       <input autoFocus maxLength={2000} value={brainDraft} onChange={event=>setBrainDraft(event.target.value)} placeholder="Something popped into your head? Save it here…"/>
       <button className="button secondary small" type="submit" disabled={!brainDraft.trim()||brainSaving}>{brainSaving?"Saving…":"Save thought"}</button>
-    </form>}
+    </form>}{brainDumpError&&<div className="quick-capture-message error" role="status">{brainDumpError}</div>}
   </div>
   <div className="focus-reassurance"><ShieldIcon/> Your progress is saved locally when you finish the session.</div>
   </section>
