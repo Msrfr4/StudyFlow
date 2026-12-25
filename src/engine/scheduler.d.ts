@@ -74,4 +74,5 @@ export function generateStudyWeek(input: {
   settings: Settings;
   lectures?: Lecture[];
   existingBlocks?: PlannedBlock[];
+  notBefore?: string;
 }): WeeklyScheduleResult;
