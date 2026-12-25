@@ -199,7 +199,8 @@ Manual QA matrix:
 - Unmarked missed day: breaks continuity. Missed dates are never auto-labelled.
 - A day with completed focus activity remains a Study day even if a marker exists for that date.
 - An unmarked current day is still open; the previous streak remains active until the day is completed or receives a marker.
-- Users can create, edit, and remove markers, add an optional note, and inspect every date included in the current streak.
+- Users can create, edit, and remove markers, add an optional note, see upcoming marked days, and inspect every date included in the current streak.
+- A rest/exception marker before the first verified study day does not bootstrap or extend a streak backward.
 - Marker dates use device-local calendar dates and are included in backups.
 - Tests cover actual activity, both marker types, missed days, open today, marker-only runs, month/year boundaries, and invalid inputs.
 
