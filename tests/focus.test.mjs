@@ -52,3 +52,11 @@ test("Flowtime recovery does not clamp verified time to a countdown target", () 
   assert.equal(recovered.elapsedSeconds, 320);
   assert.equal(recovered.running, false);
 });
+
+test("Flowtime recovery excludes an untrusted long app-closed gap", () => {
+  const flow = { ...base, mode: "flowtime", targetSeconds: 0, elapsedSeconds: 290, startedAt: 100_000 };
+  const recovered = recoverFocusState(flow, 700_000);
+  assert.equal(recovered.elapsedSeconds, 290);
+  assert.equal(recovered.running, false);
+  assert.equal(recovered.recoveryGapSeconds, 600);
+});
