@@ -179,7 +179,7 @@ Acceptance:
 
 ### 4.6 Flowtime — P1, v0.6.0
 
-**Status:** Implemented in PR #14. The timer is open-ended, persists verified elapsed time through pause/checkpoint/recovery, and offers a deterministic adjustable break suggestion after 15 minutes.
+**Status:** Implemented on PR #14's feature branch; awaiting Windows/Android CI and merge. The timer is open-ended, persists verified elapsed time through pause/checkpoint/recovery, and offers a deterministic adjustable break suggestion after 15 minutes.
 
 Requirements:
 - Add Flowtime as a distinct mode; do not change Pomodoro/Deep Work behavior.
