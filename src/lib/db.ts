@@ -174,11 +174,11 @@ export async function saveBlock(input: Partial<PlannedBlock> & Pick<PlannedBlock
   ON CONFLICT(id) DO UPDATE SET title=excluded.title,block_type=excluded.block_type,task_id=excluded.task_id,exam_topic_id=excluded.exam_topic_id,subject_id=excluded.subject_id,starts_at=excluded.starts_at,ends_at=excluded.ends_at,status=excluded.status,locked=excluded.locked,source=excluded.source`,
   [input.id||id(),input.title,input.block_type||"study",input.task_id||null,input.exam_topic_id||null,input.subject_id||null,input.starts_at,input.ends_at,input.status||"planned",input.locked||0,input.source||"manual"]);
 }
-export async function applyGeneratedBlocks(startDate:string, endDate:string, proposals:ScheduleProposal[]):Promise<void>{
+export async function applyGeneratedBlocks(startDate:string, endDate:string, proposals:ScheduleProposal[], replaceBlockIds?:string[]):Promise<void>{
   const db=await database();
   await db.close();
   connection=null;
-  await invoke("apply_generated_plan",{startDate,endDate,proposals});
+  await invoke("apply_generated_plan",{startDate,endDate,proposals,replaceBlockIds:replaceBlockIds??null});
   await initializeDatabase();
 }
 
