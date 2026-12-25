@@ -198,7 +198,7 @@ Acceptance:
 
 ### 4.7 Energy-aware recommendations — P1, v0.6.0
 
-**Status:** Implemented on `feat/energy-aware-recommendations`; Windows/Android CI and merge are pending.
+**Status:** Merged in PR #15 (`9bf9ac4f`); Windows and Android CI passed.
 
 Requirements:
 - Let the user select daily energy: High, Medium, or Low.
@@ -217,7 +217,7 @@ Acceptance:
 
 ### 4.8 Rescue Mode — P1, v0.6.0
 
-**Status:** Implemented on `feat/rescue-mode`; Windows/Android CI and merge are pending.
+**Status:** Merged in PR #16 (`999c99b3`); Windows and Android CI passed.
 
 Requirements:
 - Offer a small recovery action when the day is disrupted.
@@ -236,6 +236,8 @@ Acceptance:
 
 ### 4.9 One-click missed-task rescheduling — P1, v0.6.0
 
+**Status:** Implementation in progress on `feat/missed-work-replanning`.
+
 Requirements:
 - Provide “Replan missed work”.
 - Reuse deterministic scheduling and availability/busy-block rules.
@@ -247,8 +249,10 @@ Requirements:
 
 Acceptance:
 - Applying replan is atomic; discarding changes nothing.
-- Locked/manual blocks are preserved.
-- Unscheduled work remains visible with a reason.
+- Locked/manual, completed, cancelled, and currently-running blocks are preserved.
+- Existing generated work in the selected range is retained or explicitly moved in the preview, never silently dropped.
+- Unscheduled work remains visible with its remaining effort.
+- Today-only planning never creates a block in an elapsed time slot.
 - Same inputs/date/timezone produce the same proposal.
 
 ### 4.10 Planned rest and exception days — P1, v0.6.0
