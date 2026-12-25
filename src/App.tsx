@@ -523,7 +523,7 @@ function Planner({tasks,settings,blocks,proposals,note,date,mode,dailySummaries,
       <div className="missed-replan-summary">
         <div><strong>{missedWorkPlan.missedCount}</strong><span>missed items</span></div>
         <div><strong>{missedWorkPlan.movedItems.length}</strong><span>with new times</span></div>
-        <div><strong>{missedWorkPlan.retainedCount}</strong><span>existing blocks kept</span></div>
+        <div><strong>{missedWorkPlan.retainedCount}</strong><span>auto blocks kept</span></div>
         <div><strong>{missedWorkPlan.unscheduled.length}</strong><span>still need time</span></div>
       </div>
       <p className="missed-replan-note"><Sparkles size={14}/>{missedWorkPlan.message}</p>
@@ -536,6 +536,11 @@ function Planner({tasks,settings,blocks,proposals,note,date,mode,dailySummaries,
             <div><small>After</small><span>{item.next.map(slot=>`${formatDate(slot.starts_at,{month:"short",day:"numeric"})} · ${formatTime(slot.starts_at)}–${formatTime(slot.ends_at)}`).join(" · ")}</span></div>
           </div>
         </article>)}
+      </div>}
+      {missedWorkPlan.retainedBlocks.length>0&&<div className="missed-replan-retained">
+        <strong>Stays as planned</strong>
+        {missedWorkPlan.retainedBlocks.slice(0,5).map(block=><div key={block.id}><span>{block.title}</span><small>{formatDate(block.starts_at,{month:"short",day:"numeric"})} · {formatTime(block.starts_at)}–{formatTime(block.ends_at)}</small></div>)}
+        {missedWorkPlan.retainedBlocks.length>5&&<small>And {missedWorkPlan.retainedBlocks.length-5} more scheduled blocks will stay in place.</small>}
       </div>}
       {missedWorkPlan.unscheduled.length>0&&<div className="missed-replan-unscheduled">
         <strong>Still needs attention</strong>
