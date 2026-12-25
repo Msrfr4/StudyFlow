@@ -1,7 +1,5 @@
 import { generateStudyWeek } from "./scheduler.js";
 
-const priorityWeight = { critical: 100, high: 72, medium: 44, low: 20 };
-
 function localDateKey(value) {
   return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
 }
@@ -40,9 +38,6 @@ function toProposal(block) {
     locked: Number(block.locked || 0),
     source: "generated",
   };
-}
-function formatClock(value) {
-  return `${String(value.getHours()).padStart(2, "0")}:${String(value.getMinutes()).padStart(2, "0")}`;
 }
 
 /**
