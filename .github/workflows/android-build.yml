@@ -12,8 +12,12 @@ name: Build StudyFlow for Android
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
   push:
     branches:
+      - main
       - "upgrade/**"
 
 permissions:
@@ -26,7 +30,7 @@ concurrency:
 jobs:
   build-android:
     name: Build Android debug APK
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
 
     env:
@@ -55,6 +59,26 @@ jobs:
           # The deprecated `tools` SDK package is no longer published.
           packages: platform-tools
 
+      - name: Reclaim unused runner disk space
+        shell: bash
+        run: |
+          echo "Disk space before cleanup:"
+          df -h /
+          for path in /usr/share/dotnet /opt/ghc /usr/local/.ghcup; do
+            if [ -e "$path" ]; then
+              sudo rm -rf "$path"
+            fi
+          done
+          if [ -n "${ANDROID_HOME:-}" ]; then
+            for path in "$ANDROID_HOME/emulator" "$ANDROID_HOME/system-images"; do
+              if [ -e "$path" ]; then
+                sudo rm -rf "$path"
+              fi
+            done
+          fi
+          echo "Disk space after cleanup:"
+          df -h /
+
       - name: Install Android platform, build tools and NDK
         run: |
           yes | sdkmanager --licenses > /dev/null || true
@@ -71,7 +95,7 @@ jobs:
       - name: Set up stable Rust with Android targets
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+          targets: aarch64-linux-android
 
       - name: Show build toolchain
         run: |
@@ -92,19 +116,15 @@ jobs:
       - name: Run scheduling and focus tests
         run: npm test
 
-      # src-tauri/gen/android is committed (generated once with
-      # `tauri android init`), so this step normally skips. It only
-      # regenerates the project if gen/android is ever deleted.
-      - name: Initialize Android project (if not committed)
-        run: |
-          if [ -d src-tauri/gen/android ]; then
-            echo "src-tauri/gen/android already present; skipping tauri android init."
-          else
-            npx tauri android init
-          fi
+      # Tauri's generated Android Gradle project is intentionally not
+      # committed. Regenerate it on each clean GitHub runner.
+      - name: Initialize Android project
+        run: npx tauri android init
 
-      - name: Build debug APK
-        run: npx tauri android build --apk --debug
+      # Most current Android phones use 64-bit ARM. A single-ABI APK
+      # avoids compiling three unused Rust targets and fits hosted-runner disk.
+      - name: Build ARM64 debug APK
+        run: npx tauri android build --apk --debug --target aarch64
 
       - name: Verify expected Android output
         run: |
