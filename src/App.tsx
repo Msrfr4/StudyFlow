@@ -677,7 +677,7 @@ function StatisticsPage({analytics,sessions,studyRhythm,markers,onSaveMarker,onD
  return <><PageHeading eyebrow="MEASURE WHAT MATTERS" title="Your progress" description="Use the data to understand your habits, not to judge your day."/>
   <div className="metrics-grid stats-metrics"><Metric label="Total focus time" value={totalHours.toFixed(1)+"h"} detail="All recorded sessions" icon={Clock3}/><Metric label="Tasks completed" value={String(analytics?.completedTasks||0)} detail={"Out of "+(analytics?.totalTasks||0)+" tasks"} icon={CheckCircle2} accent="violet"/><Metric label="Completion rate" value={Math.round(completion)+"%"} detail="Across all tasks" icon={TrendingUp} accent="blue"/><Metric label="Focus sessions" value={String(sessions.filter(s=>s.status==="completed"&&["pomodoro","deep","flowtime"].includes(s.mode)).length)} detail="Recorded sessions" icon={Activity} accent="amber"/></div>
   <section className="panel rhythm-panel">
-   <div className="panel-heading"><div><div className="eyebrow">CONSISTENCY WITHOUT PRESSURE</div><h2>Study rhythm</h2></div><span className="chart-unit">Local calendar</span></div>
+   <div className="panel-heading"><div><div className="eyebrow">CONSISTENCY WITHOUT PRESSURE</div><h2>Study rhythm</h2></div><span className="chart-unit">Recent days · next 7 days</span></div>
    <div className="rhythm-metrics">
     <div><strong>{studyRhythm.currentStreakDays}</strong><span>Streak continuity days</span></div>
     <div><strong>{studyRhythm.studyDaysLast30}</strong><span>Actual study days · last 30</span></div>
@@ -686,7 +686,7 @@ function StatisticsPage({analytics,sessions,studyRhythm,markers,onSaveMarker,onD
    </div>
    <div className="rhythm-explanation">A study day requires completed focus time. Planned Rest and Exception Days keep an existing streak going, but never add study days or focus minutes. An unmarked missed day ends the streak.</div>
    {studyRhythm.awaitingToday&&<div className="rhythm-today-note">Today is still open. Yesterday’s streak remains active while you still have time to study or mark today.</div>}
-   <div className="rhythm-calendar" aria-label="Last five weeks of study activity">
+   <div className="rhythm-calendar" aria-label="Recent and upcoming study activity">
     {studyRhythm.calendar.map(day=><button type="button" key={day.date} className={"rhythm-day status-"+day.status+(selectedDate===day.date?" selected":"")} title={formatDate(day.date,{weekday:"long",month:"short",day:"numeric"})+": "+statusLabel(day.status)} aria-label={formatDate(day.date,{weekday:"long",month:"short",day:"numeric"})+": "+statusLabel(day.status)} aria-pressed={selectedDate===day.date} onClick={()=>setSelectedDate(day.date)}><span>{Number(day.date.slice(-2))}</span></button>)}
    </div>
    <div className="rhythm-legend"><span><i className="status-study"/> Study</span><span><i className="status-rest"/> Planned rest</span><span><i className="status-exception"/> Exception</span><span><i className="status-missed"/> Missed</span><span><i className="status-upcoming"/> Upcoming</span></div>
