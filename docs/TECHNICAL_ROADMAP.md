@@ -107,11 +107,13 @@ Before Flowtime/native background timing:
 - Persist each completed session once and make completion idempotent.
 - Keep notification dismissal separate from session-completed state.
 
-### Migration 004 — adaptive planning/rest days (v0.6.0)
+### Migration 004 — planned rest and exception days
 
-Candidate data:
-- planned rest/exception dates (date + type + optional note);
-- optional recommendation reason metadata only if needed for explainability.
+Implemented on `feat/planned-rest-days`:
+- Add `study_day_markers` keyed by the user's local calendar date, with `rest` or `exception` type and an optional note.
+- Old version-1 backups restore with an empty marker table; new backups round-trip the markers.
+- Do not add focus records or alter completed sessions when a date is marked.
+- Keep the table independent of tasks and sessions so deleting unrelated study records cannot delete a user's date marker.
 
 Keep inputs compact. Do not store opaque AI scores as source of truth.
 
@@ -190,13 +192,16 @@ Manual QA matrix:
 - Replace only generated study blocks linked to replanned work (and their associated generated breaks); preserve unlinked/unrelated generated blocks, manual, locked, completed, cancelled, and currently-running blocks. Apply the explicit replacement-ID set in one native SQLite transaction.
 - Discarding the preview changes no records.
 
-### Rest days/streaks
-Define:
-- Study day: day with verified completed focus work.
-- Planned rest: user-selected; preserves continuity but does not increase study days/focus time.
-- Exception day: user-marked interruption; preserves continuity under a documented policy.
-- Unmarked missed day: no study and no rest marker.
-Unit-test sequences across weeks/month/year boundaries.
+### Planned rest and exception days — implementation on `feat/planned-rest-days`
+- Study day: a local calendar date with at least one completed Pomodoro, Deep Work, or Flowtime session with verified elapsed seconds.
+- Planned Rest: an intentional user-selected recovery date. It preserves an existing continuity streak but never increments study-day count, focus time, or completed sessions.
+- Exception Day: a user-marked interruption such as travel or an unexpected commitment. It also preserves continuity without inventing study activity.
+- Unmarked missed day: breaks continuity. Missed dates are never auto-labelled.
+- A day with completed focus activity remains a Study day even if a marker exists for that date.
+- An unmarked current day is still open; the previous streak remains active until the day is completed or receives a marker.
+- Users can create, edit, and remove markers, add an optional note, and inspect every date included in the current streak.
+- Marker dates use device-local calendar dates and are included in backups.
+- Tests cover actual activity, both marker types, missed days, open today, marker-only runs, month/year boundaries, and invalid inputs.
 
 ### Weekly Insights
 - Build from records, not inferred activity.
