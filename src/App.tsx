@@ -390,8 +390,8 @@ function Dashboard({tasks,subtasks,subjects,exams,sessions,settings,energyLevel,
               <div className="rescue-result-meta"><span className="rescue-duration">{rescueRecommendation.action.durationMinutes} min focus step</span>{rescueRecommendation.action.isUrgent&&<span className="rescue-urgent">Important deadline</span>}</div>
               <strong className="rescue-task-title">{rescueRecommendation.action.task.title}</strong>
               <p>{rescueRecommendation.action.reason}</p>
-              <div className="rescue-time-note">Suggested free window: {new Date(rescueRecommendation.action.startsAt).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})} – {new Date(rescueRecommendation.action.endsAt).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}. Existing calendar blocks stay untouched.</div>
-              <div className="rescue-actions"><button type="button" className="button primary" onClick={()=>onUseRescue(rescueRecommendation.action!)}>Open this step in Focus Room <ArrowRight size={14}/></button><button type="button" className="button ghost" onClick={onDismissRescue}>Dismiss</button></div>
+              <div className="rescue-time-note">Suggested free window: {new Date(rescueRecommendation.action.startsAt).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})} – {new Date(rescueRecommendation.action.endsAt).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}. Existing calendar blocks stay untouched. The Focus Room timer will remain paused until you start it.</div>
+              <div className="rescue-actions"><button type="button" className="button primary" onClick={()=>onUseRescue(rescueRecommendation.action!)}>Prepare in Focus Room <ArrowRight size={14}/></button><button type="button" className="button ghost" onClick={onDismissRescue}>Dismiss</button></div>
             </>
           ):(
             <>
