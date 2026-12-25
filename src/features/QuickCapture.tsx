@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { CalendarDays, Plus, Zap } from "lucide-react";
 import { parseQuickCapture, resolveQuickCaptureDueAt } from "../engine/quick-capture.js";
 
@@ -25,7 +25,7 @@ export default function QuickCapture({ onSave }: QuickCaptureProps) {
     ? new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date(resolvedDueAt))
     : "";
 
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!parsed.title) {
       setFeedback("Add a task title first.");
