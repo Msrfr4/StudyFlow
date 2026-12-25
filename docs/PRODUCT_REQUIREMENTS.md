@@ -1,4 +1,3 @@
-
 # StudyFlow — Product Requirements
 
 **Status:** Proposed product baseline  
