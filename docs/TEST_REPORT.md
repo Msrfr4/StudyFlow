@@ -1,4 +1,3 @@
-
 # Test report — current development snapshot
 
 ## Current CI verification
