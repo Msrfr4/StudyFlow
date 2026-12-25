@@ -775,3 +775,56 @@ button{transition:transform .16s ease,background .18s ease,border-color .18s eas
  .replan-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
  .replan-preview-grid{grid-template-columns:1fr;gap:12px}
 }
+
+
+/* Study rhythm and user-marked rest/exception days */
+.rhythm-panel{margin-top:14px;padding:18px 20px}
+.rhythm-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:15px 0 12px}
+.rhythm-metrics>div{display:flex;flex-direction:column;gap:4px;padding:11px 12px;border:1px solid var(--border);border-radius:9px;background:var(--surface-2)}
+.rhythm-metrics strong{font:750 18px var(--font-display);font-variant-numeric:tabular-nums}
+.rhythm-metrics span{font-size:8px;color:var(--subtle);line-height:1.4}
+.rhythm-explanation{font-size:9px;color:var(--muted);line-height:1.55}
+.rhythm-today-note{margin-top:9px;padding:9px 11px;border-radius:8px;background:var(--surface-2);font-size:9px;color:var(--muted);line-height:1.5}
+.rhythm-calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:16px}
+.rhythm-day{display:grid;place-items:center;min-width:0;aspect-ratio:1.45;border:1px solid var(--border);border-radius:7px;background:var(--surface-2);color:var(--muted);cursor:pointer;transition:border-color .15s,transform .15s}
+.rhythm-day:hover{transform:translateY(-1px);border-color:var(--mint)}
+.rhythm-day span{font-size:9px;font-weight:650;font-variant-numeric:tabular-nums}
+.rhythm-day.status-study{background:rgba(112,190,151,.19);border-color:rgba(112,190,151,.3);color:var(--mint)}
+.rhythm-day.status-rest{background:rgba(113,169,208,.15);border-color:rgba(113,169,208,.28);color:#8bbde2}
+.rhythm-day.status-exception{background:rgba(207,169,111,.16);border-color:rgba(207,169,111,.28);color:var(--amber)}
+.rhythm-day.status-missed{background:var(--surface-2);color:var(--subtle)}
+.rhythm-day.selected{outline:2px solid var(--mint);outline-offset:2px}
+.rhythm-legend{display:flex;gap:13px;flex-wrap:wrap;margin-top:11px}
+.rhythm-legend span{display:flex;align-items:center;gap:5px;color:var(--subtle);font-size:8px}
+.rhythm-legend i{display:inline-block;width:8px;height:8px;border-radius:3px;background:var(--border)}
+.rhythm-legend i.status-study{background:var(--mint)}
+.rhythm-legend i.status-rest{background:#8bbde2}
+.rhythm-legend i.status-exception{background:var(--amber)}
+.rhythm-legend i.status-missed{background:var(--border)}
+.rhythm-editor{margin-top:17px;padding-top:15px;border-top:1px solid var(--border)}
+.rhythm-editor-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.rhythm-editor-heading h3{font:700 12px var(--font-display);margin:4px 0 0}
+.rhythm-existing-label{padding:5px 8px;border:1px solid var(--border);border-radius:20px;color:var(--muted);font-size:8px}
+.rhythm-editor-fields{display:grid;grid-template-columns:minmax(150px,.8fr) minmax(150px,.8fr) minmax(220px,1.4fr);gap:10px}
+.rhythm-editor-fields label{display:flex;flex-direction:column;gap:5px;min-width:0;color:var(--subtle);font-size:8px}
+.rhythm-editor-fields input,.rhythm-editor-fields select{width:100%;min-width:0;min-height:35px;padding:7px 9px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);color:var(--text);font:inherit;font-size:9px}
+.rhythm-helper{font-size:8px;color:var(--mint);margin:9px 0 0;line-height:1.45}
+.rhythm-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.rhythm-actions .button{min-height:34px}
+.rhythm-included{margin-top:13px;padding-top:12px;border-top:1px solid var(--border)}
+.rhythm-included summary{font-size:9px;color:var(--muted);cursor:pointer}
+.rhythm-included-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;max-height:150px;overflow:auto;margin-top:10px;padding-right:4px}
+.rhythm-included-list span{font-size:8px;padding:6px 8px;border-radius:6px;background:var(--surface-2);color:var(--muted)}
+.rhythm-included-list .included-study{color:var(--mint)}
+.rhythm-included-list .included-rest{color:#8bbde2}
+.rhythm-included-list .included-exception{color:var(--amber)}
+.rhythm-empty{margin-top:13px;padding:10px 12px;border-radius:8px;background:var(--surface-2);color:var(--subtle);font-size:9px;line-height:1.5}
+@media(max-width:650px){
+ .rhythm-panel{padding:14px}
+ .rhythm-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .rhythm-calendar{gap:5px}
+ .rhythm-day{aspect-ratio:1.2}
+ .rhythm-editor-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .rhythm-note-field{grid-column:1/-1}
+ .rhythm-included-list{grid-template-columns:1fr}
+}
