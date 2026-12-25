@@ -44,6 +44,13 @@ except sqlite3.IntegrityError:
 else:
     raise AssertionError("Invalid study day marker type was not rejected")
 
+try:
+    connection.execute("INSERT INTO study_day_markers(date, day_type) VALUES('2026-02-31', 'rest')")
+except sqlite3.IntegrityError:
+    pass
+else:
+    raise AssertionError("Invalid study day date was not rejected")
+
 
 try:
     connection.execute("INSERT INTO tasks(id, title, status) VALUES('invalid-task', 'Invalid', 'unknown')")
