@@ -97,6 +97,8 @@ fn restore_backup(app: AppHandle, backup_json: String) -> Result<(), String> {
     let table_columns: Vec<(&str, Vec<&str>)> = vec![
         ("subjects", vec!["id","name","code","color","instructor","semester","description","archived","created_at","updated_at"]),
         ("tasks", vec!["id","title","description","subject_id","category","priority","status","due_at","start_at","estimate_minutes","actual_minutes","locked","notes","created_at","completed_at","updated_at"]),
+        ("task_resume_points", vec!["task_id","note","updated_at"]),
+        ("brain_dump_items", vec!["id","content","state","created_task_id","created_at","updated_at"]),
         ("subtasks", vec!["id","task_id","title","completed","sort_order","created_at"]),
         ("lectures", vec!["id","subject_id","title","weekday","start_time","end_time","location","cycle","created_at"]),
         ("exams", vec!["id","subject_id","title","starts_at","difficulty","importance","preparation_minutes","notes","created_at","updated_at"]),
@@ -109,7 +111,11 @@ fn restore_backup(app: AppHandle, backup_json: String) -> Result<(), String> {
         ("settings", vec!["key","value","updated_at"]),
     ];
 
+    let optional_tables = ["task_resume_points", "brain_dump_items"];
     for (table, _) in &table_columns {
+        if optional_tables.contains(table) && tables.get(*table).is_none() {
+            continue;
+        }
         if !tables.get(*table).and_then(Value::as_array).is_some() {
             return Err(format!("The backup is missing the {table} table."));
         }
@@ -122,12 +128,15 @@ fn restore_backup(app: AppHandle, backup_json: String) -> Result<(), String> {
     connection.pragma_update(None, "foreign_keys", "ON").map_err(|e| e.to_string())?;
     let transaction = connection.transaction().map_err(|e| e.to_string())?;
 
-    for table in ["habit_logs","habits","focus_sessions","planned_blocks","calendar_events","exam_topics","exams","lectures","subtasks","tasks","subjects","settings"] {
+    for table in ["brain_dump_items","task_resume_points","habit_logs","habits","focus_sessions","planned_blocks","calendar_events","exam_topics","exams","lectures","subtasks","tasks","subjects","settings"] {
         transaction.execute(&format!("DELETE FROM {table}"), []).map_err(|e| e.to_string())?;
     }
 
     for (table, allowed_columns) in &table_columns {
-        let records = tables.get(*table).and_then(Value::as_array).expect("validated table");
+        let Some(records) = tables.get(*table).and_then(Value::as_array) else {
+            if optional_tables.contains(table) { continue; }
+            return Err(format!("The backup is missing the {table} table."));
+        };
         for record in records {
             let object = record.as_object().ok_or_else(|| format!("An invalid row was found in {table}."))?;
             let selected: Vec<&str> = allowed_columns.iter().copied().filter(|column| object.contains_key(*column)).collect();
@@ -157,6 +166,12 @@ pub fn run() {
             version: 2,
             description: "link_planned_blocks_to_exam_topics",
             sql: include_str!("../migrations/002_exam_topic_blocks.sql"),
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 3,
+            description: "add_resume_points_and_brain_dump",
+            sql: include_str!("../migrations/003_resume_points_brain_dump.sql"),
             kind: MigrationKind::Up,
         },
     ];
