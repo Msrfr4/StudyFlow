@@ -1,0 +1,11 @@
+/**
+ * Flowtime break guidance.
+ * Rule: after 15 minutes of focused work, suggest at least 5 minutes;
+ * add 5 minutes for each complete 25-minute focus interval, capped at 20.
+ * This is a gentle suggestion, never an automatic interruption.
+ */
+export function flowtimeBreakSuggestionMinutes(elapsedSeconds) {
+  const minutes = Math.max(0, Math.floor(Number(elapsedSeconds || 0) / 60));
+  if (minutes < 15) return 0;
+  return Math.min(20, Math.max(5, Math.floor(minutes / 25) * 5));
+}
