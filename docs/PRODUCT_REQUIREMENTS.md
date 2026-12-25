@@ -52,8 +52,7 @@ StudyFlow helps a student decide what to work on, begin with very little frictio
 ### Not implemented today
 
 - Configurable alert enable/disable, volume and test-sound preferences, plus guaranteed native/background timer notifications.
-- One-click missed-task redistribution with a reviewable preview.
-- Rescue Mode.
+- One-click missed-task redistribution with a reviewable preview (implementation in progress on `feat/missed-task-replanning`).
 - Planned rest days / exception days in streak calculations.
 - Advanced weekly insight recommendations.
 - AI provider integration inside StudyFlow.
@@ -235,6 +234,8 @@ Acceptance:
 - Test no available time, no open tasks, critical deadlines, short availability windows, low energy, and preservation of existing busy blocks.
 
 ### 4.9 One-click missed-task rescheduling — P1, v0.6.0
+
+**Status:** Implementation in progress on `feat/missed-task-replanning`; not shipped until Windows/Android CI passes and the PR is merged. The current slice adds a deterministic preview for missed task sessions, retained future blocks, and unscheduled work.
 
 Requirements:
 - Provide “Replan missed work”.
