@@ -188,12 +188,15 @@ test("tasks whose deadline passed earlier today can still be scheduled after now
     tasks: [task("same-day-overdue", { due_at: "2026-12-25T16:30:00", estimate_minutes: 45 })],
     settings,
     existingBlocks: [
+      block("generated-2026-12-25-1-same-day-overdue", "same-day-overdue", "2026-12-25T15:00:00", "2026-12-25T15:30:00", { status: "completed" }),
       block("same-day-old-session", "same-day-overdue", "2026-12-25T16:00:00", "2026-12-25T16:45:00"),
     ],
   });
   const work = result.newProposals.filter(item => item.block_type === "study" && item.task_id === "same-day-overdue");
   assert.ok(work.length > 0);
   assert.ok(work.every(item => new Date(item.starts_at) >= new Date(now)));
+  assert.notEqual(work[0].id, "generated-2026-12-25-1-same-day-overdue");
+  assert.equal(result.movedItems[0].previous.length, 1);
 });
 
 test("completed generated blocks remain reserved when another task is replanned", () => {
