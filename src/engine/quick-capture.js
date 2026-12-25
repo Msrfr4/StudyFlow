@@ -28,10 +28,10 @@ function findDate(text) {
 }
 
 function findTime(text, hasDate) {
-  const marker = /(?:\b(?:at|by)\s+|الساعة\s*|الساعه\s*)(\d{1,2})(?::(\d{2}))?\s*(am|pm|صباحا?|مساء|م|ص)[ًٌٍَُِّْ]*(?=\\s|$|[.,،])?/i.exec(text);
+  const marker = /(?:\b(?:at|by)\s+|الساعة\s*|الساعه\s*)(\d{1,2})(?::(\d{2}))?\s*(am|pm|صباحا?|مساء|م|ص)?[ًٌٍَُِّْ]*/i.exec(text);
   if (marker) return { match: marker, hour: Number(marker[1]), minute: Number(marker[2] || 0), suffix: marker[3] || "" };
 
-  const suffix = /(?<!\d)(\d{1,2})(?::(\d{2}))?\s*(am|pm|صباحا?|مساء|م|ص)(?=$|\s|[.,،])/i.exec(text);
+  const suffix = /(?<!\d)(\d{1,2})(?::(\d{2}))?\s*(am|pm|صباحا?|مساء|م|ص)[ًٌٍَُِّْ]*(?=$|\s|[.,،])/i.exec(text);
   if (suffix) return { match: suffix, hour: Number(suffix[1]), minute: Number(suffix[2] || 0), suffix: suffix[3] || "" };
 
   const clock = /(?<!\d)(\d{1,2}):(\d{2})(?!\d)/.exec(text);
