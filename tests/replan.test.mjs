@@ -285,4 +285,5 @@ test("no task or plan data produces a calm empty state", () => {
   const result = buildMissedWorkReplan({ now: localTime(day, 15), tasks: [], settings });
   assert.equal(result.status, "nothing_to_replan");
   assert.equal(result.proposals.length, 0);
+  assert.deepEqual(result.replaceBlockIds, []);
 });
