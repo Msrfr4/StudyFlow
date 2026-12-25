@@ -1,4 +1,5 @@
 export interface FocusSnapshot {
+  /** Positive values count down; zero represents an open-ended Flowtime session. */
   targetSeconds: number;
   elapsedSeconds: number;
   running: boolean;
