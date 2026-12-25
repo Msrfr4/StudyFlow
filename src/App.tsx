@@ -16,6 +16,7 @@ import { buildAvailability, generateStudyPlan, generateStudyWeek } from "./engin
 import { createSoundscape, SOUNDSCAPES } from "./engine/soundscape.js";
 import type { SoundscapeHandle, SoundscapeProfile } from "./engine/soundscape.js";
 import { checkpointFocusState, recoverFocusState } from "./engine/focus.js";
+import { playTimerAlert } from "./engine/timer-alert.js";
 import { checkConnectivity, openExternalUrl, validateYouTubeUrl } from "./lib/integrations";
 import type { ConnectivityState } from "./lib/integrations";
 import { daysUntil, formatDate, formatDuration, formatTime, localDateKey, formatClock } from "./lib/format";
@@ -72,6 +73,8 @@ export default function App() {
   const [proposalNote,setProposalNote]=useState("");
   const [focus,setFocus]=useState<FocusState>(()=>readFocus()||{taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null});
   const [now,setNow]=useState(Date.now());
+  const timerAudioRef=useRef<AudioContext|null>(null);
+  const alertedFocusSessionRef=useRef<number|null>(null);
   const [search,setSearch]=useState("");
   const [planningDate,setPlanningDate]=useState(localDateKey());
   const [planningMode,setPlanningMode]=useState<"day"|"week">("day");
@@ -93,7 +96,12 @@ export default function App() {
 
   useEffect(()=>{(async()=>{try{await initializeDatabase();await refresh();}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setLoading(false);}})();},[refresh]);
   useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),500);return()=>window.clearInterval(timer);},[]);
-  useEffect(()=>{if(focus.running&&focus.startedAt&&focusElapsed>=focus.targetSeconds){setFocus(current=>current.running?{...current,elapsedSeconds:current.targetSeconds,running:false,startedAt:null}:current);}},[focus.running,focus.startedAt,focus.targetSeconds,focusElapsed]);
+  useEffect(()=>{if(focus.running&&focus.startedAt&&focusElapsed>=focus.targetSeconds){
+    const sessionId=focus.firstStartedAt||focus.startedAt;
+    if(alertedFocusSessionRef.current!==sessionId){alertedFocusSessionRef.current=sessionId;ringTimerAlert();}
+    setFocus(current=>current.running?{...current,elapsedSeconds:current.targetSeconds,running:false,startedAt:null}:current);
+  }},[focus.running,focus.startedAt,focus.firstStartedAt,focus.targetSeconds,focusElapsed]);
+  useEffect(()=>()=>{const context=timerAudioRef.current;timerAudioRef.current=null;if(context&&context.state!=="closed")void context.close().catch(()=>{});},[]);
   const persistenceBucket=Math.floor(now/5000);
   useEffect(()=>{const snapshot=focus.running?checkpointFocusState(focus,Date.now()):focus;localStorage.setItem("studyflow-focus",JSON.stringify(snapshot));},[focus,persistenceBucket]);
   useEffect(()=>{document.documentElement.dataset.theme=settings.theme;},[settings.theme]);
@@ -128,9 +136,23 @@ export default function App() {
   async function handleToggleSubtask(subtask:Subtask,completed:boolean){await toggleSubtask(subtask.id,completed);await refresh();}
   async function handleDeleteSubtask(subtask:Subtask){if(confirm(`Delete the step “${subtask.title}”?`)){await deleteSubtask(subtask.id);await refresh();}}
 
-  function startFocus(){setFocus(current=>({...current,running:true,startedAt:Date.now(),firstStartedAt:current.firstStartedAt||Date.now(),needsRecovery:false}));}
+  function enableTimerAudio(){
+    try{
+      const AudioContextConstructor=window.AudioContext;
+      if(!AudioContextConstructor)return;
+      const context=timerAudioRef.current||(timerAudioRef.current=new AudioContextConstructor());
+      if(context.state==="suspended")void context.resume().catch(()=>{});
+    }catch{}
+  }
+  function ringTimerAlert(){
+    const context=timerAudioRef.current;
+    if(!context)return;
+    if(context.state==="suspended"){void context.resume().then(()=>playTimerAlert(context)).catch(()=>{});return;}
+    try{playTimerAlert(context);}catch{}
+  }
+  function startFocus(){enableTimerAudio();setFocus(current=>({...current,running:true,startedAt:Date.now(),firstStartedAt:current.firstStartedAt||Date.now(),needsRecovery:false}));}
   function pauseFocus(){setFocus(current=>({...current,elapsedSeconds:focusElapsed,running:false,startedAt:null}));}
-  function resumeFocus(){setFocus(current=>({...current,running:true,startedAt:Date.now(),firstStartedAt:current.firstStartedAt||Date.now(),needsRecovery:false}));}
+  function resumeFocus(){enableTimerAudio();setFocus(current=>({...current,running:true,startedAt:Date.now(),firstStartedAt:current.firstStartedAt||Date.now(),needsRecovery:false}));}
   async function finishFocus(){
     const elapsed=focusElapsed;
     if(elapsed<10){setFocus({...focus,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null,needsRecovery:false});return;}
