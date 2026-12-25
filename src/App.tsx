@@ -89,6 +89,7 @@ export default function App() {
   const [focus,setFocus]=useState<FocusState>(()=>readFocus()||{taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null});
   const [now,setNow]=useState(Date.now());
   const todayKey=localDateKey(new Date(now));
+  const energyClockMinute=Math.floor(now/60000);
   const [focusMinimal,setFocusMinimal]=useState(false);
   const [breakSuggestion,setBreakSuggestion]=useState<{minutes:number;elapsedSeconds:number}|null>(null);
   const timerAudioRef=useRef<AudioContext|null>(null);
@@ -109,7 +110,7 @@ export default function App() {
   },[]);
 
   const currentTasks=useMemo(()=>tasks.filter(t=>!['completed','cancelled'].includes(t.status)),[tasks]);
-  const energyRecommendations=useMemo(()=>recommendEnergyTasks({tasks:currentTasks,energyLevel,now:new Date(now),limit:3}),[currentTasks,energyLevel,now]);
+  const energyRecommendations=useMemo(()=>recommendEnergyTasks({tasks:currentTasks,energyLevel,now:new Date(energyClockMinute*60000),limit:3}),[currentTasks,energyLevel,energyClockMinute]);
   const focusElapsed=focus.mode==="flowtime"
     ? focus.elapsedSeconds+(focus.running&&focus.startedAt?Math.max(0,Math.floor((now-focus.startedAt)/1000)):0)
     : Math.min(focus.targetSeconds,focus.elapsedSeconds+(focus.running&&focus.startedAt?Math.max(0,Math.floor((now-focus.startedAt)/1000)):0));
