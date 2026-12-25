@@ -1,5 +1,16 @@
 # Test report — current development snapshot
 
+## Current CI verification
+
+The timer completion chime was added in PR #7 and merged into main as commit `2f926531f02e35ebd9237b47fd13f77d87e827f1`.
+
+| Platform | Workflow run | Result | Artifact |
+|---|---:|---|---|
+| Windows x64 | [51740517570](https://github.com/Msrfr4/StudyFlow/actions/runs/51740517570) | PASS — tests, SQLite smoke check, Tauri/NSIS build, output verification, upload | `StudyFlow-Windows-x64` |
+| Android ARM64 | [51740517651](https://github.com/Msrfr4/StudyFlow/actions/runs/51740517651) | PASS — tests, Android project init, ARM64 debug APK build, output verification, upload | `StudyFlow-Android-APK` |
+
+The PR workflows produced CI artifacts (Windows x64 installer/executable and Android ARM64 debug APK). These are not evidence of physical-device installation or complete manual UI QA. A post-merge push build was also triggered; check the latest GitHub Actions status before preparing a release.
+
 ## Executed checks
 
 | Test | Result | Notes |
@@ -19,6 +30,8 @@
 | Short focus recovery gap | PASS | A short gap after the latest checkpoint is included in recovered elapsed time |
 | Long focus recovery gap | PASS | A long unverified gap is not counted as focused time and is surfaced for review |
 | Focus target cap | PASS | Elapsed time never exceeds the configured session target |
+| Timer alert unavailable-audio fallback | PASS | Alert helper safely returns when audio is unavailable |
+| Timer alert chime scheduling | PASS | Three notes are scheduled with bounded attack/release timing |
 | SQLite migrations v1 + v2 | PASS | Both schema migrations applied successfully in Python SQLite |
 | Exam-topic foreign-key behavior | PASS | Deleting an exam topic clears its optional planned-block reference (`ON DELETE SET NULL`) |
 | Subtask persistence and cascade | PASS | Subtasks can be stored/toggled; deleting a parent task cascades to its subtasks |
@@ -27,24 +40,23 @@
 | Temporary-stub strict type-check | PASS | Local source passed strict checking against temporary host declarations; this is not equivalent to real dependency typings |
 | Project configuration JSON | PASS | Package, TypeScript, Tauri, and capability JSON files parsed successfully |
 
-The Node test suite currently contains **15 passing tests** (`node --test tests/*.test.mjs`). The SQLite smoke checks were executed separately using Python's built-in SQLite driver.
+The Node test suite contains **17 passing tests** (`node --test tests/*.test.mjs`), including the two timer-alert tests added in PR #7. The SQLite smoke checks were executed separately using Python's built-in SQLite driver.
 
-## Not executed
+## Manual checks still outstanding
 
-- `npm install` did not complete; the attempt timed out in this environment.
-- `npm run build` could not run because React, Lucide, Vite, and Tauri frontend dependencies were not installed.
-- The temporary-stub TypeScript check does not verify API compatibility with the real installed React/Tauri type declarations.
-- `cargo check` / `cargo test` were not possible because Rust/Cargo were not installed.
-- `tauri dev` was not possible because the Tauri CLI and native desktop toolchain were absent.
-- Windows `.exe` installer build and installation test were not possible in this Linux container.
-- Actual desktop UI screenshot inspection was not possible without a built frontend and desktop runtime.
-- Windows sleep/resume, minimized-window timing, system notifications, and packaged-app lifecycle remain unverified on a real Windows machine.
-- The Rust backup restore and generated-plan transaction commands have not been compiled or exercised through the Tauri runtime.
+- Install and launch the Windows installer on a real Windows desktop; verify first launch, local database persistence, and uninstall/update behavior.
+- Install the Android debug APK on a physical ARM64 phone; verify first launch, database persistence, navigation, and timer behavior.
+- Test Windows sleep/resume, minimized-window timing, native notifications, and packaged-app lifecycle.
+- Test Android foreground/background, screen lock, notification permission, battery optimization, force-stop, and timer delivery.
+- Perform live visual inspection at 1366×768 and 1920×1080, both themes, and common Android phone sizes.
+- Exercise the Rust backup restore and generated-plan transaction through the packaged Tauri runtime (CI compiles them, but the smoke suite does not cover every runtime path).
 
 ## Current implementation limitations
 
 - Native Windows notifications, system tray, global shortcuts, and startup integration are not implemented.
-- AI provider integration and Google Calendar sync are not implemented.
+- The in-app completion chime is implemented; guaranteed background/closed-app notifications are not.
+- AI provider integration, Muse Connector/MCP remote control, and Google Calendar sync are not implemented.
+- Quick Capture, Resume Points, Brain Dump, Flowtime, energy-aware ranking, Rescue Mode, rest days, and automated missed-task replanning are not implemented.
 - ICS import/export is not implemented in this build.
 - The planner currently generates one selected day's plan; multi-day exam revision distribution and a full weekly auto-planner remain future work.
 - Task create/edit/delete and subtask add/toggle/delete are implemented. Rich recurring tasks, tags, and full task history are not implemented.
@@ -54,7 +66,7 @@ The Node test suite currently contains **15 passing tests** (`node --test tests/
 
 ## Release status
 
-**Development snapshot — not yet a verified Windows release.** The source project, 15 Node unit tests, SQLite migration smoke checks, and static TypeScript checks exist. The full React/Tauri compile, desktop end-to-end test, and Windows installer test still need to pass before distribution as a finished release.
+**Development build with successful CI packaging; physical-device/manual runtime verification remains outstanding.** Do not describe the app as a fully manually verified release until the outstanding platform checks above are completed.
 
 ## Additional regression checks
 

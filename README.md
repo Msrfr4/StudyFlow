@@ -2,7 +2,7 @@
 
 StudyFlow is a local-first application for academic planning, tasks, focus sessions, habits, and study analytics — Windows desktop first, with an Android build from the same codebase.
 
-> **Current status:** The Windows installer is built and tested by GitHub Actions. The Android workflow builds a debug-signed ARM64 APK for compatible Android phones; check the latest Android workflow result before installing. This app is local-first and does not require Google sign-in.
+> **Current status:** The Windows installer and Android ARM64 debug APK are built by GitHub Actions. The app is local-first and does not require Google sign-in. Focus and break timers play a locally generated completion chime while the app's audio context is active; native/background alarms are a separate planned capability.
 
 ## Technology
 
@@ -26,7 +26,7 @@ The project is designed to live at `study/StudyFlow/`.
 - Daily and seven-day study planner with availability windows, busy-time exclusion, task priority, session splitting, breaks, and daily capacity limits
 - Rolling weekly planning that carries unfinished task and exam-topic time forward across days
 - Atomic multi-day plan application that preserves manual and locked calendar blocks
-- Focus timer with pause/resume, selectable 25/40/50/60-minute focus presets, and local recovery state
+- Focus timer with pause/resume, selectable 25/40/50/60-minute focus presets, local recovery state, and an in-app completion chime for focus and break countdowns (not a guaranteed background/closed-app alarm)
 - Focus Room ambient soundscapes (rain, ocean, forest, soft keys, gentle piano, fireplace, slow wind, and quiet night) synthesized locally with volume control; no streaming or downloaded music required
 - Profile & Connections page (no account required) with a probed internet status (Online / network available but no internet / Offline), YouTube Music launch / saved playlist shortcut with validated, tracking-stripped URLs, and a Google Calendar browser shortcut (shortcut only — not synchronized)
 - Habits and daily completion tracking
@@ -35,6 +35,14 @@ The project is designed to live at `study/StudyFlow/`.
 - JSON workspace backup and transactional restore
 - Offline-first local SQLite storage
 
+
+## Product direction
+
+The next milestones are documented in:
+- [Product requirements](docs/PRODUCT_REQUIREMENTS.md)
+- [Technical roadmap](docs/TECHNICAL_ROADMAP.md)
+
+These are plans, not claims that future features are already implemented.
 
 ## Build on GitHub Actions (recommended)
 
@@ -102,7 +110,7 @@ The scheduler is deterministic and runs locally. It ranks unfinished tasks using
 
 ## Privacy
 
-The core app remains local-first and does not require a Google account. Google OAuth sign-in has been removed. StudyFlow does not upload academic records. YouTube Music and Google Calendar open in the system browser; the Calendar card is a shortcut only and does not synchronize data. AI integration and cloud calendar synchronization are not part of this build.
+The core app remains local-first and does not require a Google account. Google OAuth sign-in has been removed. StudyFlow does not upload academic records by default. YouTube Music and Google Calendar open in the system browser; the Calendar card is a shortcut only and does not synchronize data. AI integration and cloud calendar synchronization are not part of this build. Future AI/remote connector features are opt-in and are specified in the roadmap.
 
 ## License
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Focus alerts and product roadmap
+
+- Added a locally generated three-note completion chime for Focus and Break countdowns. It uses the Web Audio API and requires no downloaded audio; native background/closed-app notifications remain separate work.
+- Added product requirements and technical roadmap documents for v0.5.0–v0.8.0, including Quick Capture, Resume Points, Brain Dump, Minimal Focus, adaptive planning, Flowtime, rest days, optional AI providers, and a secure Muse Connector concept.
+- Updated README and test report to distinguish current shipped behavior from planned capabilities and record the successful Windows/Android CI runs.
+
 ## Unreleased — Android target & CI
 
 - Added an Android target (Tauri 2 mobile, minSdk 24 / Android 7.0+) from the same codebase, keeping the `com.studyflow.desktop` identifier. The Android GitHub Actions workflow builds an ARM64 debug-signed, sideloadable APK on pull requests to `main`, pushes to `main` / `upgrade/**`, and manual dispatch; it reclaims unused runner disk space and uploads `StudyFlow-Android-APK`. Release signing still needs Mohamed's own keystore; iOS remains out of scope (requires macOS/Xcode).
