@@ -196,10 +196,22 @@ export function buildMissedWorkReplan({
       : block;
   });
 
+  // The weekly scheduler normally protects deadlines that fall later today.
+  // For recovery, a deadline that has already passed must still be schedulable.
+  // Shift only the in-memory scheduling copy to yesterday; stored task data and
+  // overdue ranking remain unchanged.
+  const schedulerTasks = candidateTasks.map(task => {
+    const due = task.due_at ? validTime(task.due_at) : null;
+    if (due !== null && due < currentNow.getTime() && localDateKey(new Date(due)) === startDate) {
+      return { ...task, due_at: addDays(startDate, -1) + "T23:59:59" };
+    }
+    return task;
+  });
+
   const result = generateStudyWeek({
     startDate,
     days,
-    tasks: candidateTasks,
+    tasks: schedulerTasks,
     examTopics: candidateTopics,
     settings,
     lectures,
