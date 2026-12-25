@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ElementType, ReactNode } from "react";
+import type { ElementType, FormEvent, ReactNode } from "react";
 import QuickCapture from "./features/QuickCapture";
 import {
   Activity, AlarmClock, ArrowRight, ArrowUpRight, BookOpen, CalendarDays,
   Check, CheckCircle2, ChevronDown, Circle, Clock3, Download, Flame,
-  GraduationCap, Headphones, LayoutDashboard, ListChecks, Moon, MoreHorizontal, Pencil, Plus, Settings2,
+  GraduationCap, Headphones, LayoutDashboard, ListChecks, MessageSquare, Moon, MoreHorizontal, Pencil, Plus, Settings2,
   Sparkles, Sun, Target, Trash2, TrendingUp, X, Zap, UserRound, Wifi, WifiOff, ExternalLink, Music,
 } from "lucide-react";
 import {
-  applyGeneratedBlocks, createDemoData, deleteSubject, deleteTask, exportWorkspace, getAnalytics,
-  getSettings, initializeDatabase, listBlocks, listExams, listExamTopics, listFocusSessions, listHabits, restoreWorkspace,
-  listLectures, listSubjects, listTasks, listSubtasks, deleteSubtask, saveExam, saveFocusSession, saveHabit, saveLecture,
+  applyGeneratedBlocks, convertBrainDumpItemToTask, createDemoData, deleteSubject, deleteTask, exportWorkspace, getAnalytics,
+  getSettings, initializeDatabase, listBlocks, listBrainDumpItems, listExams, listExamTopics, listFocusSessions, listHabits, restoreWorkspace,
+  listLectures, listSubjects, listTasks, listSubtasks, deleteSubtask, resolveBrainDumpItem, saveBrainDumpItem, saveResumePoint, saveExam, saveFocusSession, saveHabit, saveLecture,
   saveSubject, saveTask, saveExamTopic, saveSubtask, setSetting, setTaskStatus, toggleExamTopic, toggleHabit, toggleSubtask,
 } from "./lib/db";
 import { buildAvailability, generateStudyPlan, generateStudyWeek } from "./engine/scheduler.js";
@@ -21,7 +21,7 @@ import { playTimerAlert } from "./engine/timer-alert.js";
 import { checkConnectivity, openExternalUrl, validateYouTubeUrl } from "./lib/integrations";
 import type { ConnectivityState } from "./lib/integrations";
 import { daysUntil, formatDate, formatDuration, formatTime, localDateKey, formatClock } from "./lib/format";
-import type { Exam, ExamTopic, FocusSession, Habit, Lecture, PlannedBlock, ScheduleProposal, Settings, Subject, Subtask, Task } from "./lib/types";
+import type { BrainDumpItem, Exam, ExamTopic, FocusSession, Habit, Lecture, PlannedBlock, ScheduleProposal, Settings, Subject, Subtask, Task } from "./lib/types";
 
 const NAV = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, group: "Workspace" },
@@ -66,6 +66,7 @@ export default function App() {
   const [lectures,setLectures]=useState<Lecture[]>([]);
   const [habits,setHabits]=useState<Habit[]>([]);
   const [sessions,setSessions]=useState<FocusSession[]>([]);
+  const [brainDumpItems,setBrainDumpItems]=useState<BrainDumpItem[]>([]);
   const [analytics,setAnalytics]=useState<Awaited<ReturnType<typeof getAnalytics>>|null>(null);
   const [settings,setSettings]=useState<Settings>(defaultSettings);
   const [modal,setModal]=useState<Modal>(null);
@@ -85,10 +86,10 @@ export default function App() {
   const navigateMobile=(next:Page)=>{setPage(next);setMoreOpen(false);document.querySelector(".page-scroll")?.scrollTo({top:0});};
 
   const refresh=useCallback(async()=>{
-    const [s,t,st,e,b,l,h,f,a,prefs]=await Promise.all([listSubjects(),listTasks(),listSubtasks(),listExams(),listBlocks(),listLectures(),listHabits(),listFocusSessions(),getAnalytics(),getSettings()]);
+    const [s,t,st,e,b,l,h,f,a,prefs,dumps]=await Promise.all([listSubjects(),listTasks(),listSubtasks(),listExams(),listBlocks(),listLectures(),listHabits(),listFocusSessions(),getAnalytics(),getSettings(),listBrainDumpItems()]);
     const topicRows=await Promise.all(e.map(exam=>listExamTopics(exam.id)));
     setExamTopics(Object.fromEntries(e.map((exam,index)=>[exam.id,topicRows[index]])));
-    setSubjects(s);setTasks(t);setSubtasks(st);setExams(e);setBlocks(b);setLectures(l);setHabits(h);setSessions(f);setAnalytics(a);setSettings(prefs);
+    setSubjects(s);setTasks(t);setSubtasks(st);setExams(e);setBlocks(b);setLectures(l);setHabits(h);setSessions(f);setBrainDumpItems(dumps);setAnalytics(a);setSettings(prefs);
   },[]);
 
   const currentTasks=useMemo(()=>tasks.filter(t=>!['completed','cancelled'].includes(t.status)),[tasks]);
@@ -123,8 +124,12 @@ export default function App() {
     return()=>{cancelled=true;window.removeEventListener("online",onOnline);window.removeEventListener("offline",onOffline);window.clearInterval(timer);};
   },[]);
   async function handleCreateDemo(){try{await createDemoData();await refresh();}catch(e){setError(String(e));}}
-  async function handleSaveTask(data:Partial<Task>&Pick<Task,"title">){await saveTask(selectedTask?{...selectedTask,...data,id:selectedTask.id}:data);setModal(null);setSelectedTask(null);await refresh();}
+  async function handleSaveTask(data:Partial<Task>&Pick<Task,"title">){const taskId=await saveTask(selectedTask?{...selectedTask,...data,id:selectedTask.id}:data);if(typeof data.resume_point==="string")await saveResumePoint(taskId,data.resume_point);setModal(null);setSelectedTask(null);await refresh();}
   async function handleQuickCapture(title:string,dueAt:string|null){await saveTask({title,due_at:dueAt});await refresh();}
+  async function handleAddBrainDump(content:string){await saveBrainDumpItem(content);await refresh();}
+  async function handleResolveBrainDump(itemId:string){await resolveBrainDumpItem(itemId);await refresh();}
+  async function handleSaveFocusResumePoint(taskId:string,note:string){await saveResumePoint(taskId,note);await refresh();}
+  async function handleConvertBrainDump(itemId:string){await convertBrainDumpItemToTask(itemId);await refresh();}
   function openNewTask(){setSelectedTask(null);setModal("task");}
   function openEditTask(task:Task){setSelectedTask(task);setModal("task");}
   async function handleSaveSubject(data:Partial<Subject>&Pick<Subject,"name">){await saveSubject(data);setModal(null);await refresh();}
@@ -228,13 +233,13 @@ export default function App() {
         <div className="top-actions"><div className="date-chip"><CalendarDays size={15}/>{new Intl.DateTimeFormat("en-US",{weekday:"short",month:"short",day:"numeric"}).format(new Date())}</div><button className="icon-button" title="Toggle theme" onClick={()=>updateSettings("theme",settings.theme==="dark"?"light":"dark")}>{settings.theme==="dark"?<Sun size={17}/>:<Moon size={17}/>}</button><button className="avatar-button" title="Open profile" aria-label="Open profile" onClick={()=>setPage("profile")}>S</button></div>
       </header>
       <div className="page-scroll">
-        {page==="dashboard"&&<Dashboard tasks={tasks} subtasks={subtasks} subjects={subjects} exams={exams} sessions={sessions} settings={settings} onNavigate={setPage} onAddTask={openNewTask} onEditTask={openEditTask} onDeleteSubtask={handleDeleteSubtask} onAddSubject={()=>setModal("subject")} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDemo={handleCreateDemo} onFocus={()=>setPage("focus")} onQuickCapture={handleQuickCapture}/>}
+        {page==="dashboard"&&<Dashboard tasks={tasks} subtasks={subtasks} subjects={subjects} exams={exams} sessions={sessions} settings={settings} brainDumpItems={brainDumpItems} onResolveBrainDump={handleResolveBrainDump} onConvertBrainDump={handleConvertBrainDump} onNavigate={setPage} onAddTask={openNewTask} onEditTask={openEditTask} onDeleteSubtask={handleDeleteSubtask} onAddSubject={()=>setModal("subject")} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDemo={handleCreateDemo} onFocus={()=>setPage("focus")} onQuickCapture={handleQuickCapture}/>}
         {page==="planner"&&<Planner tasks={currentTasks} settings={settings} blocks={blocks} proposals={proposal} note={proposalNote} date={planningDate} mode={planningMode} dailySummaries={dailySummaries} onModeChange={mode=>{setPlanningMode(mode);setProposal([]);setDailySummaries([]);setProposalNote("");}} onDateChange={date=>{setPlanningDate(date);setProposal([]);setDailySummaries([]);setProposalNote("");}} onGenerate={date=>planningMode==="week"?generateWeekPlan(date||planningDate):generatePlan(date)} onApply={applyPlan} onClear={()=>{setProposal([]);setDailySummaries([]);setProposalNote("");}}/>}
         {page==="calendar"&&<CalendarPage blocks={blocks} lectures={lectures} onAddLecture={()=>setModal("lecture")}/>}
         {page==="tasks"&&<TasksPage tasks={tasks} subtasks={subtasks} subjects={subjects} search={search} onSearch={setSearch} onAdd={openNewTask} onEdit={openEditTask} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDeleteSubtask={handleDeleteSubtask} onDelete={async id=>{if(confirm("Delete this task and all of its steps?")){await deleteTask(id);await refresh();}}}/>}
         {page==="subjects"&&<SubjectsPage subjects={subjects} tasks={tasks} onAdd={()=>setModal("subject")} onDelete={async id=>{if(confirm("Delete this subject? Related tasks will remain but become unassigned.")){await deleteSubject(id);await refresh();}}}/>}
         {page==="exams"&&<ExamsPage exams={exams} topics={examTopics} onAdd={()=>setModal("exam")} onAddTopic={examId=>{setSelectedExamId(examId);setModal("topic");}} onToggleTopic={handleToggleTopic}/> }
-        {page==="focus"&&<FocusPage focus={{...focus,elapsedSeconds:focusElapsed}} remaining={focusRemaining} tasks={currentTasks} sessions={sessions} onStart={startFocus} onPause={pauseFocus} onResume={resumeFocus} onFinish={finishFocus} onDiscard={discardFocus} onTask={taskId=>setFocus(current=>({...current,taskId}))} onMode={mode=>setFocus(current=>({...current,mode,targetSeconds:mode==="pomodoro"?25*60:mode==="deep"?50*60:mode==="short"?settings.short_break_minutes*60:settings.long_break_minutes*60}))} onDuration={minutes=>setFocus(current=>({...current,targetSeconds:minutes*60}))}/>}
+        {page==="focus"&&<FocusPage focus={{...focus,elapsedSeconds:focusElapsed}} remaining={focusRemaining} tasks={currentTasks} sessions={sessions} brainDumpCount={brainDumpItems.length} onAddBrainDump={handleAddBrainDump} onSaveResumePoint={handleSaveFocusResumePoint} onStart={startFocus} onPause={pauseFocus} onResume={resumeFocus} onFinish={finishFocus} onDiscard={discardFocus} onTask={taskId=>setFocus(current=>({...current,taskId}))} onMode={mode=>setFocus(current=>({...current,mode,targetSeconds:mode==="pomodoro"?25*60:mode==="deep"?50*60:mode==="short"?settings.short_break_minutes*60:settings.long_break_minutes*60}))} onDuration={minutes=>setFocus(current=>({...current,targetSeconds:minutes*60}))}/>}
         {page==="habits"&&<HabitsPage habits={habits} onAdd={()=>setModal("habit")} onToggle={async(habit,checked)=>{await toggleHabit(habit.id,checked);await refresh();}}/>}
         {page==="statistics"&&<StatisticsPage analytics={analytics} sessions={sessions}/>}
         {page==="settings"&&<SettingsPage settings={settings} onUpdate={updateSettings} onDemo={handleCreateDemo} onExport={handleExport} onImport={handleImport}/>}
@@ -273,10 +278,11 @@ function PageHeading({eyebrow,title,description,action}:{eyebrow:string;title:st
 function Metric({label,value,detail,icon:Icon,accent="mint",trend}:{label:string;value:string;detail:string;icon:ElementType;accent?:string;trend?:string}){return <div className="metric-card"><div className={`metric-icon ${accent}`}><Icon size={18}/></div><div className="metric-label">{label}</div><div className="metric-value">{value}</div><div className="metric-detail">{trend&&<span className="trend-pill"><ArrowUpRight size={12}/>{trend}</span>}{detail}</div></div>;}
 function EmptyState({icon:Icon,title,description,action}:{icon:ElementType;title:string;description:string;action?:ReactNode}){return <div className="empty-state"><div className="empty-icon"><Icon size={23}/></div><strong>{title}</strong><p>{description}</p>{action}</div>;}
 
-function Dashboard({tasks,subtasks,subjects,exams,sessions,settings,onNavigate,onAddTask,onEditTask,onDeleteSubtask,onAddSubject,onComplete,onAddSubtask,onToggleSubtask,onDemo,onFocus,onQuickCapture}:{tasks:Task[];subtasks:Subtask[];subjects:Subject[];exams:Exam[];sessions:FocusSession[];settings:Settings;onNavigate:(p:Page)=>void;onAddTask:()=>void;onEditTask:(task:Task)=>void;onDeleteSubtask:(subtask:Subtask)=>void;onAddSubject:()=>void;onComplete:(task:Task)=>void;onAddSubtask:(taskId:string,title:string)=>void;onToggleSubtask:(subtask:Subtask,completed:boolean)=>void;onDemo:()=>void;onFocus:()=>void;onQuickCapture:(title:string,dueAt:string|null)=>Promise<void>}){
+function Dashboard({tasks,subtasks,subjects,exams,sessions,settings,brainDumpItems,onResolveBrainDump,onConvertBrainDump,onNavigate,onAddTask,onEditTask,onDeleteSubtask,onAddSubject,onComplete,onAddSubtask,onToggleSubtask,onDemo,onFocus,onQuickCapture}:{tasks:Task[];subtasks:Subtask[];subjects:Subject[];exams:Exam[];sessions:FocusSession[];settings:Settings;brainDumpItems:BrainDumpItem[];onResolveBrainDump:(id:string)=>void;onConvertBrainDump:(id:string)=>void;onNavigate:(p:Page)=>void;onAddTask:()=>void;onEditTask:(task:Task)=>void;onDeleteSubtask:(subtask:Subtask)=>void;onAddSubject:()=>void;onComplete:(task:Task)=>void;onAddSubtask:(taskId:string,title:string)=>void;onToggleSubtask:(subtask:Subtask,completed:boolean)=>void;onDemo:()=>void;onFocus:()=>void;onQuickCapture:(title:string,dueAt:string|null)=>Promise<void>}){
   const today=localDateKey();const todaySeconds=sessions.filter(s=>localDateKey(new Date(s.started_at))===today&&s.status==="completed"&&["pomodoro","deep"].includes(s.mode)).reduce((sum,s)=>sum+s.elapsed_seconds,0);
   const completed=tasks.filter(t=>t.status==="completed").length;const open=tasks.filter(t=>!['completed','cancelled'].includes(t.status));const dueSoon=exams.filter(e=>daysUntil(e.starts_at)>=0).sort((a,b)=>a.starts_at.localeCompare(b.starts_at)).slice(0,2);
   const progress=Math.min(100,todaySeconds/60/settings.daily_goal_minutes*100);
+  const resumeTask=[...tasks].filter(t=>t.resume_point?.trim()).sort((a,b)=>(b.resume_updated_at||"").localeCompare(a.resume_updated_at||""))[0];
   const greeting=new Date().getHours()<12?"Good morning":new Date().getHours()<18?"Good afternoon":"Good evening";
   return <>
     <PageHeading eyebrow={new Intl.DateTimeFormat("en-US",{weekday:"long",month:"long",day:"numeric"}).format(new Date()).toUpperCase()} title={`${greeting}. Ready to make progress?`} description="A clear plan, one focused session at a time." action={<button className="button primary" onClick={onAddTask}><Plus size={16}/> New task</button>}/>
@@ -291,6 +297,16 @@ function Dashboard({tasks,subtasks,subjects,exams,sessions,settings,onNavigate,o
       )}
       <button className="panel-footer-link" onClick={()=>onNavigate("tasks")}>View all tasks <ArrowRight size={14}/></button>
     </section><section className="panel right-panel"><div className="panel-heading"><div><div className="eyebrow">KEEP YOUR MOMENTUM</div><h2>Daily focus</h2></div><div className="soft-icon"><Target size={17}/></div></div><div className="focus-progress"><div className="progress-ring" style={{background:`conic-gradient(var(--mint) ${progress*3.6}deg, var(--surface-3) 0deg)`}}><div className="progress-ring-inner"><strong>{Math.round(progress)}%</strong><span>of goal</span></div></div><div className="focus-progress-copy"><strong>{formatDuration(Math.floor(todaySeconds/60))}</strong><span>of {formatDuration(settings.daily_goal_minutes)} focused</span><p>{progress>=100?"You reached today's goal. Nice work.":"A little consistency adds up."}</p></div></div><div className="goal-tip"><Sparkles size={15}/><span>Try a 25-minute session to get started without overthinking it.</span></div><button className="button secondary full" onClick={onFocus}>Open focus room <ArrowRight size={15}/></button></section></div>
+    <div className="lower-grid">
+      <section className="panel resume-point-card">
+        <div className="panel-heading"><div><div className="eyebrow">PICK UP WHERE YOU LEFT OFF</div><h2>Last stopping point</h2></div><div className="soft-icon"><BookOpen size={17}/></div></div>
+        {resumeTask?<div className="resume-point-content"><strong>{resumeTask.title}</strong><span>{resumeTask.subject_name||resumeTask.category}</span><p>{resumeTask.resume_point}</p><button className="button secondary full" onClick={()=>onEditTask(resumeTask)}>Update stopping point <Pencil size={14}/></button></div>:<div className="compact-empty">Save where you stopped in a task, and it will appear here when you return.</div>}
+      </section>
+      <section className="panel brain-dump-inbox">
+        <div className="panel-heading"><div><div className="eyebrow">CLEAR YOUR HEAD</div><h2>Brain Dump</h2></div><span className="toolbar-count">{brainDumpItems.length} open</span></div>
+        {brainDumpItems.length?brainDumpItems.slice(0,4).map(item=><div className="brain-dump-inbox-row" key={item.id}><span>{item.content}</span><div><button type="button" className="text-button" onClick={()=>onConvertBrainDump(item.id)}>Turn into task</button><button type="button" className="icon-button subtle" onClick={()=>onResolveBrainDump(item.id)} title="Resolve thought"><Check size={15}/></button></div></div>):<div className="compact-empty">Capture a passing thought in Focus Room. It will wait here until you are ready.</div>}
+      </section>
+    </div>
     <div className="lower-grid"><section className="panel"><div className="panel-heading"><div><div className="eyebrow">LOOKING AHEAD</div><h2>Upcoming exams</h2></div><button className="text-button" onClick={()=>onNavigate("exams")}>View all <ArrowRight size={14}/></button></div>{dueSoon.length?dueSoon.map(exam=><div className="exam-preview" key={exam.id}><div className="exam-date"><strong>{new Date(exam.starts_at).getDate()}</strong><span>{new Intl.DateTimeFormat("en-US",{month:"short"}).format(new Date(exam.starts_at))}</span></div><div className="exam-preview-copy"><strong>{exam.title}</strong><span>{exam.subject_name||"General"} · {daysUntil(exam.starts_at)===0?"Today":`${daysUntil(exam.starts_at)} days left`}</span></div><ArrowRight size={15}/></div>):<div className="compact-empty">No upcoming exams. Add one when a date is confirmed.</div>}</section><section className="panel"><div className="panel-heading"><div><div className="eyebrow">YOUR ACADEMIC SPACE</div><h2>Subjects</h2></div><button className="text-button" onClick={()=>onNavigate("subjects")}>Manage <ArrowRight size={14}/></button></div>{subjects.length?subjects.slice(0,4).map(s=><div className="subject-mini" key={s.id}><span className="subject-dot" style={{background:s.color}}/><strong>{s.name}</strong><span>{tasks.filter(t=>t.subject_id===s.id&&!['completed','cancelled'].includes(t.status)).length} open tasks</span></div>):<div className="compact-empty">Your subjects will appear here once added. <button onClick={onAddSubject}>Add your first subject</button></div>}</section></div>
     {!subjects.length&&!tasks.length&&<div className="setup-strip"><div><strong>New to StudyFlow?</strong><span>Load a small sample workspace to see how the planner fits together.</span></div><button className="button secondary small" onClick={onDemo}><Sparkles size={14}/> Explore sample data</button></div>}
   </>;
@@ -370,7 +386,7 @@ function ExamsPage({exams,topics,onAdd,onAddTopic,onToggleTopic}:{exams:Exam[];t
  </>;
 }
 
-function FocusPage({focus,remaining,tasks,sessions,onStart,onPause,onResume,onFinish,onDiscard,onTask,onMode,onDuration}:{focus:FocusState;remaining:number;tasks:Task[];sessions:FocusSession[];onStart:()=>void;onPause:()=>void;onResume:()=>void;onFinish:()=>void;onDiscard:()=>void;onTask:(id:string)=>void;onMode:(mode:string)=>void;onDuration:(minutes:number)=>void}){
+function FocusPage({focus,remaining,tasks,sessions,brainDumpCount,onAddBrainDump,onSaveResumePoint,onStart,onPause,onResume,onFinish,onDiscard,onTask,onMode,onDuration}:{focus:FocusState;remaining:number;tasks:Task[];sessions:FocusSession[];brainDumpCount:number;onAddBrainDump:(content:string)=>Promise<void>;onSaveResumePoint:(taskId:string,note:string)=>Promise<void>;onStart:()=>void;onPause:()=>void;onResume:()=>void;onFinish:()=>void;onDiscard:()=>void;onTask:(id:string)=>void;onMode:(mode:string)=>void;onDuration:(minutes:number)=>void}){
  const elapsed=focus.elapsedSeconds;
  const pct=Math.min(100,elapsed/focus.targetSeconds*100);
  const task=tasks.find(t=>t.id===focus.taskId);
@@ -380,6 +396,14 @@ function FocusPage({focus,remaining,tasks,sessions,onStart,onPause,onResume,onFi
  const [soundProfile,setSoundProfile]=useState<SoundscapeProfile>(()=>{try{const saved=localStorage.getItem("studyflow-soundscape");return SOUNDSCAPES.some(item=>item.id===saved)?saved as SoundscapeProfile:"rain";}catch{return "rain";}});
  const [volume,setVolume]=useState(()=>{try{const saved=localStorage.getItem("studyflow-sound-volume");if(saved===null)return 0.24;const n=Number(saved);return Number.isFinite(n)?Math.min(0.7,Math.max(0,n)):0.24;}catch{return 0.24;}});
  const [audioError,setAudioError]=useState("");
+ const [brainDumpOpen,setBrainDumpOpen]=useState(false);
+ const [brainDraft,setBrainDraft]=useState("");
+ const [brainSaving,setBrainSaving]=useState(false);
+ const [brainDumpError,setBrainDumpError]=useState("");
+ const [resumeDraft,setResumeDraft]=useState(task?.resume_point||"");
+ const [resumeSaving,setResumeSaving]=useState(false);
+ const [resumeError,setResumeError]=useState("");
+ useEffect(()=>{setResumeDraft(task?.resume_point||"");setResumeError("");},[focus.taskId,task?.resume_point]);
  useEffect(()=>()=>{audioRef.current?.stop();audioRef.current=null;},[]);
  function startAmbience(profile=soundProfile){
    try{audioRef.current?.stop();audioRef.current=createSoundscape(profile,volume);setAudioError("");setSoundOn(true);}
@@ -388,6 +412,24 @@ function FocusPage({focus,remaining,tasks,sessions,onStart,onPause,onResume,onFi
  function toggleAmbience(){if(soundOn){audioRef.current?.stop();audioRef.current=null;setSoundOn(false);return;}startAmbience();}
  function chooseAmbience(profile:SoundscapeProfile){setSoundProfile(profile);localStorage.setItem("studyflow-soundscape",profile);if(soundOn)startAmbience(profile);}
  function changeVolume(value:number){const next=Math.min(0.7,Math.max(0,value));setVolume(next);localStorage.setItem("studyflow-sound-volume",String(next));audioRef.current?.setVolume(next);}
+ async function captureBrainDump(event:FormEvent<HTMLFormElement>){
+   event.preventDefault();
+   if(!brainDraft.trim()||brainSaving)return;
+   setBrainSaving(true);
+   setBrainDumpError("");
+   try{await onAddBrainDump(brainDraft.trim());setBrainDraft("");setBrainDumpOpen(false);}
+   catch(error){setBrainDumpError(error instanceof Error?error.message:"Could not save this thought.");}
+   finally{setBrainSaving(false);}
+ }
+ async function saveFocusResumePoint(event:FormEvent<HTMLFormElement>){
+   event.preventDefault();
+   if(!task||resumeSaving)return;
+   setResumeSaving(true);
+   setResumeError("");
+   try{await onSaveResumePoint(task.id,resumeDraft.trim());}
+   catch(error){setResumeError(error instanceof Error?error.message:"Could not save this stopping point.");}
+   finally{setResumeSaving(false);}
+ }
  return <><PageHeading eyebrow="MAKE SPACE TO THINK" title="Focus room" description="A calmer place to do meaningful work. Choose your rhythm, set the atmosphere, and begin."/>
   <div className="focus-layout"><section className={`focus-console ${focus.running?"focus-active":""} ${soundOn?"sound-active":""}`}>
    <div className="focus-room-topline"><span><span className={`focus-live-dot ${focus.running?"live":""}`}/>{focus.running?"SESSION IN PROGRESS":"YOUR PERSONAL FOCUS SPACE"}</span><span>{soundOn?"AMBIENCE ON":"QUIET MODE"}</span></div>
@@ -396,8 +438,23 @@ function FocusPage({focus,remaining,tasks,sessions,onStart,onPause,onResume,onFi
    {focus.needsRecovery&&<div className="recovery-banner"><AlarmClock size={16}/><div><strong>Session interrupted</strong><span>Your verified focus time is {formatClock(elapsed)}. {focus.recoveryGapSeconds?`An additional ${formatClock(focus.recoveryGapSeconds)} could not be verified because the app may have been closed or Windows was asleep. `:""}Resume from here or save the partial session.</span></div><button onClick={onDiscard} aria-label="Dismiss"><X size={16}/></button></div>}
    <div className="timer-stage"><div className="timer-aura"/><div className="timer-halo halo-one"/><div className="timer-halo halo-two"/><svg className="timer-svg" viewBox="0 0 300 300"><circle cx="150" cy="150" r="132" className="timer-track"/><circle cx="150" cy="150" r="132" className="timer-progress" style={{strokeDasharray:829,strokeDashoffset:829*(1-pct/100)}}/></svg><div className="timer-center"><span className="timer-state">{focus.running?"IN THE ZONE":focus.elapsedSeconds>=focus.targetSeconds?"SESSION COMPLETE":focus.elapsedSeconds>0?"SESSION PAUSED":"READY WHEN YOU ARE"}</span><strong>{formatClock(remaining)}</strong><span>{focus.mode==="pomodoro"?"FOCUS SESSION":focus.mode==="deep"?"DEEP WORK":focus.mode==="short"?"SHORT BREAK":"LONG BREAK"}</span></div></div>
    <div className="timer-task-select"><label>FOCUSING ON</label><select value={focus.taskId} onChange={e=>onTask(e.target.value)} disabled={focus.running||focus.elapsedSeconds>0}><option value="">Choose a task (optional)</option>{tasks.map(t=><option value={t.id} key={t.id}>{t.title}</option>)}</select><span>{task?.subject_name||"A session can be meaningful even without a linked task."}</span></div>
+   {task&&<form className="focus-resume-point" onSubmit={saveFocusResumePoint}>
+    <label htmlFor="focus-resume-note">Where did you stop?</label>
+    <textarea id="focus-resume-note" maxLength={1000} rows={2} value={resumeDraft} onChange={event=>setResumeDraft(event.target.value)} placeholder="e.g. Page 42 — finished EPON types, next: compare GPON."/>
+    <div className="focus-resume-footer"><span>{resumeDraft.length}/1000 · Saved on this device</span><button type="submit" className="button secondary small" disabled={resumeSaving}>{resumeSaving?"Saving…":"Save stopping point"}</button></div>
+    {resumeError&&<div className="quick-capture-message error" role="status">{resumeError}</div>}
+   </form>}
    <div className="timer-actions">{focus.running?<button className="button secondary large" onClick={onPause}><span className="pause-icon">Ⅱ</span> Pause</button>:focus.elapsedSeconds>0?<button className="button primary large" onClick={onResume}><ArrowRight size={17}/> Resume</button>:<button className="button primary large" onClick={onStart}><Zap size={17}/> Start focusing</button>}{focus.elapsedSeconds>0&&<button className="button ghost" onClick={onFinish}><Check size={16}/> Finish session</button>}{focus.elapsedSeconds>0&&<button className="button ghost" onClick={onDiscard}><X size={16}/></button>}</div>
-   <div className="focus-reassurance"><ShieldIcon/> Your progress is saved locally when you finish the session.</div>
+   <div className={`focus-brain-dump ${brainDumpOpen?"expanded":""}`}>
+    <button type="button" className="brain-dump-toggle" onClick={()=>setBrainDumpOpen(value=>!value)} aria-expanded={brainDumpOpen}>
+      <MessageSquare size={15}/> Brain Dump <span>Capture a thought without leaving focus</span>{brainDumpCount>0&&<strong>{brainDumpCount}</strong>}
+    </button>
+    {brainDumpOpen&&<form className="brain-dump-capture" onSubmit={captureBrainDump}>
+      <input autoFocus maxLength={2000} value={brainDraft} onChange={event=>setBrainDraft(event.target.value)} placeholder="Something popped into your head? Save it here…"/>
+      <button className="button secondary small" type="submit" disabled={!brainDraft.trim()||brainSaving}>{brainSaving?"Saving…":"Save thought"}</button>
+    </form>}{brainDumpError&&<div className="quick-capture-message error" role="status">{brainDumpError}</div>}
+  </div>
+  <div className="focus-reassurance"><ShieldIcon/> Your progress is saved locally when you finish the session.</div>
   </section>
   <aside className="focus-side">
    <section className="panel ambience-panel">
@@ -468,8 +525,8 @@ function ProfilePage({connectivity,onOpenMusic,onOpenCalendar}:{connectivity:Con
 function Modal({title,onClose,children}:{title:string;onClose:()=>void;children:ReactNode}){return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><div className="modal"><div className="modal-heading"><div><div className="eyebrow">STUDYFLOW WORKSPACE</div><h2>{title}</h2></div><button className="icon-button" onClick={onClose}><X size={18}/></button></div>{children}</div></div>;}
 function FormActions({onCancel,submit="Save"}:{onCancel:()=>void;submit?:string}){return <div className="form-actions"><button type="button" className="button ghost" onClick={onCancel}>Cancel</button><button type="submit" className="button primary">{submit}</button></div>;}
 function TaskForm({subjects,initialTask,onSave,onCancel}:{subjects:Subject[];initialTask?:Task;onSave:(d:Partial<Task>&Pick<Task,"title">)=>void;onCancel:()=>void}){
- const [title,setTitle]=useState(initialTask?.title||"");const [subject,setSubject]=useState(initialTask?.subject_id||"");const [priority,setPriority]=useState<Task["priority"]>(initialTask?.priority||"medium");const [category,setCategory]=useState(initialTask?.category||"Study");const [due,setDue]=useState(initialTask?.due_at?localDateKey(new Date(initialTask.due_at)):"");const [estimate,setEstimate]=useState(String(initialTask?.estimate_minutes||45));const [description,setDescription]=useState(initialTask?.description||"");
- return <form onSubmit={e=>{e.preventDefault();if(title.trim())onSave({title:title.trim(),subject_id:subject||null,priority,category,due_at:due?new Date(`${due}T23:59:00`).toISOString():null,estimate_minutes:Number(estimate),description});}}><label className="form-field"><span>Task name</span><input autoFocus required value={title} onChange={e=>setTitle(e.target.value)} placeholder="What do you need to do?"/></label><div className="form-grid"><label className="form-field"><span>Subject</span><select value={subject} onChange={e=>setSubject(e.target.value)}><option value="">No subject</option>{subjects.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label><label className="form-field"><span>Priority</span><select value={priority} onChange={e=>setPriority(e.target.value as Task["priority"])}><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label><label className="form-field"><span>Category</span><select value={category} onChange={e=>setCategory(e.target.value)}><option>Study</option><option>Assignment</option><option>Revision</option><option>Project</option><option>Exam preparation</option><option>Personal</option></select></label><label className="form-field"><span>Estimated time (minutes)</span><input type="number" min="5" step="5" required value={estimate} onChange={e=>setEstimate(e.target.value)}/></label><label className="form-field full-field"><span>Due date</span><input type="date" value={due} onChange={e=>setDue(e.target.value)}/></label></div><label className="form-field"><span>Notes (optional)</span><textarea value={description} onChange={e=>setDescription(e.target.value)} rows={3} placeholder="Add a little context..."/></label><FormActions onCancel={onCancel} submit={initialTask?"Save changes":"Create task"}/></form>;
+ const [title,setTitle]=useState(initialTask?.title||"");const [subject,setSubject]=useState(initialTask?.subject_id||"");const [priority,setPriority]=useState<Task["priority"]>(initialTask?.priority||"medium");const [category,setCategory]=useState(initialTask?.category||"Study");const [due,setDue]=useState(initialTask?.due_at?localDateKey(new Date(initialTask.due_at)):"");const [estimate,setEstimate]=useState(String(initialTask?.estimate_minutes||45));const [description,setDescription]=useState(initialTask?.description||"");const [resumePoint,setResumePoint]=useState(initialTask?.resume_point||"");
+ return <form onSubmit={e=>{e.preventDefault();if(title.trim())onSave({title:title.trim(),subject_id:subject||null,priority,category,due_at:due?new Date(`${due}T23:59:00`).toISOString():null,estimate_minutes:Number(estimate),description,resume_point:resumePoint.trim()});}}><label className="form-field"><span>Task name</span><input autoFocus required value={title} onChange={e=>setTitle(e.target.value)} placeholder="What do you need to do?"/></label><div className="form-grid"><label className="form-field"><span>Subject</span><select value={subject} onChange={e=>setSubject(e.target.value)}><option value="">No subject</option>{subjects.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label><label className="form-field"><span>Priority</span><select value={priority} onChange={e=>setPriority(e.target.value as Task["priority"])}><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label><label className="form-field"><span>Category</span><select value={category} onChange={e=>setCategory(e.target.value)}><option>Study</option><option>Assignment</option><option>Revision</option><option>Project</option><option>Exam preparation</option><option>Personal</option></select></label><label className="form-field"><span>Estimated time (minutes)</span><input type="number" min="5" step="5" required value={estimate} onChange={e=>setEstimate(e.target.value)}/></label><label className="form-field full-field"><span>Due date</span><input type="date" value={due} onChange={e=>setDue(e.target.value)}/></label></div><label className="form-field"><span>Notes (optional)</span><textarea value={description} onChange={e=>setDescription(e.target.value)} rows={3} placeholder="Add a little context..."/></label><label className="form-field"><span>Where did you stop? (optional)</span><textarea value={resumePoint} onChange={e=>setResumePoint(e.target.value)} rows={2} maxLength={1000} placeholder="e.g. Stopped at page 42 after EPON types..."/></label><FormActions onCancel={onCancel} submit={initialTask?"Save changes":"Create task"}/></form>;
 }
 function SubjectForm({onSave,onCancel}:{onSave:(d:Partial<Subject>&Pick<Subject,"name">)=>void;onCancel:()=>void}){
  const [name,setName]=useState("");const [code,setCode]=useState("");const [instructor,setInstructor]=useState("");const [semester,setSemester]=useState("Current semester");const [color,setColor]=useState("#72b6a2");
