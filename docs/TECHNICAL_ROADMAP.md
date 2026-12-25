@@ -25,6 +25,7 @@
 | src/lib/types.ts | Shared domain types |
 | src/engine/scheduler.js | Task/topic ranking and day/week plan generation |
 | src/engine/focus.js | Timestamp-based elapsed/checkpoint/recovery helpers |
+| src/engine/energy.js | Deterministic daily energy-fit ranking and explainable task suggestions |
 | src/engine/soundscape.js | Locally generated ambience |
 | src/engine/timer-alert.js | Locally generated focus/break completion chime |
 | src/engine/quick-capture.js | Offline Arabic/English task and date parser |
@@ -108,7 +109,6 @@ Before Flowtime/native background timing:
 ### Migration 004 — adaptive planning/rest days (v0.6.0)
 
 Candidate data:
-- daily energy selection (date + level);
 - planned rest/exception dates (date + type + optional note);
 - optional recommendation reason metadata only if needed for explainability.
 
@@ -157,21 +157,21 @@ Manual QA matrix:
 
 ## 6. v0.6.0 sequence — Adaptive Study
 
-### Flowtime — implemented in feature branch
+### Flowtime — merged in PR #14
 - Store mode = flowtime with target_minutes = 0; do not invent a countdown target.
 - Elapsed time is open-ended and the user ends the session manually.
 - Pause/checkpoint/recovery use verified timestamps without clamping to a countdown target.
 - Break suggestion: after 15 minutes, 5 minutes per complete 25-minute focus interval, minimum 5 and maximum 20; user can adjust or dismiss.
 - Automated tests cover no-target elapsed time, checkpoint, recovery, and break-suggestion boundaries.
-- Windows/Android CI and packaged runtime verification remain required before merge.
+- Windows/Android CI builds and tests passed on main; physical-device runtime verification remains outstanding.
 
-### Energy selection
-- Store one optional energy level per local date.
-- Implement rule-based ranking in pure engine module.
-- Energy is suitability, not replacement for task priority/deadline.
-- Include “why this task” reason.
-- Keep critical work visible at Low energy.
-- Compare High/Medium/Low fixtures.
+### Energy selection — implemented on feature branch; CI pending
+- Daily High / Medium / Low choice is stored locally per device date in local storage; no SQLite migration is required.
+- Pure JavaScript ranking scores remaining effort, priority, and deadline urgency with deterministic, documented rules.
+- Critical tasks and tasks due within 48 hours are protected ahead of energy-fit suggestions, including at Low energy.
+- Each suggestion includes a plain-language fit label and explanation.
+- The Dashboard keeps the existing full priorities list; energy suggestions are additive and never mutate the task or calendar.
+- Automated fixtures compare all three levels, critical and near-deadline protection, filtering, reason text, and deterministic ordering.
 
 ### Rescue Mode
 - Generate one small proposal using remaining time and task value.
