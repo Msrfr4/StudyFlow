@@ -1,7 +1,7 @@
 # StudyFlow — Product Requirements
 
-**Status:** v0.5.0 Focus & Flow shipped baseline; later milestones remain proposed  
-**Baseline:** main after v0.5.0 feature merges (commit `c1566a55`)  
+**Status:** v0.5.0 Focus & Flow baseline shipped; v0.6.0 Energy and recovery capabilities are partly merged, with rest-day tracking in progress  
+**Baseline:** main after PR #18 and its documentation updates (commit `77e39c26`)  
 **Planning horizon:** v0.6.0–v0.8.0
 
 This is the product source of truth for the next development cycle. It separates verified current behavior from proposed work. A roadmap item is not shipped until its acceptance criteria pass and the change is merged.
@@ -36,7 +36,7 @@ StudyFlow helps a student decide what to work on, begin with very little frictio
 - Exam dates and exam-topic tracking.
 - Weekly lecture timetable.
 - Daily and seven-day planning, availability windows, busy-time exclusion, priorities, split sessions, breaks, and capacity limits.
-- Daily High / Medium / Low energy selection with deterministic, offline task-fit suggestions and explanations; critical and near-deadline work remains protected (implemented on the current feature branch; CI pending).
+- Daily High / Medium / Low energy selection with deterministic, offline task-fit suggestions and explanations; critical and near-deadline work remains protected (merged in PR #15).
 - Generated schedule proposals can be reviewed before application; native plan application uses a SQLite transaction and preserves locked/manual blocks.
 - Focus timer with Pomodoro, Deep Work, Short Break, and Long Break; 25/40/50/60-minute focus presets; pause/resume; timestamp-based elapsed-time and recovery.
 - A locally generated three-note completion chime for focus and break countdowns. This is an in-app Web Audio alert, not a guaranteed OS alarm when Android is backgrounded or the app is closed.
@@ -52,9 +52,7 @@ StudyFlow helps a student decide what to work on, begin with very little frictio
 ### Not implemented today
 
 - Configurable alert enable/disable, volume and test-sound preferences, plus guaranteed native/background timer notifications.
-- One-click missed-task redistribution with a reviewable preview.
-- Rescue Mode.
-- Planned rest days / exception days in streak calculations.
+- Planned rest days / exception days in streak calculations (in progress on PR #19).
 - Advanced weekly insight recommendations.
 - AI provider integration inside StudyFlow.
 - Muse Connector, MCP server, remote API, or remote control.
@@ -64,7 +62,7 @@ StudyFlow helps a student decide what to work on, begin with very little frictio
 ### Important architectural facts
 
 - SQLite is in each app installation's private application-config storage. Windows and Android currently have separate local databases; there is no cross-device sync.
-- Existing schema migrations are 001 (initial schema), 002 (exam-topic linkage), and 003 (Resume Points and Brain Dump). New schema changes must use new migrations; never edit a shipped migration.
+- Main currently ships migrations 001 (initial schema), 002 (exam-topic linkage), and 003 (Resume Points and Brain Dump); PR #19 adds migration 004 for study-day markers. New schema changes must use new migrations; never edit a shipped migration.
 - Focus live/recovery snapshot is currently stored in local storage, while completed focus sessions are persisted in SQLite.
 - The scheduler is deterministic JavaScript in src/engine/scheduler.js. It proposes work and does not directly mutate the calendar.
 - UI pages and state orchestration are concentrated in src/App.tsx. Extract modules incrementally; do not replace the app shell in one risky rewrite.
