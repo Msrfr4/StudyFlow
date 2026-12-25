@@ -248,6 +248,8 @@ test("exam topics are not replanned after the exam starts", () => {
     existingBlocks: [block({ id: "topic-block", task_id: null, exam_topic_id: "topic-past", starts_at: day + "T13:00:00", ends_at: day + "T13:45:00" })],
   });
   assert.ok(!result.proposals.some(item => item.exam_topic_id === "topic-past"));
+  assert.ok(!result.unscheduledWork.some(item => item.id === "topic-past"));
+  assert.ok(!result.replaceBlockIds.includes("topic-block"));
 });
 
 test("same input and local date/timezone produce a deterministic preview", () => {
