@@ -11,18 +11,51 @@ function localIso(dateKeyValue, hour, minute, second = 0, millisecond = 0) {
   return new Date(year, month - 1, day, hour, minute, second, millisecond).toISOString();
 }
 
-function findDate(text) {
+function weekdayOffset(targetDay, now, forceNext = false) {
+  const offset = (targetDay - now.getDay() + 7) % 7;
+  return forceNext && offset === 0 ? 7 : offset;
+}
+
+function findDate(text, now) {
   const expressions = [
-    { regex: /\bday\s+after\s+tomorrow\b/i, offset: 2 },
-    { regex: /بعد\s+(?:بكرة|بكره|غدا|غداً|غدًا)/i, offset: 2 },
-    { regex: /\btomorrow\b/i, offset: 1 },
+    { regex: /\\bday\\s+after\\s+tomorrow\\b/i, offset: 2 },
+    { regex: /بعد\\s+(?:بكرة|بكره|غدا|غداً|غدًا)/i, offset: 2 },
+    { regex: /\\btomorrow\\b/i, offset: 1 },
     { regex: /بكرة|بكره|غدا|غداً|غدًا/i, offset: 1 },
-    { regex: /\btoday\b|اليوم|النهارده|النهاردة/i, offset: 0 },
+    { regex: /\\btoday\\b|اليوم|النهارده|النهاردة/i, offset: 0 },
   ];
 
   for (const item of expressions) {
     const match = item.regex.exec(text);
     if (match) return { index: match.index, length: match[0].length, offset: item.offset };
+  }
+
+  const englishDays = {
+    sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6,
+  };
+  const englishNext = /\\bnext\\s+(sun(?:day)?|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?)\\b/i.exec(text);
+  if (englishNext) {
+    const targetDay = englishDays[englishNext[1].slice(0, 3).toLowerCase()];
+    return { index: englishNext.index, length: englishNext[0].length, offset: weekdayOffset(targetDay, now, true) };
+  }
+
+  const englishDay = /\\b(sun(?:day)?|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?)\\b/i.exec(text);
+  if (englishDay) {
+    const targetDay = englishDays[englishDay[1].slice(0, 3).toLowerCase()];
+    return { index: englishDay.index, length: englishDay[0].length, offset: weekdayOffset(targetDay, now) };
+  }
+
+  const arabicDays = {
+    الاحد: 0, الاثنين: 1, الثلاثاء: 2, الاربعاء: 3, الخميس: 4, الجمعة: 5, السبت: 6,
+  };
+  const arabicDay = /(?:يوم\\s+)?(الاحد|الاثنين|الثلاثاء|الاربعاء|الخميس|الجمعة|السبت)(?:\\s+(الجاي|القادم))?/i.exec(text);
+  if (arabicDay) {
+    const targetDay = arabicDays[arabicDay[1]];
+    return {
+      index: arabicDay.index,
+      length: arabicDay[0].length,
+      offset: weekdayOffset(targetDay, now, Boolean(arabicDay[2])),
+    };
   }
   return null;
 }
@@ -80,7 +113,7 @@ function parseTimeValue(hour, minute, suffix) {
 export function parseQuickCapture(input, now = new Date()) {
   const source = normalizeDigits(String(input || "").normalize("NFKC"));
   const searchable = source.toLowerCase().replace(/[أإآ]/g, "ا").replace(/ى/g, "ي");
-  const dateMatch = findDate(searchable);
+  const dateMatch = findDate(searchable, now);
   const time = findTime(searchable, Boolean(dateMatch));
   const spans = [];
 
