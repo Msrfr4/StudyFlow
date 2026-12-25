@@ -250,7 +250,7 @@ Requirements:
 Acceptance:
 - Applying replan is atomic; discarding changes nothing.
 - Locked/manual, completed, cancelled, and currently-running blocks are preserved.
-- Existing generated work in the selected range is retained or explicitly moved in the preview, never silently dropped.
+- Only generated study blocks linked to replanned work (and their paired generated breaks) are replaced; unlinked or unrelated generated blocks stay in place and remain busy.
 - Unscheduled work remains visible with its remaining effort.
 - Today-only planning never creates a block in an elapsed time slot.
 - Same inputs/date/timezone produce the same proposal.
