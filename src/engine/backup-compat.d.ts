@@ -1,0 +1,11 @@
+export interface PreparedWorkspaceBackup {
+  application: "StudyFlow";
+  formatVersion: 1;
+  exportedAt?: string;
+  tables: Record<string, unknown[]>;
+  [key: string]: unknown;
+}
+export const REQUIRED_WORKSPACE_BACKUP_TABLES: readonly string[];
+export const OPTIONAL_WORKSPACE_BACKUP_TABLES: readonly string[];
+export const WORKSPACE_BACKUP_TABLES: readonly string[];
+export function prepareWorkspaceBackupForRestore(backup: unknown): PreparedWorkspaceBackup;
