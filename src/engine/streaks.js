@@ -46,7 +46,8 @@ function statusFor(date, studyMap, markerMap, today) {
   if ((studyMap.get(date) || 0) > 0) return "study";
   const marker = markerMap.get(date);
   if (marker) return marker.day_type;
-  return date > today ? "upcoming" : "missed";
+  if (date > today) return "upcoming";
+  return date === today ? "today_open" : "missed";
 }
 
 /**
@@ -94,7 +95,7 @@ export function calculateStudyRhythm({
     .length;
 
   const todayStatus = statusFor(today, studyMap, markerMap, today);
-  const awaitingToday = todayStatus === "missed";
+  const awaitingToday = todayStatus === "today_open";
   let cursor = awaitingToday ? addDays(today, -1) : today;
   const includedReverse = [];
   const maxHistoryDays = 36600;
