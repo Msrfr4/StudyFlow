@@ -14,7 +14,7 @@
     "tauri:build": "tauri build",
     "tauri:android:init": "tauri android init",
     "tauri:android:dev": "tauri android dev",
-    "tauri:android:build": "tauri android build --apk --debug"
+    "tauri:android:build": "tauri android build --apk --debug --target aarch64"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.0.0",
