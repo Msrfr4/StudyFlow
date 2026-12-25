@@ -97,15 +97,15 @@ export function buildMissedWorkReplan({
     if (missedBlock) missedTopicReasons.set(topic.id, "A planned study session was missed");
   }
 
-  const replaceableFutureBlocks = existingBlocks.filter(block =>
+  const generatedStudyBlocksInRange = existingBlocks.filter(block =>
     block.source === "generated" && Number(block.locked) !== 1 &&
-    block.block_type === "study" && isActive(block) && inRange(block) &&
-    validTime(block.starts_at) >= currentNow.getTime()
+    block.block_type === "study" && block.status === "planned" &&
+    isActive(block) && inRange(block)
   );
 
   const taskIds = new Set(missedTaskReasons.keys());
   const topicIds = new Set(missedTopicReasons.keys());
-  for (const block of replaceableFutureBlocks) {
+  for (const block of generatedStudyBlocksInRange) {
     if (block.task_id) taskIds.add(block.task_id);
     if (block.exam_topic_id) topicIds.add(block.exam_topic_id);
   }
@@ -149,13 +149,39 @@ export function buildMissedWorkReplan({
     Number(task.estimate_minutes || 0) - Number(task.actual_minutes || 0) > 0
   );
   const candidateTopics = examTopics.filter(topic => topicIds.has(topic.id) && !topic.completed);
+  const candidateTaskIds = new Set(candidateTasks.map(task => task.id));
+  const candidateTopicIds = new Set(candidateTopics.map(topic => topic.id));
 
-  // Keep an in-progress generated block busy and outside the replacement set.
+  // Only delete generated study blocks whose underlying work is part of this
+  // proposal. Unlinked or otherwise unrelated generated blocks remain busy.
+  const replaceableGeneratedBlocks = generatedStudyBlocksInRange.filter(block =>
+    (block.task_id && candidateTaskIds.has(block.task_id)) ||
+    (block.exam_topic_id && candidateTopicIds.has(block.exam_topic_id))
+  );
+  const replaceableKeys = new Set(replaceableGeneratedBlocks.map(workKey).filter(Boolean));
+  const generatedBreakBlocks = existingBlocks.filter(block => {
+    if (block.source !== "generated" || Number(block.locked) === 1 || block.block_type !== "break" || block.status !== "planned" || !inRange(block)) return false;
+    const start = validTime(block.starts_at);
+    const end = validTime(block.ends_at);
+    return start !== null && end !== null && !(start <= currentNow.getTime() && end > currentNow.getTime());
+  });
+  const replaceBlockIds = [...replaceableGeneratedBlocks, ...generatedBreakBlocks].map(block => block.id);
+
+  // Keep in-progress sessions, completed/non-planned generated records, and
+  // unrelated generated study blocks busy or untouched during regeneration.
   const schedulerBlocks = existingBlocks.map(block => {
     const start = validTime(block.starts_at);
     const end = validTime(block.ends_at);
     const running = start !== null && end !== null && start <= currentNow.getTime() && end > currentNow.getTime();
-    return running && block.source === "generated" ? { ...block, locked: 1 } : block;
+    const unrelatedGeneratedStudy = block.source === "generated" &&
+      block.block_type === "study" && inRange(block) &&
+      !replaceableKeys.has(workKey(block));
+    const protectedGeneratedRecord = block.source === "generated" &&
+      block.block_type === "study" && inRange(block) &&
+      block.status !== "planned";
+    return (running && block.source === "generated") || unrelatedGeneratedStudy || protectedGeneratedRecord
+      ? { ...block, locked: 1 }
+      : block;
   });
 
   const result = generateStudyWeek({
@@ -183,7 +209,7 @@ export function buildMissedWorkReplan({
   const safeProposals = result.proposals.map(block => ({ ...block, id: "replan-" + fingerprint + "-" + block.id }));
   const studyProposals = safeProposals.filter(block => block.block_type === "study");
   const usedProposalIndexes = new Set();
-  const changes = replaceableFutureBlocks.map(block => {
+  const changes = replaceableGeneratedBlocks.map(block => {
     const key = workKey(block);
     const options = studyProposals
       .map((proposal, index) => ({ proposal, index }))
@@ -234,6 +260,7 @@ export function buildMissedWorkReplan({
     newlyScheduled,
     unscheduledWork: result.remainingTasks,
     proposals: safeProposals,
+    replaceBlockIds,
     plannedMinutes: result.plannedMinutes,
     sessionCount: result.sessionCount,
     movedCount: changes.filter(item => item.status === "moved").length,
