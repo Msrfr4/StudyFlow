@@ -183,13 +183,13 @@ export function buildMissedWorkReplan({
   const schedulerBlocks = existingBlocks.map(block => {
     const running = isRunning(block, currentNow);
     const unrelatedGeneratedStudy = block.source === "generated" &&
-      block.block_type === "study" && inRange(block) &&
+      block.block_type === "study" && isActive(block) && inRange(block) &&
       !replaceableKeys.has(workKey(block));
     const protectedGeneratedStudy = block.source === "generated" &&
-      block.block_type === "study" && inRange(block) &&
+      block.block_type === "study" && isActive(block) && inRange(block) &&
       block.status !== "planned";
     const preservedGeneratedBreak = block.source === "generated" &&
-      block.block_type === "break" && inRange(block) &&
+      block.block_type === "break" && isActive(block) && inRange(block) &&
       !replaceableBreakIdsById.has(block.id);
     return (running && block.source === "generated") || unrelatedGeneratedStudy ||
       protectedGeneratedStudy || preservedGeneratedBreak
