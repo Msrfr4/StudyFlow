@@ -21,7 +21,9 @@
 - Added Rescue Mode as a read-only one-step recovery proposal using task value, deadlines, daily energy, and the next free availability window; dismissing it does not mutate the schedule, and it prepares a paused Focus Room timer.
 - Added a preview-first missed-work recovery flow with today / next-seven-days horizons, deterministic reuse of the weekly scheduler, before/after session comparisons, and explicit unscheduled-work reporting.
 - Replan replaces only generated sessions linked to the recovered work and their paired auto-breaks; unrelated/unlinked generated blocks, manual, locked, completed, cancelled, and currently-running blocks remain untouched.
-- Planned Rest / Exception Day markers and continuity-streak logic are in development on `feat/planned-rest-days`; Weekly Insights, AI providers, and Muse remote control remain planned.
+- Added Planned Rest / Exception Day markers, editable notes, a five-week activity grid, and transparent continuity-streak logic; markers preserve existing continuity but never invent focus time or study days (merged in PR #19 with migration 004 and backup compatibility).
+- PR #19 CI passed 108/108 Node tests on Windows and Android, the Windows SQLite migration smoke test, the Windows NSIS installer build, and the Android ARM64 debug APK build. Artifacts: [Windows](https://github.com/Msrfr4/StudyFlow/actions/runs/51827131636) · [Android](https://github.com/Msrfr4/StudyFlow/actions/runs/51827131596).
+- Weekly Insights, AI providers, and Muse remote control remain planned.
 - Physical-device installation, lifecycle, and visual QA remain outstanding before calling this a fully manually verified public release.
 
 ## 0.4.0 — Historical: Google Sign-In, Connectivity Probe & More Soundscapes
