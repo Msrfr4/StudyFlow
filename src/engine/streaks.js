@@ -71,9 +71,13 @@ export function calculateStudyRhythm({
   const studyMap = normalizeStudyDays(studyDays);
   const markerMap = normalizeMarkers(markers);
   const displayDays = Math.max(7, Math.min(70, Math.floor(Number(calendarDays) || 35)));
+  // Keep the upcoming week visible so users can see dates they have marked
+  // for planned rest, while retaining a useful history window.
+  const futureDays = displayDays >= 14 ? 7 : 0;
+  const pastDays = displayDays - futureDays - 1;
   const calendar = [];
-  for (let offset = displayDays - 1; offset >= 0; offset -= 1) {
-    const date = addDays(today, -offset);
+  for (let offset = -pastDays; offset <= futureDays; offset += 1) {
+    const date = addDays(today, offset);
     const status = statusFor(date, studyMap, markerMap);
     calendar.push({
       date,
@@ -84,7 +88,7 @@ export function calculateStudyRhythm({
   }
 
   const studyDaysLast30 = calendar
-    .filter(day => day.status === "study" && day.date >= addDays(today, -29))
+    .filter(day => day.status === "study" && day.date >= addDays(today, -29) && day.date <= today)
     .length;
 
   const todayStatus = statusFor(today, studyMap, markerMap);
@@ -100,8 +104,16 @@ export function calculateStudyRhythm({
     cursor = addDays(cursor, -1);
   }
 
-  const hasRealStudy = includedReverse.some(day => day.status === "study");
-  const includedDays = hasRealStudy ? includedReverse.reverse() : [];
+  // Markers can bridge an existing streak, but cannot start one before
+  // the first verified study day. includedReverse is newest-to-oldest, so
+  // retain only dates through the earliest study day found in this run.
+  let earliestStudyIndex = -1;
+  for (let index = 0; index < includedReverse.length; index += 1) {
+    if (includedReverse[index].status === "study") earliestStudyIndex = index;
+  }
+  const includedDays = earliestStudyIndex >= 0
+    ? includedReverse.slice(0, earliestStudyIndex + 1).reverse()
+    : [];
   const currentStreakDays = includedDays.length;
   const studyDaysInStreak = includedDays.filter(day => day.status === "study").length;
   const restDaysInStreak = includedDays.filter(day => day.status === "rest").length;
