@@ -264,7 +264,7 @@ Requirements:
 - Keep “days studied” and “streak continuity” as separate metrics.
 - An unmarked missed day breaks continuity; never auto-label a missed day as rest.
 - A study record takes precedence over a marker on the same date.
-- An unmarked current day remains open and does not prematurely break yesterday's streak.
+- An unmarked current day is shown as Today open and does not prematurely break yesterday's streak; unmarked past dates are shown as Missed.
 - Allow editing/removal, optional notes, and inspection of the dates included in a streak.
 - Show recent activity and the upcoming seven days in the activity calendar; allow date-picker navigation to any date for editing/removal.
 - Use device-local calendar dates and include markers in workspace backup/restore.
