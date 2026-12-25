@@ -795,3 +795,10 @@ button{transition:transform .16s ease,background .18s ease,border-color .18s eas
  .missed-replan-times{grid-template-columns:1fr}
  .missed-replan-item-title{align-items:flex-start;flex-direction:column;gap:3px}
 }
+
+.missed-replan-retained{display:flex;flex-direction:column;gap:7px;margin-top:12px;padding:10px 11px;border:1px solid var(--border);border-radius:9px;background:var(--surface)}
+.missed-replan-retained>strong{font-size:10px}
+.missed-replan-retained>div{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.missed-replan-retained>div>span{font-size:10px;color:var(--text);min-width:0;overflow-wrap:anywhere}
+.missed-replan-retained small{font-size:9px;color:var(--muted);white-space:nowrap}
+@media(max-width:420px){.missed-replan-retained>div{align-items:flex-start;flex-direction:column;gap:2px}.missed-replan-retained small{white-space:normal}}
