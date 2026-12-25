@@ -45,7 +45,11 @@ The PR workflows produced Windows x64 installer/executable and Android ARM64 deb
 | Timer alert chime scheduling | PASS | Three notes are scheduled with bounded attack/release timing |
 | SQLite migrations v1 + v2 + v3 | PASS | Initial schema, exam-topic linkage, Resume Points and Brain Dump migrations applied successfully in Python SQLite |
 | Exam-topic foreign-key behavior | PASS | Deleting an exam topic clears its optional planned-block reference (`ON DELETE SET NULL`) |
-| Resume Point task cascade | PASS | Deleting a task cascades to its Resume Point row |\n| Brain Dump task reference | PASS | Converted-task reference is optional and uses `ON DELETE SET NULL` |\n| Brain Dump idempotent conversion | PASS | A retry uses the stable target task ID instead of creating a duplicate |\n| Backup compatibility | PASS | Legacy v1 backups normalize missing optional tables; current Resume Point and Brain Dump data are included in backup/restore |\n| Subtask persistence and cascade | PASS | Subtasks can be stored/toggled; deleting a parent task cascades to its subtasks |
+| Resume Point task cascade | PASS | Deleting a task cascades to its Resume Point row |
+| Brain Dump task reference | PASS | Converted-task reference is optional and uses `ON DELETE SET NULL` |
+| Brain Dump idempotent conversion | PASS | A retry uses the stable target task ID instead of creating a duplicate |
+| Backup compatibility | PASS | Legacy v1 backups normalize missing optional tables; current Resume Point and Brain Dump data are included in backup/restore |
+| Subtask persistence and cascade | PASS | Subtasks can be stored/toggled; deleting a parent task cascades to its subtasks |
 | SQLite constraints and seed settings | PASS | Default settings exist and invalid task status is rejected |
 | TypeScript/TSX syntax transpilation | PASS | Source parsed through the installed global TypeScript compiler |
 | Temporary-stub strict type-check | PASS | Local source passed strict checking against temporary host declarations; this is not equivalent to real dependency typings |
