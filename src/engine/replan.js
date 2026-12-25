@@ -182,13 +182,17 @@ export function buildMissedWorkReplan({
   }));
   const safeProposals = result.proposals.map(block => ({ ...block, id: "replan-" + fingerprint + "-" + block.id }));
   const studyProposals = safeProposals.filter(block => block.block_type === "study");
+  const usedProposalIndexes = new Set();
   const changes = replaceableFutureBlocks.map(block => {
     const key = workKey(block);
-    const options = studyProposals.filter(proposal => workKey(proposal) === key);
-    const same = options.find(proposal =>
-      proposal.starts_at === block.starts_at && proposal.ends_at === block.ends_at
+    const options = studyProposals
+      .map((proposal, index) => ({ proposal, index }))
+      .filter(item => workKey(item.proposal) === key && !usedProposalIndexes.has(item.index));
+    const same = options.find(item =>
+      item.proposal.starts_at === block.starts_at && item.proposal.ends_at === block.ends_at
     );
-    const replacement = options[0];
+    const replacement = same || options[0] || null;
+    if (replacement) usedProposalIndexes.add(replacement.index);
     const status = same ? "retained" : replacement ? "moved" : "not_placed";
     return {
       id: block.id,
@@ -196,17 +200,28 @@ export function buildMissedWorkReplan({
       status,
       fromStart: block.starts_at,
       fromEnd: block.ends_at,
-      toStart: status === "retained" ? same.starts_at : replacement?.starts_at ?? null,
-      toEnd: status === "retained" ? same.ends_at : replacement?.ends_at ?? null,
+      toStart: replacement?.proposal.starts_at ?? null,
+      toEnd: replacement?.proposal.ends_at ?? null,
     };
   });
 
-  const previouslyScheduledKeys = new Set(replaceableFutureBlocks.map(workKey).filter(Boolean));
-  const newlyScheduled = missedWork.flatMap(item => {
-    const key = item.kind === "task" ? "task:" + item.id : "topic:" + item.id;
-    if (previouslyScheduledKeys.has(key)) return [];
-    const proposal = studyProposals.find(block => workKey(block) === key);
-    return proposal ? [{ ...item, startsAt: proposal.starts_at, endsAt: proposal.ends_at }] : [];
+  const missedByKey = new Map(missedWork.map(item => [
+    item.kind === "task" ? "task:" + item.id : "topic:" + item.id,
+    item,
+  ]));
+  const newlyScheduled = studyProposals.flatMap((proposal, index) => {
+    if (usedProposalIndexes.has(index)) return [];
+    const key = workKey(proposal);
+    if (!key) return [];
+    const missed = missedByKey.get(key);
+    return [{
+      id: proposal.task_id || proposal.exam_topic_id || key,
+      kind: proposal.exam_topic_id ? "exam_topic" : "task",
+      title: proposal.title,
+      reason: missed?.reason || "Additional session for remaining estimated work",
+      startsAt: proposal.starts_at,
+      endsAt: proposal.ends_at,
+    }];
   });
 
   return {
