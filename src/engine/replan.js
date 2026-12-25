@@ -243,7 +243,8 @@ export function buildMissedWorkReplan({
       .map((proposal, index) => ({ proposal, index }))
       .filter(item => workKey(item.proposal) === key && !usedProposalIndexes.has(item.index));
     const same = options.find(item =>
-      item.proposal.starts_at === block.starts_at && item.proposal.ends_at === block.ends_at
+      validTime(item.proposal.starts_at) === validTime(block.starts_at) &&
+      validTime(item.proposal.ends_at) === validTime(block.ends_at)
     );
     const replacement = same || options[0] || null;
     if (replacement) usedProposalIndexes.add(replacement.index);
