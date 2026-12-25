@@ -80,7 +80,7 @@ export function buildMissedWorkPlan({
   const openTopicIds = new Set(openTopics.map(topic => topic.id));
 
   const missedKeys = new Set();
-  const missedPastBlocks = rangeBlocks.filter(block => {
+  const missedPastBlocks = existingBlocks.filter(block => {
     const { start, end } = blockTime(block);
     return block.source === "generated"
       && block.block_type === "study"
@@ -177,9 +177,9 @@ export function buildMissedWorkPlan({
     movedGroups.set(key, current);
   }
   const oldBlocksByKey = new Map();
-  for (const block of rangeBlocks) {
+  for (const block of existingBlocks) {
     const key = blockKey(block);
-    if (!key || !missedItemKeys.has(key)) continue;
+    if (!key || !missedItemKeys.has(key) || block.source !== "generated" || block.block_type !== "study") continue;
     const current = oldBlocksByKey.get(key) || [];
     current.push(block);
     oldBlocksByKey.set(key, current);
