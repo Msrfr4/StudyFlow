@@ -115,7 +115,7 @@ test("exam topics past their exam cutoff are reported, never scheduled afterward
       estimate_minutes: 60, completed: 0,
     }],
     settings,
-    existingBlocks: [block("past-topic", null, "2026-12-25T15:00:00", "2026-12-25T15:45:00", { exam_topic_id: "topic-old" })],
+    existingBlocks: [block("future-expired-topic", null, "2026-12-25T18:00:00", "2026-12-25T18:45:00", { exam_topic_id: "topic-old" })],
   });
   assert.equal(result.newProposals.filter(item => item.exam_topic_id === "topic-old").length, 0);
   assert.equal(result.unscheduled[0].reason, "exam_passed");
@@ -151,4 +151,33 @@ test("missed work with no available study day remains visible as unscheduled", (
   });
   assert.equal(result.newProposals.filter(item => item.block_type === "study").length, 0);
   assert.ok(result.unscheduled.some(item => item.id === "no-room"));
+});
+
+
+test("completed generated sessions are history, not missed work", () => {
+  const result = buildMissedWorkPlan({
+    now, horizon: "today",
+    tasks: [task("already-done")],
+    settings,
+    existingBlocks: [
+      block("completed-session", "already-done", "2026-12-25T16:00:00", "2026-12-25T16:45:00", { status: "completed" }),
+    ],
+  });
+  assert.equal(result.status, "nothing_to_replan");
+});
+
+test("future sessions for task-locked work are retained during another replan", () => {
+  const lockedTask = task("keep-locked-task", { locked: 1 });
+  const lockedFuture = block("keep-locked-future", "keep-locked-task", "2026-12-25T18:30:00", "2026-12-25T19:15:00");
+  const result = buildMissedWorkPlan({
+    now, horizon: "today",
+    tasks: [task("missed-trigger"), lockedTask],
+    settings,
+    existingBlocks: [
+      block("missed-trigger-old", "missed-trigger", "2026-12-25T16:00:00", "2026-12-25T16:45:00"),
+      lockedFuture,
+    ],
+  });
+  assert.ok(result.retainedBlocks.some(item => item.id === "keep-locked-future"));
+  assert.ok(result.proposals.some(item => item.id === "keep-locked-future"));
 });
