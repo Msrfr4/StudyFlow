@@ -58,7 +58,7 @@ test("an unmarked current day does not prematurely break yesterday's active stre
   });
   assert.equal(result.currentStreakDays, 2);
   assert.equal(result.awaitingToday, true);
-  assert.equal(result.todayStatus, "missed");
+  assert.equal(result.todayStatus, "today_open");
   assert.equal(result.includedDates.at(-1).date, "2026-12-24");
 });
 
