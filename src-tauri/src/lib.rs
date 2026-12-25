@@ -59,7 +59,7 @@ fn apply_generated_plan(app: AppHandle, start_date: String, end_date: String, pr
 
     let transaction = connection.transaction().map_err(|e| e.to_string())?;
     transaction.execute(
-        "DELETE FROM planned_blocks WHERE source='generated' AND locked=0 AND date(starts_at,'localtime') BETWEEN date(?1) AND date(?2)",
+        "DELETE FROM planned_blocks WHERE source='generated' AND locked=0 AND status='planned' AND NOT (datetime(starts_at,'localtime') <= datetime('now','localtime') AND datetime(ends_at,'localtime') > datetime('now','localtime')) AND date(starts_at,'localtime') BETWEEN date(?1) AND date(?2)",
         rusqlite::params![start_date, end_date],
     ).map_err(|e| e.to_string())?;
 
