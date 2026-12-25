@@ -214,3 +214,22 @@ test("completed generated blocks remain reserved when another task is replanned"
   assert.ok(newStudy.length > 0);
   assert.ok(newStudy.every(item => new Date(item.starts_at) >= new Date(completedFuture.ends_at)));
 });
+
+test("an in-progress session for missed work stays fixed and reserved", () => {
+  const activeSession = block("active-session", "active-task", "2026-12-25T17:00:00", "2026-12-25T17:45:00");
+  const result = buildMissedWorkPlan({
+    now, horizon: "today",
+    tasks: [task("active-task")],
+    settings,
+    existingBlocks: [
+      block("older-missed-session", "active-task", "2026-12-25T16:00:00", "2026-12-25T16:45:00"),
+      activeSession,
+    ],
+  });
+  assert.ok(result.retainedBlocks.some(item => item.id === "active-session"));
+  assert.ok(result.proposals.some(item => item.id === "active-session"));
+  const newStudy = result.newProposals.filter(item => item.block_type === "study" && item.task_id === "active-task");
+  assert.ok(newStudy.length > 0);
+  assert.ok(newStudy.every(item => new Date(item.starts_at) >= new Date(activeSession.ends_at)));
+  assert.equal(result.movedItems[0].previous.length, 1);
+});
