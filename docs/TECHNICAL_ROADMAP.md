@@ -1,9 +1,9 @@
 # StudyFlow — Technical Roadmap
 
-**Baseline commit:** c1566a55dc0e47b1517ae5570b136b2a8bdf7ecb (v0.5.0 feature baseline)  
+**Baseline commit:** 999c99b3da7ee17b9404f93543f8813ee5661e71 (main after PR #16)  
 **Current app version:** 0.5.0  
 **Target:** v0.6.0–v0.8.0  
-**Status:** v0.5.0 Focus & Flow is merged; later milestones are engineering plans, not shipped features.
+**Status:** v0.5.0 Focus & Flow is shipped; v0.6.0 Adaptive Study is landing incrementally, with Energy Levels and Rescue Mode merged.
 
 ## 1. Current architecture
 
@@ -26,7 +26,7 @@
 | src/engine/scheduler.js | Task/topic ranking and day/week plan generation |
 | src/engine/focus.js | Timestamp-based elapsed/checkpoint/recovery helpers |
 | src/engine/energy.js | Deterministic daily energy-fit ranking and explainable task suggestions |
-| src/engine/rescue.js | Single-action recovery proposal using current availability and existing busy blocks |
+| src/engine/rescue.js | Single-action recovery proposal using current availability and existing busy blocks |\n| src/engine/missed-replan.js | Reviewable missed-work replan preview using the shared week scheduler |
 | src/engine/soundscape.js | Locally generated ambience |
 | src/engine/timer-alert.js | Locally generated focus/break completion chime |
 | src/engine/quick-capture.js | Offline Arabic/English task and date parser |
@@ -53,6 +53,10 @@
 - PR #12 (Minimal Focus) is merged as `c1566a55`. CI passed 49/49 Node tests on both platforms, verified the installer/APK outputs, and uploaded artifacts:
   - Windows: [51788280464](https://github.com/Msrfr4/StudyFlow/actions/runs/51788280464)
   - Android: [51788280445](https://github.com/Msrfr4/StudyFlow/actions/runs/51788280445)
+- PR #14 (Flowtime) is merged; open-ended focus, checkpoint/recovery behavior, and adjustable break suggestions passed Windows and Android CI.
+- PR #15 (Energy Levels) is merged as `9bf9ac4f`; Windows run [51801958525](https://github.com/Msrfr4/StudyFlow/actions/runs/51801958525) and Android run [51801958490](https://github.com/Msrfr4/StudyFlow/actions/runs/51801958490) passed.
+- PR #16 (Rescue Mode) is merged as `999c99b3`; Windows run [51813239426](https://github.com/Msrfr4/StudyFlow/actions/runs/51813239426) and Android run [51813239429](https://github.com/Msrfr4/StudyFlow/actions/runs/51813239429) passed.
+- The current branch `feat/missed-task-replanning` adds a read-only proposal builder and preview; it is not shipped until its PR passes both platform workflows and merges.
 - These are CI build artifacts, not proof of physical-device installation, packaged-app runtime, or manual visual QA.
 - Workflows still use `npm install`; no package lockfile is committed. Add and review a lockfile before switching both workflows to `npm ci`.
 
