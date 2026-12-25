@@ -33,6 +33,17 @@ assert connection.execute("SELECT COUNT(*) FROM subtasks WHERE task_id = 'task-1
 assert connection.execute("SELECT COUNT(*) FROM task_resume_points WHERE task_id = 'task-1'").fetchone()[0] == 0
 assert connection.execute("SELECT created_task_id FROM brain_dump_items WHERE id = 'dump-1'").fetchone()[0] is None
 assert connection.execute("SELECT COUNT(*) FROM settings").fetchone()[0] >= 5
+connection.execute("INSERT INTO study_day_markers(date, day_type, note) VALUES('2026-12-24', 'rest', 'Recovery day')")
+assert connection.execute("SELECT day_type, note FROM study_day_markers WHERE date = '2026-12-24'").fetchone() == ("rest", "Recovery day")
+connection.execute("UPDATE study_day_markers SET day_type='exception', note='Travel' WHERE date='2026-12-24'")
+assert connection.execute("SELECT day_type, note FROM study_day_markers WHERE date = '2026-12-24'").fetchone() == ("exception", "Travel")
+try:
+    connection.execute("INSERT INTO study_day_markers(date, day_type) VALUES('2026-12-25', 'holiday')")
+except sqlite3.IntegrityError:
+    pass
+else:
+    raise AssertionError("Invalid study day marker type was not rejected")
+
 
 try:
     connection.execute("INSERT INTO tasks(id, title, status) VALUES('invalid-task', 'Invalid', 'unknown')")
