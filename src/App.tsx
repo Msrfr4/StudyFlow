@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ElementType, FormEvent, ReactNode } from "react";
 import QuickCapture from "./features/QuickCapture";
 import {
-  Activity, AlarmClock, ArrowRight, ArrowUpRight, BookOpen, CalendarDays, Maximize2, Minimize2,
+  Activity, AlarmClock, ArrowRight, ArrowUpRight, BookOpen, CalendarDays, Maximize2, Minimize2, RotateCcw,
   Check, CheckCircle2, ChevronDown, Circle, Clock3, Download, Flame,
   GraduationCap, Headphones, LayoutDashboard, Leaf, LifeBuoy, ListChecks, MessageSquare, Moon, MoreHorizontal, Pencil, Plus, Settings2,
   Sparkles, Sun, Target, Trash2, TrendingUp, X, Zap, UserRound, Wifi, WifiOff, ExternalLink, Music,
@@ -22,6 +22,8 @@ import { recommendEnergyTasks } from "./engine/energy.js";
 import type { EnergyLevel, EnergyRecommendation } from "./engine/energy.js";
 import { recommendRescueAction } from "./engine/rescue.js";
 import type { RescueAction, RescueRecommendation } from "./engine/rescue.js";
+import { buildMissedWorkPlan } from "./engine/missed-replan.js";
+import type { MissedReplanHorizon, MissedWorkPlan } from "./engine/missed-replan.js";
 import { playTimerAlert } from "./engine/timer-alert.js";
 import { checkConnectivity, openExternalUrl, validateYouTubeUrl } from "./lib/integrations";
 import type { ConnectivityState } from "./lib/integrations";
@@ -85,6 +87,8 @@ export default function App() {
   const [energyLevel,setEnergyLevel]=useState<EnergyLevel>(()=>readDailyEnergyLevel(localDateKey()));
   const [energyDate,setEnergyDate]=useState(()=>localDateKey());
   const [rescueRecommendation,setRescueRecommendation]=useState<RescueRecommendation|null>(null);
+  const [missedHorizon,setMissedHorizon]=useState<MissedReplanHorizon>("week");
+  const [missedWorkPlan,setMissedWorkPlan]=useState<MissedWorkPlan|null>(null);
   const [modal,setModal]=useState<Modal>(null);
   const [selectedTask,setSelectedTask]=useState<Task|null>(null);
   const [proposal,setProposal]=useState<ScheduleProposal[]>([]);
@@ -106,6 +110,7 @@ export default function App() {
   const navigateMobile=(next:Page)=>{setPage(next);setMoreOpen(false);document.querySelector(".page-scroll")?.scrollTo({top:0});};
 
   const refresh=useCallback(async()=>{
+    setMissedWorkPlan(null);
     const [s,t,st,e,b,l,h,f,a,prefs,dumps]=await Promise.all([listSubjects(),listTasks(),listSubtasks(),listExams(),listBlocks(),listLectures(),listHabits(),listFocusSessions(),getAnalytics(),getSettings(),listBrainDumpItems()]);
     const topicRows=await Promise.all(e.map(exam=>listExamTopics(exam.id)));
     setExamTopics(Object.fromEntries(e.map((exam,index)=>[exam.id,topicRows[index]])));
@@ -168,6 +173,41 @@ export default function App() {
       energyLevel,
     });
     setRescueRecommendation(recommendation);
+  }
+  function handleGenerateMissedReplan(horizon:MissedReplanHorizon=missedHorizon){
+    setMissedHorizon(horizon);
+    const topicWork=exams.flatMap(exam=>{
+      const topics=examTopics[exam.id]||[];
+      const work=topics.length?topics.filter(topic=>!topic.completed):[{id:`exam-prep-${exam.id}`,exam_id:exam.id,title:"General preparation",estimate_minutes:exam.preparation_minutes,difficulty:exam.difficulty,importance:exam.importance,completed:0,virtual:true}];
+      return work.map(topic=>({...topic,exam_title:exam.title,exam_starts_at:exam.starts_at,subject_id:exam.subject_id}));
+    });
+    setProposal([]);
+    setDailySummaries([]);
+    setProposalNote("");
+    setMissedWorkPlan(buildMissedWorkPlan({
+      now:new Date(now),
+      horizon,
+      tasks:currentTasks,
+      examTopics:topicWork,
+      settings,
+      lectures,
+      existingBlocks:blocks,
+    }));
+  }
+  async function handleApplyMissedReplan(){
+    const plan=missedWorkPlan;
+    if(!plan||plan.status!=="ready"||!plan.newProposals.some(block=>block.block_type==="study"))return;
+    if(plan.newProposals.some(block=>block.block_type==="study"&&new Date(block.starts_at).getTime()<=Date.now())){
+      handleGenerateMissedReplan(plan.horizon);
+      setProposalNote("The preview was refreshed because a proposed start time had passed. Review the updated times before applying.");
+      return;
+    }
+    await applyGeneratedBlocks(plan.startDate,plan.endDate,plan.proposals);
+    setMissedWorkPlan(null);
+    setProposal([]);
+    setDailySummaries([]);
+    setProposalNote("Your missed-work replan has been saved. Existing manual and locked blocks were preserved.");
+    await refresh();
   }
   function handleUseRescue(action:RescueAction){
     setBreakSuggestion(null);
@@ -232,9 +272,10 @@ export default function App() {
   function discardFocus(){setBreakSuggestion(null);setFocus({taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null});}
 
   async function generatePlan(date=planningDate){
+    setMissedWorkPlan(null);
     setPlanningDate(date);
     const existing=blocks.filter(b=>localDateKey(new Date(b.starts_at))===date);
-    const {availability,busyBlocks}=buildAvailability(date,settings,lectures,existing.filter(b=>b.locked===1||b.source!=="generated"),[]);
+    const {availability,busyBlocks}=buildAvailability(date,settings,lectures,existing.filter(b=>b.locked===1||b.source!=="generated"||b.status==="completed"),[]);
     const topicWork=exams.filter(exam=>new Date(exam.starts_at).getTime()>=new Date(`${date}T00:00:00`).getTime()).flatMap(exam=>{
       const topics=examTopics[exam.id]||[];
       const work=topics.length?topics.filter(topic=>!topic.completed):[{id:`exam-prep-${exam.id}`,exam_id:exam.id,title:"General preparation",estimate_minutes:exam.preparation_minutes,difficulty:exam.difficulty,importance:exam.importance,completed:0,virtual:true}];
@@ -244,6 +285,7 @@ export default function App() {
     setProposal(result.proposals);setProposalNote(result.proposals.length?`${formatDuration(result.plannedMinutes)} planned across ${result.sessionCount} focus sessions. ${result.remainingTasks.length?`${result.remainingTasks.length} task or exam topic(s) still need time.`:"All selected work fits."}`:"No study sessions could be placed. Check your availability and unfinished tasks.");
   }
   async function generateWeekPlan(startDate=planningDate){
+    setMissedWorkPlan(null);
     setPlanningDate(startDate);
     const topicWork=exams.flatMap(exam=>{
       const topics=examTopics[exam.id]||[];
@@ -263,7 +305,7 @@ export default function App() {
     setProposalNote(planningMode==="week"?"Your weekly study plan has been saved to the calendar.":"Your study plan has been saved to the calendar.");
     await refresh();
   }
-  async function updateSettings(key:string,value:string){await setSetting(key,value);setSettings(await getSettings());}
+  async function updateSettings(key:string,value:string){setMissedWorkPlan(null);await setSetting(key,value);setSettings(await getSettings());}
   async function handleOpenMusic(url?:string){await openExternalUrl(url?validateYouTubeUrl(url):"https://music.youtube.com/");}
   async function handleOpenCalendar(){await openExternalUrl("https://calendar.google.com/");}
   async function handleExport(){
@@ -296,7 +338,7 @@ export default function App() {
       </header>
       <div className="page-scroll">
         {page==="dashboard"&&<Dashboard tasks={tasks} subtasks={subtasks} subjects={subjects} exams={exams} sessions={sessions} settings={settings} energyLevel={energyLevel} energyRecommendations={energyRecommendations} onEnergyLevelChange={handleEnergyLevelChange} rescueRecommendation={rescueRecommendation} onGenerateRescue={handleGenerateRescue} onDismissRescue={()=>setRescueRecommendation(null)} onUseRescue={handleUseRescue} brainDumpItems={brainDumpItems} onResolveBrainDump={handleResolveBrainDump} onConvertBrainDump={handleConvertBrainDump} onNavigate={setPage} onAddTask={openNewTask} onEditTask={openEditTask} onDeleteSubtask={handleDeleteSubtask} onAddSubject={()=>setModal("subject")} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDemo={handleCreateDemo} onFocus={()=>setPage("focus")} onQuickCapture={handleQuickCapture}/>}
-        {page==="planner"&&<Planner tasks={currentTasks} settings={settings} blocks={blocks} proposals={proposal} note={proposalNote} date={planningDate} mode={planningMode} dailySummaries={dailySummaries} onModeChange={mode=>{setPlanningMode(mode);setProposal([]);setDailySummaries([]);setProposalNote("");}} onDateChange={date=>{setPlanningDate(date);setProposal([]);setDailySummaries([]);setProposalNote("");}} onGenerate={date=>planningMode==="week"?generateWeekPlan(date||planningDate):generatePlan(date)} onApply={applyPlan} onClear={()=>{setProposal([]);setDailySummaries([]);setProposalNote("");}}/>}
+        {page==="planner"&&<Planner tasks={currentTasks} settings={settings} blocks={blocks} proposals={proposal} note={proposalNote} date={planningDate} mode={planningMode} dailySummaries={dailySummaries} missedWorkPlan={missedWorkPlan} missedHorizon={missedHorizon} onMissedHorizonChange={horizon=>{setMissedHorizon(horizon);setMissedWorkPlan(null);}} onGenerateMissed={handleGenerateMissedReplan} onApplyMissed={handleApplyMissedReplan} onDiscardMissed={()=>setMissedWorkPlan(null)} onModeChange={mode=>{setPlanningMode(mode);setProposal([]);setMissedWorkPlan(null);setDailySummaries([]);setProposalNote("");}} onDateChange={date=>{setPlanningDate(date);setProposal([]);setMissedWorkPlan(null);setDailySummaries([]);setProposalNote("");}} onGenerate={date=>planningMode==="week"?generateWeekPlan(date||planningDate):generatePlan(date)} onApply={applyPlan} onClear={()=>{setProposal([]);setMissedWorkPlan(null);setDailySummaries([]);setProposalNote("");}}/>}
         {page==="calendar"&&<CalendarPage blocks={blocks} lectures={lectures} onAddLecture={()=>setModal("lecture")}/>}
         {page==="tasks"&&<TasksPage tasks={tasks} subtasks={subtasks} subjects={subjects} search={search} onSearch={setSearch} onAdd={openNewTask} onEdit={openEditTask} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDeleteSubtask={handleDeleteSubtask} onDelete={async id=>{if(confirm("Delete this task and all of its steps?")){await deleteTask(id);await refresh();}}}/>}
         {page==="subjects"&&<SubjectsPage subjects={subjects} tasks={tasks} onAdd={()=>setModal("subject")} onDelete={async id=>{if(confirm("Delete this subject? Related tasks will remain but become unassigned.")){await deleteSubject(id);await refresh();}}}/>}
@@ -448,7 +490,7 @@ function SubjectsPage({subjects,tasks,onAdd,onDelete}:{subjects:Subject[];tasks:
  </>;
 }
 
-function Planner({tasks,settings,blocks,proposals,note,date,mode,dailySummaries,onModeChange,onDateChange,onGenerate,onApply,onClear}:{tasks:Task[];settings:Settings;blocks:PlannedBlock[];proposals:ScheduleProposal[];note:string;date:string;mode:"day"|"week";dailySummaries:{date:string;plannedMinutes:number;sessionCount:number;unscheduledMinutes:number}[];onModeChange:(mode:"day"|"week")=>void;onDateChange:(date:string)=>void;onGenerate:(date?:string)=>void;onApply:()=>void;onClear:()=>void}){
+function Planner({tasks,settings,blocks,proposals,note,date,mode,dailySummaries,missedWorkPlan,missedHorizon,onMissedHorizonChange,onGenerateMissed,onApplyMissed,onDiscardMissed,onModeChange,onDateChange,onGenerate,onApply,onClear}:{tasks:Task[];settings:Settings;blocks:PlannedBlock[];proposals:ScheduleProposal[];note:string;date:string;mode:"day"|"week";dailySummaries:{date:string;plannedMinutes:number;sessionCount:number;unscheduledMinutes:number}[];missedWorkPlan:MissedWorkPlan|null;missedHorizon:MissedReplanHorizon;onMissedHorizonChange:(horizon:MissedReplanHorizon)=>void;onGenerateMissed:(horizon?:MissedReplanHorizon)=>void;onApplyMissed:()=>void;onDiscardMissed:()=>void;onModeChange:(mode:"day"|"week")=>void;onDateChange:(date:string)=>void;onGenerate:(date?:string)=>void;onApply:()=>void;onClear:()=>void}){
  const endDate=mode==="week"?dateAfter(date,6):date;
  const rangeBlocks=blocks.filter(b=>localDateKey(new Date(b.starts_at))>=date&&localDateKey(new Date(b.starts_at))<=endDate);
  const dayBlocks=rangeBlocks.filter(b=>localDateKey(new Date(b.starts_at))===date).sort((a,b)=>a.starts_at.localeCompare(b.starts_at));
@@ -466,6 +508,55 @@ function Planner({tasks,settings,blocks,proposals,note,date,mode,dailySummaries,
     {mode==="week"&&<span className="planner-range-label">{formatDate(date,{month:"short",day:"numeric"})} — {formatDate(endDate,{month:"short",day:"numeric",year:"numeric"})}</span>}
   </div>
   <div className="planner-intro"><div className="planner-intro-icon"><Sparkles size={19}/></div><div><strong>{mode==="week"?"A balanced week, built around your real capacity.":"Your schedule, based on your real capacity."}</strong><span>{mode==="week"?"StudyFlow carries unfinished task and exam-topic time forward across the week, so one session is not planned twice.":"StudyFlow ranks unfinished work by urgency and importance, then places sessions around your existing commitments."}</span></div></div>
+  <section className="panel missed-replan-panel" aria-labelledby="missed-replan-heading">
+    <div className="missed-replan-header">
+      <div className="missed-replan-icon"><RotateCcw size={18}/></div>
+      <div className="missed-replan-copy">
+        <div className="eyebrow">WHEN PLANS CHANGE</div>
+        <h2 id="missed-replan-heading">Replan missed work</h2>
+        <p>Move unfinished sessions that have already passed into time you still have. Your fixed commitments stay put.</p>
+      </div>
+      <div className="missed-replan-controls">
+        <div className="planning-mode-switch" role="group" aria-label="Missed work replan horizon">
+          <button className={missedHorizon==="today"?"selected":""} onClick={()=>onMissedHorizonChange("today")}>Today</button>
+          <button className={missedHorizon==="week"?"selected":""} onClick={()=>onMissedHorizonChange("week")}>Next 7 days</button>
+        </div>
+        <button className="button secondary" onClick={()=>onGenerateMissed(missedHorizon)}><RotateCcw size={14}/> Preview replan</button>
+      </div>
+    </div>
+    {missedWorkPlan&&<div className="missed-replan-preview">
+      <div className="missed-replan-summary">
+        <div><strong>{missedWorkPlan.missedCount}</strong><span>missed items</span></div>
+        <div><strong>{missedWorkPlan.movedItems.length}</strong><span>with new times</span></div>
+        <div><strong>{missedWorkPlan.retainedCount}</strong><span>auto blocks kept</span></div>
+        <div><strong>{missedWorkPlan.unscheduled.length}</strong><span>still need time</span></div>
+      </div>
+      <p className="missed-replan-note"><Sparkles size={14}/>{missedWorkPlan.message}</p>
+      {missedWorkPlan.movedItems.length>0&&<div className="missed-replan-list">
+        <div className="missed-replan-list-heading">Proposed new times</div>
+        {missedWorkPlan.movedItems.map(item=><article className="missed-replan-item" key={item.kind+":"+item.id}>
+          <div className="missed-replan-item-title"><strong>{item.title}</strong><span>{item.kind==="exam_topic"?"Exam topic":"Task"} · {formatDuration(item.plannedMinutes)} planned</span></div>
+          <div className="missed-replan-times">
+            <div><small>Before</small><span>{item.previous.length?item.previous.map(slot=>`${formatDate(slot.starts_at,{month:"short",day:"numeric"})} · ${formatTime(slot.starts_at)}–${formatTime(slot.ends_at)}`).join(" · "):"Not previously scheduled"}</span></div>
+            <div><small>After</small><span>{item.next.map(slot=>`${formatDate(slot.starts_at,{month:"short",day:"numeric"})} · ${formatTime(slot.starts_at)}–${formatTime(slot.ends_at)}`).join(" · ")}</span></div>
+          </div>
+        </article>)}
+      </div>}
+      {missedWorkPlan.retainedBlocks.length>0&&<div className="missed-replan-retained">
+        <strong>Stays as planned</strong>
+        {missedWorkPlan.retainedBlocks.slice(0,5).map(block=><div key={block.id}><span>{block.title}</span><small>{formatDate(block.starts_at,{month:"short",day:"numeric"})} · {formatTime(block.starts_at)}–{formatTime(block.ends_at)}</small></div>)}
+        {missedWorkPlan.retainedBlocks.length>5&&<small>And {missedWorkPlan.retainedBlocks.length-5} more scheduled blocks will stay in place.</small>}
+      </div>}
+      {missedWorkPlan.unscheduled.length>0&&<div className="missed-replan-unscheduled">
+        <strong>Still needs attention</strong>
+        {missedWorkPlan.unscheduled.map(item=><div key={item.kind+":"+item.id}><span>{item.title} · {formatDuration(item.remainingMinutes)} left</span><small>{item.explanation}</small></div>)}
+      </div>}
+      <div className="missed-replan-foot">
+        <span>Manual and locked blocks are never moved. Discarding this preview changes nothing.</span>
+        <div><button className="button ghost" onClick={onDiscardMissed}>Discard preview</button>{missedWorkPlan.status==="ready"&&missedWorkPlan.newProposals.some(item=>item.block_type==="study")&&<button className="button primary" onClick={onApplyMissed}><Check size={14}/> Apply replan</button>}</div>
+      </div>
+    </div>}
+  </section>
   <div className="planner-grid"><section className="panel planner-settings"><div className="panel-heading"><div><div className="eyebrow">YOUR CAPACITY</div><h2>Planning inputs</h2></div><div className="soft-icon"><Clock3 size={17}/></div></div><div className="capacity-stat"><span>Available window</span><strong>{settings.availability_start} – {settings.availability_end}</strong></div><div className="capacity-stat"><span>Daily study limit</span><strong>{formatDuration(settings.daily_goal_minutes)}</strong></div><div className="capacity-stat"><span>Focus session length</span><strong>{settings.preferred_session_minutes} minutes</strong></div><div className="capacity-stat"><span>Break between sessions</span><strong>{settings.short_break_minutes} minutes</strong></div><div className="capacity-note"><CheckCircle2 size={15}/> Locked and manually scheduled events are preserved.</div><button className="button secondary full" onClick={()=>onGenerate(date)}>Recalculate {mode==="week"?"week":"day"} <ArrowRight size={15}/></button></section>
   <section className="panel generated-panel"><div className="panel-heading"><div><div className="eyebrow">{proposals.length?"PROPOSED SCHEDULE":mode==="week"?"WEEK AT A GLANCE":date===localDateKey()?"TODAY'S SCHEDULE":"SELECTED DAY"}</div><h2>{proposals.length?"Review your plan":mode==="week"?"Your seven-day rhythm":`${formatDate(date)} study blocks`}</h2></div><span className="toolbar-count">{planned.filter(b=>b.block_type==="study").length} study blocks</span></div>
    {note&&<div className="planner-note"><Sparkles size={15}/>{note}</div>}

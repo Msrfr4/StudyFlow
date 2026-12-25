@@ -46,6 +46,8 @@ export function generateStudyPlan(input: {
   breakMinutes?: number;
   maxDailyMinutes?: number;
   minSessionMinutes?: number;
+  ignoreExpiredDeadlines?: boolean;
+  notBefore?: Date | string | null;
 }): ScheduleResult;
 export function buildAvailability(date: string, settings: Settings, lectures?: Lecture[], existingBlocks?: PlannedBlock[], events?: BusyBlock[]): { availability: AvailabilitySlot[]; busyBlocks: BusyBlock[] };
 
@@ -74,4 +76,6 @@ export function generateStudyWeek(input: {
   settings: Settings;
   lectures?: Lecture[];
   existingBlocks?: PlannedBlock[];
+  notBefore?: Date | string | null;
+  ignoreExpiredDeadlines?: boolean;
 }): WeeklyScheduleResult;

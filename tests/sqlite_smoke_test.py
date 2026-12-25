@@ -28,6 +28,33 @@ connection.execute("INSERT INTO planned_blocks(id, title, exam_topic_id, starts_
 connection.execute("DELETE FROM exam_topics WHERE id = 'topic-1'")
 assert connection.execute("SELECT exam_topic_id FROM planned_blocks WHERE id = 'block-1'").fetchone()[0] is None
 
+# Applying a regenerated plan must not erase completed history, manual events, or locks.
+connection.executemany(
+    "INSERT INTO planned_blocks(id, title, starts_at, ends_at, status, locked, source) VALUES(?, ?, ?, ?, ?, ?, ?)",
+    [
+        ("replan-planned", "Replace me", "2026-12-25T16:00:00Z", "2026-12-25T16:45:00Z", "planned", 0, "generated"),
+        ("replan-completed", "Keep completed history", "2026-12-25T17:00:00Z", "2026-12-25T17:45:00Z", "completed", 0, "generated"),
+        ("replan-locked", "Keep locked block", "2026-12-25T18:00:00Z", "2026-12-25T18:45:00Z", "planned", 1, "generated"),
+        ("replan-manual", "Keep manual block", "2026-12-25T19:00:00Z", "2026-12-25T19:45:00Z", "planned", 0, "manual"),
+    ],
+)
+connection.execute(
+    "DELETE FROM planned_blocks WHERE source='generated' AND locked=0 AND status='planned' "
+    "AND date(starts_at,'localtime') BETWEEN date('2026-12-25') AND date('2026-12-25')"
+)
+remaining_replan_blocks = {
+    row[0]: row[1]
+    for row in connection.execute(
+        "SELECT id, status FROM planned_blocks WHERE id LIKE 'replan-%'"
+    )
+}
+assert "replan-planned" not in remaining_replan_blocks
+assert remaining_replan_blocks == {
+    "replan-completed": "completed",
+    "replan-locked": "planned",
+    "replan-manual": "planned",
+}
+
 connection.execute("DELETE FROM tasks WHERE id = 'task-1'")
 assert connection.execute("SELECT COUNT(*) FROM subtasks WHERE task_id = 'task-1'").fetchone()[0] == 0
 assert connection.execute("SELECT COUNT(*) FROM task_resume_points WHERE task_id = 'task-1'").fetchone()[0] == 0
@@ -41,4 +68,4 @@ except sqlite3.IntegrityError:
 else:
     raise AssertionError("Invalid task status was not rejected by the schema")
 
-print("PASS: migrations, default settings, task resume-point cascade, Brain Dump task reference, subtask cascade, exam-topic SET NULL, task status constraint")
+print("PASS: migrations, default settings, task resume-point cascade, Brain Dump task reference, subtask cascade, exam-topic SET NULL, task status constraint, generated-plan history preservation")

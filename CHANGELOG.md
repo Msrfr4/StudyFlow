@@ -14,12 +14,13 @@
 ## Unreleased — Adaptive Study
 
 - Merged open-ended Flowtime focus mode into main: elapsed time is recorded without a countdown target or automatic stop, with timestamp-based pause/checkpoint/recovery and an optional adjustable break suggestion.
-- Added daily High / Medium / Low energy selection to the Dashboard, saved locally for the current device date.
+- Added daily High / Medium / Low energy selection to the Dashboard, saved locally for the current device date (merged in PR #15; Windows and Android CI passed).
 - Added deterministic, explainable recommendations based on task priority, deadline urgency, and remaining estimated effort; critical and tasks due within 48 hours remain protected at every energy level.
 - Kept energy recommendations additive: they do not change task data, schedule blocks, or existing priority lists.
 - Added unit tests for energy-level ranking differences, urgent-task protection, filtering, explanations, and deterministic output.
-- Added Rescue Mode as a read-only one-step recovery proposal using task value, deadlines, daily energy, and the next free availability window; dismissing it does not mutate the schedule, and it prepares a paused Focus Room timer.
-- Missed-task replanning, rest days, Weekly Insights, AI providers, and Muse remote control remain planned. See the roadmap for sequencing.
+- Added Rescue Mode as a read-only one-step recovery proposal using task value, deadlines, daily energy, and the next free availability window; dismissing it does not mutate the schedule, and it prepares a paused Focus Room timer (merged in PR #16; Windows and Android CI passed).
+- Added the first implementation slice of reviewable missed-work replanning on `feat/missed-task-replanning`: today/7-day preview, retained future generated blocks, current-time cutoff, unscheduled reasons, and Apply/Discard separation. PR CI and merge are pending.
+- Planned rest days, Weekly Insights, AI providers, and Muse remote control remain planned. Missed-task replanning is in progress and remains unshipped until its PR passes Windows/Android CI and merges. See the roadmap for sequencing.
 - Physical-device installation, lifecycle, and visual QA remain outstanding before calling this a fully manually verified public release.
 
 ## 0.4.0 — Historical: Google Sign-In, Connectivity Probe & More Soundscapes

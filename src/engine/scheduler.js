@@ -67,7 +67,7 @@ function subtractBusy(slots, busy) {
  * availability and around fixed busy blocks. It accepts normal tasks and unfinished
  * exam topics, but never mutates the calendar itself.
  */
-export function generateStudyPlan({ date, tasks, examTopics = [], availability, busyBlocks = [], sessionMinutes = 45, breakMinutes = 10, maxDailyMinutes = 180, minSessionMinutes = 20 }) {
+export function generateStudyPlan({ date, tasks, examTopics = [], availability, busyBlocks = [], sessionMinutes = 45, breakMinutes = 10, maxDailyMinutes = 180, minSessionMinutes = 20, ignoreExpiredDeadlines = false, notBefore = null }) {
   if (!date || !Array.isArray(tasks) || !Array.isArray(examTopics) || !Array.isArray(availability)) {
     throw new Error("A date, tasks, exam topics, and availability are required.");
   }
@@ -77,7 +77,12 @@ export function generateStudyPlan({ date, tasks, examTopics = [], availability, 
   const freeSlots = subtractBusy(normalizedAvailability, normalizedBusy).sort((a, b) => a.start - b.start);
 
   const taskQueue = tasks.filter(task => !["completed", "cancelled"].includes(task.status))
-    .map(task => ({ ...task, kind: "task", remaining: Math.max(0, Number(task.estimate_minutes || 0) - Number(task.actual_minutes || 0)), score: scoreTask(task, now), dueSort: task.due_at || "9999", deadlineAt: deadlineOnDate(task.due_at, date) }))
+    .map(task => {
+      const due = task.due_at ? new Date(task.due_at) : null;
+      const cutoff = ignoreExpiredDeadlines && notBefore ? new Date(notBefore) : now;
+      const deadlineAt = due && Number.isFinite(due.getTime()) && due <= cutoff ? null : deadlineOnDate(task.due_at, date);
+      return { ...task, kind: "task", remaining: Math.max(0, Number(task.estimate_minutes || 0) - Number(task.actual_minutes || 0)), score: scoreTask(task, now), dueSort: task.due_at || "9999", deadlineAt };
+    })
     .filter(task => task.remaining > 0);
 
   const topicQueue = examTopics.filter(item => !item.completed)
@@ -188,6 +193,9 @@ function addCalendarDays(date, offset) {
   value.setDate(value.getDate() + offset);
   return dateKeyFromLocal(value);
 }
+function clockFromLocal(value) {
+  return `${String(value.getHours()).padStart(2, "0")}:${String(value.getMinutes()).padStart(2, "0")}`;
+}
 
 /**
  * Builds a multi-day plan while carrying task and exam-topic progress forward.
@@ -202,6 +210,8 @@ export function generateStudyWeek({
   settings,
   lectures = [],
   existingBlocks = [],
+  notBefore = null,
+  ignoreExpiredDeadlines = false,
 }) {
   if (!startDate || !Array.isArray(tasks) || !Array.isArray(examTopics) || !settings) {
     throw new Error("A start date, tasks, exam topics, and study settings are required.");
@@ -231,13 +241,25 @@ export function generateStudyWeek({
       .map(topic => ({ ...topic, estimate_minutes: topic.remainingMinutes }));
 
     const dayBlocks = existingBlocks.filter(block => dateKeyFromLocal(new Date(block.starts_at)) === date);
-    const { availability, busyBlocks } = buildAvailability(
+    const { availability: baseAvailability, busyBlocks } = buildAvailability(
       date,
       settings,
       lectures,
-      dayBlocks.filter(block => Number(block.locked) === 1 || block.source !== "generated"),
+      dayBlocks.filter(block => Number(block.locked) === 1 || block.source !== "generated" || block.status === "completed"),
       [],
     );
+    let availability = baseAvailability;
+    if (offset === 0 && notBefore) {
+      const cutoff = new Date(notBefore);
+      if (Number.isFinite(cutoff.getTime()) && dateKeyFromLocal(cutoff) === date) {
+        const roundedCutoff = new Date(Math.ceil(cutoff.getTime() / 60000) * 60000);
+        availability = baseAvailability.map(slot => {
+          const slotStart = at(date, slot.start);
+          const start = roundedCutoff > slotStart ? roundedCutoff : slotStart;
+          return { ...slot, start: clockFromLocal(start) };
+        }).filter(slot => at(date, slot.end) > at(date, slot.start));
+      }
+    }
 
     const result = generateStudyPlan({
       date,
@@ -248,6 +270,8 @@ export function generateStudyWeek({
       sessionMinutes: settings.preferred_session_minutes || 45,
       breakMinutes: settings.short_break_minutes || 10,
       maxDailyMinutes: settings.daily_goal_minutes || 180,
+      ignoreExpiredDeadlines,
+      notBefore,
     });
 
     for (const block of result.proposals) {

@@ -1,9 +1,9 @@
 # StudyFlow — Technical Roadmap
 
-**Baseline commit:** c1566a55dc0e47b1517ae5570b136b2a8bdf7ecb (v0.5.0 feature baseline)  
+**Baseline commit:** 999c99b3da7ee17b9404f93543f8813ee5661e71 (main after PR #16)  
 **Current app version:** 0.5.0  
 **Target:** v0.6.0–v0.8.0  
-**Status:** v0.5.0 Focus & Flow is merged; later milestones are engineering plans, not shipped features.
+**Status:** v0.5.0 Focus & Flow is shipped; v0.6.0 Adaptive Study is landing incrementally, with Energy Levels and Rescue Mode merged.
 
 ## 1. Current architecture
 
@@ -27,6 +27,7 @@
 | src/engine/focus.js | Timestamp-based elapsed/checkpoint/recovery helpers |
 | src/engine/energy.js | Deterministic daily energy-fit ranking and explainable task suggestions |
 | src/engine/rescue.js | Single-action recovery proposal using current availability and existing busy blocks |
+| src/engine/missed-replan.js | Reviewable missed-work replan preview using the shared week scheduler |
 | src/engine/soundscape.js | Locally generated ambience |
 | src/engine/timer-alert.js | Locally generated focus/break completion chime |
 | src/engine/quick-capture.js | Offline Arabic/English task and date parser |
@@ -53,6 +54,10 @@
 - PR #12 (Minimal Focus) is merged as `c1566a55`. CI passed 49/49 Node tests on both platforms, verified the installer/APK outputs, and uploaded artifacts:
   - Windows: [51788280464](https://github.com/Msrfr4/StudyFlow/actions/runs/51788280464)
   - Android: [51788280445](https://github.com/Msrfr4/StudyFlow/actions/runs/51788280445)
+- PR #14 (Flowtime) is merged; open-ended focus, checkpoint/recovery behavior, and adjustable break suggestions passed Windows and Android CI.
+- PR #15 (Energy Levels) is merged as `9bf9ac4f`; Windows run [51801958525](https://github.com/Msrfr4/StudyFlow/actions/runs/51801958525) and Android run [51801958490](https://github.com/Msrfr4/StudyFlow/actions/runs/51801958490) passed.
+- PR #16 (Rescue Mode) is merged as `999c99b3`; Windows run [51813239426](https://github.com/Msrfr4/StudyFlow/actions/runs/51813239426) and Android run [51813239429](https://github.com/Msrfr4/StudyFlow/actions/runs/51813239429) passed.
+- The current branch `feat/missed-task-replanning` adds a read-only proposal builder and preview; it is not shipped until its PR passes both platform workflows and merges.
 - These are CI build artifacts, not proof of physical-device installation, packaged-app runtime, or manual visual QA.
 - Workflows still use `npm install`; no package lockfile is committed. Add and review a lockfile before switching both workflows to `npm ci`.
 
@@ -166,7 +171,7 @@ Manual QA matrix:
 - Automated tests cover no-target elapsed time, checkpoint, recovery, and break-suggestion boundaries.
 - Windows/Android CI builds and tests passed on main; physical-device runtime verification remains outstanding.
 
-### Energy selection — implemented on feature branch; CI pending
+### Energy selection — merged in PR #15; Windows and Android CI passed
 - Daily High / Medium / Low choice is stored locally per device date in local storage; no SQLite migration is required.
 - Pure JavaScript ranking scores remaining effort, priority, and deadline urgency with deterministic, documented rules.
 - Critical tasks and tasks due within 48 hours are protected ahead of energy-fit suggestions, including at Low energy.
@@ -174,7 +179,7 @@ Manual QA matrix:
 - The Dashboard keeps the existing full priorities list; energy suggestions are additive and never mutate the task or calendar.
 - Automated fixtures compare all three levels, critical and near-deadline protection, filtering, reason text, and deterministic ordering.
 
-### Rescue Mode — implemented on feature branch; CI pending
+### Rescue Mode — merged in PR #16; Windows and Android CI passed
 - Generate one achievable recovery proposal using remaining effort, priority, deadline urgency, and the next free window in the configured availability.
 - Default to 15–20 minutes; allow shorter actions when the task or free window is shorter.
 - Respect lectures and every existing planned block, including manual and locked blocks.
@@ -182,12 +187,12 @@ Manual QA matrix:
 - The proposal is read-only. Dismissal changes no task or calendar record; opening it in Focus Room prepares a paused timer without silently starting it.
 - Automated tests cover no tasks, no available time, critical and near-deadline tasks, short capacity, busy-block preservation, low energy, and deterministic output.
 
-### Missed-work rescheduling
-- Reuse generateStudyWeek and existing atomic apply command where suitable.
-- Add a proposal builder, not a second scheduler.
+### Missed-work rescheduling — implementation in progress on `feat/missed-task-replanning`
+- Reuse generateStudyWeek and the existing atomic apply command; do not introduce a second scheduler.
+- The proposal builder supports today and next-seven-days horizons, clamps today's first slot to current local time, previews moved/retained/unscheduled items, and stays read-only until Apply.
 - Preserve manual/locked blocks and fixed lectures/events.
 - Preview moved/retained/unscheduled work.
-- Require Apply to mutate.
+- Require Apply to mutate. The current Apply path re-adds unrelated future generated blocks, and the native replacement deletes only still-planned generated blocks so completed history is preserved.
 
 ### Rest days/streaks
 Define:
