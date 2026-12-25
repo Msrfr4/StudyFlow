@@ -164,9 +164,9 @@ export default function App() {
     if(context.state==="suspended"){void context.resume().then(()=>playTimerAlert(context)).catch(()=>{});return;}
     try{playTimerAlert(context);}catch{}
   }
-  function startFocus(){enableTimerAudio();setFocus(current=>({...current,running:true,startedAt:Date.now(),firstStartedAt:current.firstStartedAt||Date.now(),needsRecovery:false}));}
+  function startFocus(){enableTimerAudio();setBreakSuggestion(null);setFocus(current=>({...current,running:true,startedAt:Date.now(),firstStartedAt:current.firstStartedAt||Date.now(),needsRecovery:false}));}
   function pauseFocus(){setFocus(current=>({...current,elapsedSeconds:focusElapsed,running:false,startedAt:null}));}
-  function resumeFocus(){enableTimerAudio();setFocus(current=>({...current,running:true,startedAt:Date.now(),firstStartedAt:current.firstStartedAt||Date.now(),needsRecovery:false}));}
+  function resumeFocus(){enableTimerAudio();setBreakSuggestion(null);setFocus(current=>({...current,running:true,startedAt:Date.now(),firstStartedAt:current.firstStartedAt||Date.now(),needsRecovery:false}));}
   async function finishFocus(){
     const elapsed=focusElapsed;
     if(elapsed<10){setBreakSuggestion(null);setFocus({...focus,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null,needsRecovery:false});return;}
@@ -184,7 +184,7 @@ export default function App() {
     setBreakSuggestion(null);
     setFocus({taskId:"",mode:"short",targetSeconds:Math.max(1,minutes)*60,elapsedSeconds:0,running:true,startedAt,firstStartedAt:startedAt});
   }
-  function discardFocus(){setFocus({taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null});}
+  function discardFocus(){setBreakSuggestion(null);setFocus({taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null});}
 
   async function generatePlan(date=planningDate){
     setPlanningDate(date);
