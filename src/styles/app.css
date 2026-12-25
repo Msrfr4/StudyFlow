@@ -828,3 +828,6 @@ button{transition:transform .16s ease,background .18s ease,border-color .18s eas
  .rhythm-note-field{grid-column:1/-1}
  .rhythm-included-list{grid-template-columns:1fr}
 }
+
+.rhythm-legend i.status-upcoming{background:var(--surface-2);border:1px dashed var(--subtle)}
+.rhythm-day.status-upcoming{background:transparent;border-style:dashed;color:var(--subtle)}
