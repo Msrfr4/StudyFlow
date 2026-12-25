@@ -30,6 +30,13 @@ test("Arabic-Indic digits and an Arabic PM marker produce an explicit time", () 
   assert.equal(new Date(parsed.dueAt).getDate(), 26);
 });
 
+test("Arabic evening marker works without the word for clock and with diacritics", () => {
+  const parsed = parseQuickCapture("شيت 3 بكرة 7 مساءً", now);
+  assert.equal(parsed.title, "شيت 3");
+  assert.equal(parsed.needsTimeClarification, false);
+  assert.equal(new Date(parsed.dueAt).getHours(), 19);
+});
+
 test("English tomorrow at 7pm is parsed without clarification", () => {
   const parsed = parseQuickCapture("Review chapter 4 tomorrow at 7pm", now);
   assert.equal(parsed.title, "Review chapter 4");
