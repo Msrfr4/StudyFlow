@@ -172,7 +172,10 @@ export function buildMissedWorkPlan({
     ignoreExpiredDeadlines: true,
   });
 
-  const newProposals = weekly.proposals;
+  const newProposals = weekly.proposals.map((block, index) => ({
+    ...block,
+    id: `replan-${new Date(block.starts_at).getTime()}-${index + 1}-${String(block.task_id || block.exam_topic_id || "break").replace(/[^a-zA-Z0-9_-]/g, "-")}`,
+  }));
   const retainedProposals = retainedBlocks.map(toProposal);
   const proposals = [...newProposals, ...retainedProposals]
     .sort((a, b) => a.starts_at.localeCompare(b.starts_at) || a.ends_at.localeCompare(b.ends_at));
@@ -188,7 +191,11 @@ export function buildMissedWorkPlan({
   const oldBlocksByKey = new Map();
   for (const block of existingBlocks) {
     const key = blockKey(block);
-    if (!key || !missedItemKeys.has(key) || block.source !== "generated" || block.block_type !== "study") continue;
+    if (!key || !missedItemKeys.has(key) || block.source !== "generated" || block.block_type !== "study" || block.status !== "planned" || Number(block.locked || 0) === 1) continue;
+    const { start, end } = blockTime(block);
+    if (!isValidDate(start) || !isValidDate(end)) continue;
+    const startsInsideHorizon = localDateKey(start) >= startDate && localDateKey(start) <= endDate;
+    if (end > nowDate && !startsInsideHorizon) continue;
     const current = oldBlocksByKey.get(key) || [];
     current.push(block);
     oldBlocksByKey.set(key, current);
