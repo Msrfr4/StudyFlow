@@ -3,7 +3,7 @@
 **Baseline commit:** c1566a55dc0e47b1517ae5570b136b2a8bdf7ecb (v0.5.0 feature baseline)  
 **Current app version:** 0.5.0  
 **Target:** v0.6.0–v0.8.0  
-**Status:** v0.5.0 Focus & Flow is merged; later milestones are engineering plans, not shipped features.
+**Status:** v0.5.0 remains the current app version. The v0.6.0 capabilities Flowtime, Energy Levels, Rescue Mode, missed-work replanning, and Planned Rest / Exception Days are merged into `main`; Weekly Insights remains planned.
 
 ## 1. Current architecture
 
@@ -39,7 +39,7 @@
 ### Current storage
 - Main records are in studyflow.db in each app's private application-config directory.
 - Windows and Android currently maintain separate databases; there is no sync layer.
-- Main currently ships migrations 001 (initial schema), 002 (exam-topic linkage), and 003 (Resume Points and Brain Dump); `feat/planned-rest-days` adds migration 004 for date markers.
+- Main ships migrations 001 (initial schema), 002 (exam-topic linkage), 003 (Resume Points and Brain Dump), and 004 (Planned Rest / Exception Day markers).
 - Focus live/recovery snapshot is in local storage; completed sessions are in SQLite.
 - Soundscape profile and volume preferences are stored locally.
 - Workspace backup is versioned JSON; restore uses a native SQLite transaction.
@@ -109,7 +109,7 @@ Before Flowtime/native background timing:
 
 ### Migration 004 — planned rest and exception days
 
-Implemented on `feat/planned-rest-days`:
+Implemented and merged in PR #19 (`54aeac2a`):
 - Add `study_day_markers` keyed by the user's local calendar date, with `rest` or `exception` type and an optional note.
 - Old version-1 backups restore with an empty marker table; new backups round-trip the markers.
 - Do not add focus records or alter completed sessions when a date is marked.
@@ -192,7 +192,7 @@ Manual QA matrix:
 - Replace only generated study blocks linked to replanned work (and their associated generated breaks); preserve unlinked/unrelated generated blocks, manual, locked, completed, cancelled, and currently-running blocks. Apply the explicit replacement-ID set in one native SQLite transaction.
 - Discarding the preview changes no records.
 
-### Planned rest and exception days — implementation on `feat/planned-rest-days`
+### Planned rest and exception days — merged in PR #19 (`54aeac2a`)
 - Study day: a local calendar date with at least one completed Pomodoro, Deep Work, or Flowtime session with verified elapsed seconds.
 - Planned Rest: an intentional user-selected recovery date. It preserves an existing continuity streak but never increments study-day count, focus time, or completed sessions.
 - Exception Day: a user-marked interruption such as travel or an unexpected commitment. It also preserves continuity without inventing study activity.
@@ -203,6 +203,9 @@ Manual QA matrix:
 - A rest/exception marker before the first verified study day does not bootstrap or extend a streak backward.
 - Marker dates use device-local calendar dates and are included in backups.
 - Tests cover actual activity, both marker types, missed days, open today, marker-only runs, month/year boundaries, and invalid inputs.
+- CI on feature commit `ef7595d8` passed 108/108 Node tests on both platforms; Windows also passed the SQLite migration smoke test. Windows NSIS and Android ARM64 APK artifacts were built and uploaded:
+  - Windows: [51827131636](https://github.com/Msrfr4/StudyFlow/actions/runs/51827131636)
+  - Android: [51827131596](https://github.com/Msrfr4/StudyFlow/actions/runs/51827131596)
 
 ### Weekly Insights
 - Build from records, not inferred activity.
