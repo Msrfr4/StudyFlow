@@ -572,3 +572,29 @@ button{transition:transform .16s ease,background .18s ease,border-color .18s eas
   .more-sheet-grid{gap:8px}
   .more-sheet-item{font-size:12px;padding:11px}
 }
+
+/* Offline one-line task capture */
+.quick-capture{display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:12px;margin:0 0 17px;padding:13px 15px;border:1px solid var(--border);border-radius:13px;background:var(--surface);box-shadow:0 8px 24px rgba(0,0,0,.06)}
+.quick-capture-icon{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--mint-soft);color:var(--mint)}
+.quick-capture-main{min-width:0}
+.quick-capture-label{font-size:8px;letter-spacing:1.35px;font-weight:800;color:var(--mint);margin-bottom:4px}
+.quick-capture-input{display:block;width:100%;min-width:0;border:0!important;outline:0!important;background:transparent!important;color:var(--text);padding:2px 0!important;font-size:13px!important;box-shadow:none!important}
+.quick-capture-input::placeholder{color:var(--subtle);opacity:1}
+.quick-capture-hint{font-size:8px;color:var(--subtle);margin-top:3px}
+.quick-capture-preview{display:flex;align-items:center;gap:6px;color:var(--mint);font-size:9px;margin-top:7px}
+.quick-capture-preview svg{flex:0 0 auto}
+.quick-capture-clarify{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:8px}
+.quick-capture-clarify span{font-size:9px;color:var(--muted);margin-right:3px}
+.quick-capture-clarify button{border:1px solid var(--border);border-radius:7px;background:var(--surface-2);color:var(--text);padding:5px 9px;font-size:9px;font-weight:700}
+.quick-capture-clarify button.selected{border-color:rgba(133,201,173,.5);background:var(--mint-soft);color:var(--mint)}
+.quick-capture-message{font-size:9px;color:var(--mint);margin-top:7px}
+.quick-capture-message.error{color:var(--amber)}
+.quick-capture-submit{align-self:center}
+@media(max-width:650px){
+ .quick-capture{grid-template-columns:32px minmax(0,1fr);gap:9px;padding:12px}
+ .quick-capture-icon{width:31px;height:31px}
+ .quick-capture-submit{grid-column:2;justify-self:start}
+ .quick-capture-hint{font-size:9px}
+ .quick-capture-input{font-size:15px!important}
+ .quick-capture-clarify button{min-height:34px;padding:7px 11px}
+}
