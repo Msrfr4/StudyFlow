@@ -120,10 +120,11 @@ fn restore_backup(app: AppHandle, backup_json: String) -> Result<(), String> {
         ("focus_sessions", vec!["id","task_id","subject_id","mode","target_minutes","started_at","ended_at","elapsed_seconds","status","notes"]),
         ("habits", vec!["id","title","frequency","target_per_week","active","created_at"]),
         ("habit_logs", vec!["id","habit_id","log_date","completed"]),
+        ("study_day_markers", vec!["date","day_type","note","created_at","updated_at"]),
         ("settings", vec!["key","value","updated_at"]),
     ];
 
-    let optional_tables = ["task_resume_points", "brain_dump_items"];
+    let optional_tables = ["task_resume_points", "brain_dump_items", "study_day_markers"];
     for (table, _) in &table_columns {
         if optional_tables.contains(table) && tables.get(*table).is_none() {
             continue;
@@ -140,7 +141,7 @@ fn restore_backup(app: AppHandle, backup_json: String) -> Result<(), String> {
     connection.pragma_update(None, "foreign_keys", "ON").map_err(|e| e.to_string())?;
     let transaction = connection.transaction().map_err(|e| e.to_string())?;
 
-    for table in ["brain_dump_items","task_resume_points","habit_logs","habits","focus_sessions","planned_blocks","calendar_events","exam_topics","exams","lectures","subtasks","tasks","subjects","settings"] {
+    for table in ["study_day_markers","brain_dump_items","task_resume_points","habit_logs","habits","focus_sessions","planned_blocks","calendar_events","exam_topics","exams","lectures","subtasks","tasks","subjects","settings"] {
         transaction.execute(&format!("DELETE FROM {table}"), []).map_err(|e| e.to_string())?;
     }
 
@@ -184,6 +185,12 @@ pub fn run() {
             version: 3,
             description: "add_resume_points_and_brain_dump",
             sql: include_str!("../migrations/003_resume_points_brain_dump.sql"),
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 4,
+            description: "add_planned_rest_and_exception_days",
+            sql: include_str!("../migrations/004_study_day_markers.sql"),
             kind: MigrationKind::Up,
         },
     ];
