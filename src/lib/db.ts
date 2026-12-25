@@ -1,5 +1,6 @@
 import Database from "@tauri-apps/plugin-sql";
 import { invoke } from "@tauri-apps/api/core";
+import { prepareWorkspaceBackupForRestore, WORKSPACE_BACKUP_TABLES } from "../engine/backup-compat.js";
 import type { BrainDumpItem, Exam, ExamTopic, FocusSession, Habit, Lecture, PlannedBlock, ScheduleProposal, Settings, Subject, Subtask, Task } from "./types";
 
 let connection: Promise<Database> | null = null;
@@ -218,30 +219,16 @@ export async function getAnalytics():Promise<{totalSeconds:number;completedTasks
 }
 
 
-const REQUIRED_BACKUP_TABLES = ["subjects","tasks","subtasks","lectures","exams","exam_topics","calendar_events","planned_blocks","focus_sessions","habits","habit_logs","settings"] as const;
-const OPTIONAL_BACKUP_TABLES = ["task_resume_points","brain_dump_items"] as const;
-const BACKUP_TABLES = [...REQUIRED_BACKUP_TABLES, ...OPTIONAL_BACKUP_TABLES] as const;
+
 export async function exportWorkspace(): Promise<Record<string, unknown>> {
   const db = await database();
   const tables: Record<string, unknown[]> = {};
-  for (const table of BACKUP_TABLES) tables[table] = await db.select<unknown[]>(`SELECT * FROM ${table}`);
+  for (const table of WORKSPACE_BACKUP_TABLES) tables[table] = await db.select<unknown[]>(`SELECT * FROM ${table}`);
   return { application: "StudyFlow", formatVersion: 1, exportedAt: new Date().toISOString(), tables };
 }
 
 export async function restoreWorkspace(backup: unknown): Promise<void> {
-  if (!backup || typeof backup !== "object") throw new Error("This file is not a valid StudyFlow backup.");
-  const value = backup as { application?: string; formatVersion?: number; tables?: Record<string, unknown> };
-  if (value.application !== "StudyFlow" || value.formatVersion !== 1 || !value.tables || typeof value.tables !== "object") {
-    throw new Error("Unsupported backup format. Choose a StudyFlow backup created by this application.");
-  }
-  for (const table of REQUIRED_BACKUP_TABLES) {
-    if (!Array.isArray(value.tables[table])) throw new Error(`Backup is missing the ${table} table.`);
-  }
-  const normalizedTables: Record<string, unknown> = { ...value.tables };
-  for (const table of OPTIONAL_BACKUP_TABLES) {
-    if (!Array.isArray(normalizedTables[table])) normalizedTables[table] = [];
-  }
-  const compatibleBackup = { ...value, tables: normalizedTables };
+  const compatibleBackup = prepareWorkspaceBackupForRestore(backup);
   const db = await database();
   await db.close();
   connection = null;
