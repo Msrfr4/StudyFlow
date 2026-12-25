@@ -46,9 +46,9 @@ test("an unmarked missed day breaks the continuity streak", () => {
     today: "2026-12-25",
     studyDays: study("2026-12-22", "2026-12-24", "2026-12-25"),
   });
-  assert.equal(result.currentStreakDays, 1);
-  assert.equal(result.streakStartDate, "2026-12-25");
-  assert.equal(result.studyDaysInStreak, 1);
+  assert.equal(result.currentStreakDays, 2);
+  assert.equal(result.streakStartDate, "2026-12-24");
+  assert.equal(result.studyDaysInStreak, 2);
 });
 
 test("an unmarked current day does not prematurely break yesterday's active streak", () => {
