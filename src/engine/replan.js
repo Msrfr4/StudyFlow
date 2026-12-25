@@ -45,9 +45,8 @@ function stableHash(value) {
 
 /**
  * Build a review-only recovery proposal for unfinished work that was missed.
- * Existing generated work inside the selected horizon is regenerated too, so
- * applying the proposal cannot silently delete unrelated future generated work.
- * Manual, locked and currently-running blocks are treated as busy time.
+ * Only generated blocks linked to the selected work are replaced. Unlinked,
+ * unrelated, locked, manual and currently-running blocks remain in place.
  */
 export function buildMissedWorkReplan({
   now = new Date(),
@@ -167,13 +166,14 @@ export function buildMissedWorkReplan({
     )
   );
   const replaceableKeys = new Set(replaceableGeneratedBlocks.map(workKey).filter(Boolean));
-  const replaceableBreakIds = new Set(replaceableGeneratedBlocks.map(block => block.ends_at));
-  const generatedBreakBlocks = existingBlocks.filter(block =>
-    block.source === "generated" && Number(block.locked) !== 1 &&
-    block.block_type === "break" && block.status === "planned" &&
-    inRange(block) && !isRunning(block, currentNow) &&
-    replaceableBreakIds.has(block.starts_at)
-  );
+  const replaceableBreakEndTimes = new Set(replaceableGeneratedBlocks.map(block => validTime(block.ends_at)).filter(value => value !== null));
+  const generatedBreakBlocks = existingBlocks.filter(block => {
+    if (block.source !== "generated" || Number(block.locked) === 1 ||
+      block.block_type !== "break" || block.status !== "planned" ||
+      !inRange(block) || isRunning(block, currentNow)) return false;
+    const breakStart = validTime(block.starts_at);
+    return breakStart !== null && replaceableBreakEndTimes.has(breakStart);
+  });
   const replaceBlockIds = [...replaceableGeneratedBlocks, ...generatedBreakBlocks].map(block => block.id);
   const replaceableBreakIdsById = new Set(generatedBreakBlocks.map(block => block.id));
 
