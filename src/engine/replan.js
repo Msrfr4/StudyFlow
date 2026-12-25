@@ -141,6 +141,7 @@ export function buildMissedWorkReplan({
       newlyScheduled: [],
       unscheduledWork: [],
       proposals: [],
+      replaceBlockIds: [],
       plannedMinutes: 0,
       sessionCount: 0,
       movedCount: 0,
