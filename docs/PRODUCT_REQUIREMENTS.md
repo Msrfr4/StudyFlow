@@ -236,7 +236,7 @@ Acceptance:
 
 ### 4.9 One-click missed-task rescheduling — P1, v0.6.0
 
-**Status:** Implementation in progress on `feat/missed-work-replanning`.
+**Status:** Merged in PR #18 (`b5c5da6e`); Windows and Android CI passed.
 
 Requirements:
 - Provide “Replan missed work”.
