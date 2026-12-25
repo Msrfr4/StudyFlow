@@ -154,7 +154,10 @@ export function buildMissedWorkReplan({
     !["completed", "cancelled"].includes(task.status) &&
     Number(task.estimate_minutes || 0) - Number(task.actual_minutes || 0) > 0
   );
-  const candidateTopics = examTopics.filter(topic => topicIds.has(topic.id) && !topic.completed);
+  const candidateTopics = examTopics.filter(topic =>
+    topicIds.has(topic.id) && !topic.completed &&
+    (!topic.exam_starts_at || (validTime(topic.exam_starts_at) !== null && validTime(topic.exam_starts_at) > currentNow.getTime()))
+  );
   const candidateTaskIds = new Set(candidateTasks.map(task => task.id));
   const candidateTopicIds = new Set(candidateTopics.map(topic => topic.id));
 
