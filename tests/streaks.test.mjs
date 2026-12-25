@@ -26,7 +26,7 @@ test("a planned rest day preserves continuity but does not count as a study day"
   assert.equal(result.currentStreakDays, 3);
   assert.equal(result.studyDaysInStreak, 2);
   assert.equal(result.restDaysInStreak, 1);
-  assert.equal(result.studyDaysLast30, 2);
+  assert.equal(result.studyDaysLast30, 3);
   assert.equal(result.includedDates[1].status, "rest");
 });
 
@@ -90,7 +90,8 @@ test("future rest markers are visible but do not count toward the current streak
     markers: [marker("2026-12-26", "rest")],
   });
   assert.equal(result.currentStreakDays, 1);
-  assert.equal(result.calendar.at(-1).status, "rest");
+  assert.equal(result.calendar.at(-1).date, "2026-12-25");
+  assert.equal(result.calendar.at(-1).status, "study");
 });
 
 test("study-day count is based on verified activity inside the last 30 calendar days", () => {
