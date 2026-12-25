@@ -2,7 +2,7 @@
 
 StudyFlow is a local-first application for academic planning, tasks, focus sessions, habits, and study analytics — Windows desktop first, with an Android build from the same codebase.
 
-> **Current status:** StudyFlow v0.5.0 is the Focus & Flow development build. Windows x64 installer and Android ARM64 debug APK are built by GitHub Actions. The app is local-first and does not require Google sign-in. Focus and break timers play an in-app completion chime while the app audio context is active; guaranteed background/closed-app alarms are not included.
+> **Current status:** StudyFlow v0.5.0 remains the current app version. The `main` branch includes Flowtime, Energy Levels, Rescue Mode, preview-first missed-work replanning, and Planned Rest / Exception Day continuity. Windows x64 installer and Android ARM64 debug APK are built by GitHub Actions. The app is local-first and does not require Google sign-in. Focus and break timers play an in-app completion chime while the app audio context is active; guaranteed background/closed-app alarms are not included.
 
 ## Technology
 
@@ -35,6 +35,7 @@ The project is designed to live at `study/StudyFlow/`.
 - Profile & Connections page (no account required) with a probed internet status (Online / network available but no internet / Offline), YouTube Music launch / saved playlist shortcut with validated, tracking-stripped URLs, and a Google Calendar browser shortcut (shortcut only — not synchronized)
 - Habits and daily completion tracking
 - Analytics from recorded focus sessions
+- Study rhythm calendar with actual Study days, Planned Rest, Exception, Missed, Today open, and Upcoming states; rest/exception markers preserve streak continuity without adding study time
 - Dark and light themes
 - JSON workspace backup and transactional restore
 - Offline-first local SQLite storage
