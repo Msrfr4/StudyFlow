@@ -239,7 +239,7 @@ export function generateStudyWeek({
       date,
       settings,
       lectures,
-      dayBlocks.filter(block => Number(block.locked) === 1 || block.source !== "generated"),
+      dayBlocks.filter(block => Number(block.locked) === 1 || block.source !== "generated" || block.status === "completed"),
       [],
     );
     let availability = baseAvailability;
