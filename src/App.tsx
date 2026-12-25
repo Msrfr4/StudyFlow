@@ -22,6 +22,8 @@ import { recommendEnergyTasks } from "./engine/energy.js";
 import type { EnergyLevel, EnergyRecommendation } from "./engine/energy.js";
 import { recommendRescueAction } from "./engine/rescue.js";
 import type { RescueAction, RescueRecommendation } from "./engine/rescue.js";
+import { buildMissedWorkReplan } from "./engine/replan.js";
+import type { MissedWorkReplan } from "./engine/replan.js";
 import { playTimerAlert } from "./engine/timer-alert.js";
 import { checkConnectivity, openExternalUrl, validateYouTubeUrl } from "./lib/integrations";
 import type { ConnectivityState } from "./lib/integrations";
@@ -85,6 +87,7 @@ export default function App() {
   const [energyLevel,setEnergyLevel]=useState<EnergyLevel>(()=>readDailyEnergyLevel(localDateKey()));
   const [energyDate,setEnergyDate]=useState(()=>localDateKey());
   const [rescueRecommendation,setRescueRecommendation]=useState<RescueRecommendation|null>(null);
+  const [replanPreview,setReplanPreview]=useState<MissedWorkReplan|null>(null);
   const [modal,setModal]=useState<Modal>(null);
   const [selectedTask,setSelectedTask]=useState<Task|null>(null);
   const [proposal,setProposal]=useState<ScheduleProposal[]>([]);
@@ -174,6 +177,34 @@ export default function App() {
     setFocus({taskId:action.task.id,mode:"pomodoro",targetSeconds:action.durationMinutes*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null});
     setRescueRecommendation(null);
     setPage("focus");
+  }
+  function handleGenerateMissedReplan(horizonDays:1|7){
+    const topicWork=exams.flatMap(exam=>{
+      const topics=examTopics[exam.id]||[];
+      const work=topics.length?topics.filter(topic=>!topic.completed):[{id:"exam-prep-"+exam.id,exam_id:exam.id,title:"General preparation",estimate_minutes:exam.preparation_minutes,difficulty:exam.difficulty,importance:exam.importance,completed:0,virtual:true}];
+      return work.map(topic=>({...topic,exam_title:exam.title,exam_starts_at:exam.starts_at,subject_id:exam.subject_id}));
+    });
+    const result=buildMissedWorkReplan({
+      now:new Date(now),
+      horizonDays,
+      tasks:currentTasks,
+      examTopics:topicWork,
+      settings,
+      lectures,
+      existingBlocks:blocks,
+    });
+    setReplanPreview(result);
+  }
+  async function handleApplyMissedReplan(){
+    if(!replanPreview||replanPreview.status!=="ready"||!replanPreview.proposals.some(block=>block.block_type==="study"))return;
+    if(replanPreview.proposals.some(block=>new Date(block.starts_at).getTime()<Date.now())){
+      setReplanPreview(null);
+      alert("This preview has expired because a proposed time has passed. Generate a fresh preview before applying it.");
+      return;
+    }
+    await applyGeneratedBlocks(replanPreview.startDate,replanPreview.endDate,replanPreview.proposals,replanPreview.replaceBlockIds);
+    setReplanPreview(null);
+    await refresh();
   }
   async function handleCreateDemo(){try{await createDemoData();await refresh();}catch(e){setError(String(e));}}
   async function handleSaveTask(data:Partial<Task>&Pick<Task,"title">){const taskId=await saveTask(selectedTask?{...selectedTask,...data,id:selectedTask.id}:data);if(typeof data.resume_point==="string")await saveResumePoint(taskId,data.resume_point);setModal(null);setSelectedTask(null);await refresh();}
@@ -296,7 +327,7 @@ export default function App() {
       </header>
       <div className="page-scroll">
         {page==="dashboard"&&<Dashboard tasks={tasks} subtasks={subtasks} subjects={subjects} exams={exams} sessions={sessions} settings={settings} energyLevel={energyLevel} energyRecommendations={energyRecommendations} onEnergyLevelChange={handleEnergyLevelChange} rescueRecommendation={rescueRecommendation} onGenerateRescue={handleGenerateRescue} onDismissRescue={()=>setRescueRecommendation(null)} onUseRescue={handleUseRescue} brainDumpItems={brainDumpItems} onResolveBrainDump={handleResolveBrainDump} onConvertBrainDump={handleConvertBrainDump} onNavigate={setPage} onAddTask={openNewTask} onEditTask={openEditTask} onDeleteSubtask={handleDeleteSubtask} onAddSubject={()=>setModal("subject")} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDemo={handleCreateDemo} onFocus={()=>setPage("focus")} onQuickCapture={handleQuickCapture}/>}
-        {page==="planner"&&<Planner tasks={currentTasks} settings={settings} blocks={blocks} proposals={proposal} note={proposalNote} date={planningDate} mode={planningMode} dailySummaries={dailySummaries} onModeChange={mode=>{setPlanningMode(mode);setProposal([]);setDailySummaries([]);setProposalNote("");}} onDateChange={date=>{setPlanningDate(date);setProposal([]);setDailySummaries([]);setProposalNote("");}} onGenerate={date=>planningMode==="week"?generateWeekPlan(date||planningDate):generatePlan(date)} onApply={applyPlan} onClear={()=>{setProposal([]);setDailySummaries([]);setProposalNote("");}}/>}
+        {page==="planner"&&<Planner tasks={currentTasks} settings={settings} blocks={blocks} proposals={proposal} note={proposalNote} date={planningDate} mode={planningMode} dailySummaries={dailySummaries} replanPreview={replanPreview} onGenerateReplan={handleGenerateMissedReplan} onApplyReplan={handleApplyMissedReplan} onDiscardReplan={()=>setReplanPreview(null)} onModeChange={mode=>{setPlanningMode(mode);setProposal([]);setDailySummaries([]);setProposalNote("");}} onDateChange={date=>{setPlanningDate(date);setProposal([]);setDailySummaries([]);setProposalNote("");}} onGenerate={date=>planningMode==="week"?generateWeekPlan(date||planningDate):generatePlan(date)} onApply={applyPlan} onClear={()=>{setProposal([]);setDailySummaries([]);setProposalNote("");}}/>}
         {page==="calendar"&&<CalendarPage blocks={blocks} lectures={lectures} onAddLecture={()=>setModal("lecture")}/>}
         {page==="tasks"&&<TasksPage tasks={tasks} subtasks={subtasks} subjects={subjects} search={search} onSearch={setSearch} onAdd={openNewTask} onEdit={openEditTask} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDeleteSubtask={handleDeleteSubtask} onDelete={async id=>{if(confirm("Delete this task and all of its steps?")){await deleteTask(id);await refresh();}}}/>}
         {page==="subjects"&&<SubjectsPage subjects={subjects} tasks={tasks} onAdd={()=>setModal("subject")} onDelete={async id=>{if(confirm("Delete this subject? Related tasks will remain but become unassigned.")){await deleteSubject(id);await refresh();}}}/>}
@@ -448,7 +479,7 @@ function SubjectsPage({subjects,tasks,onAdd,onDelete}:{subjects:Subject[];tasks:
  </>;
 }
 
-function Planner({tasks,settings,blocks,proposals,note,date,mode,dailySummaries,onModeChange,onDateChange,onGenerate,onApply,onClear}:{tasks:Task[];settings:Settings;blocks:PlannedBlock[];proposals:ScheduleProposal[];note:string;date:string;mode:"day"|"week";dailySummaries:{date:string;plannedMinutes:number;sessionCount:number;unscheduledMinutes:number}[];onModeChange:(mode:"day"|"week")=>void;onDateChange:(date:string)=>void;onGenerate:(date?:string)=>void;onApply:()=>void;onClear:()=>void}){
+function Planner({tasks,settings,blocks,proposals,note,date,mode,dailySummaries,replanPreview,onGenerateReplan,onApplyReplan,onDiscardReplan,onModeChange,onDateChange,onGenerate,onApply,onClear}:{tasks:Task[];settings:Settings;blocks:PlannedBlock[];proposals:ScheduleProposal[];note:string;date:string;mode:"day"|"week";dailySummaries:{date:string;plannedMinutes:number;sessionCount:number;unscheduledMinutes:number}[];replanPreview:MissedWorkReplan|null;onGenerateReplan:(days:1|7)=>void;onApplyReplan:()=>void;onDiscardReplan:()=>void;onModeChange:(mode:"day"|"week")=>void;onDateChange:(date:string)=>void;onGenerate:(date?:string)=>void;onApply:()=>void;onClear:()=>void}){
  const endDate=mode==="week"?dateAfter(date,6):date;
  const rangeBlocks=blocks.filter(b=>localDateKey(new Date(b.starts_at))>=date&&localDateKey(new Date(b.starts_at))<=endDate);
  const dayBlocks=rangeBlocks.filter(b=>localDateKey(new Date(b.starts_at))===date).sort((a,b)=>a.starts_at.localeCompare(b.starts_at));
@@ -465,6 +496,32 @@ function Planner({tasks,settings,blocks,proposals,note,date,mode,dailySummaries,
     <label className="date-chip compact planner-date"><CalendarDays size={14}/><input type="date" min={localDateKey()} value={date} onChange={e=>onDateChange(e.target.value||localDateKey())}/></label>
     {mode==="week"&&<span className="planner-range-label">{formatDate(date,{month:"short",day:"numeric"})} — {formatDate(endDate,{month:"short",day:"numeric",year:"numeric"})}</span>}
   </div>
+  <section className="panel missed-replan-panel">
+    <div className="missed-replan-top">
+      <div className="missed-replan-copy"><div className="eyebrow">RECOVER YOUR SCHEDULE</div><h2>Replan missed work</h2><p>Move unfinished overdue work into the time that remains. Your manual and locked events stay where they are.</p></div>
+      <div className="missed-replan-buttons"><button className="button secondary" onClick={()=>onGenerateReplan(1)}>Today</button><button className="button secondary" onClick={()=>onGenerateReplan(7)}>Next 7 days</button></div>
+    </div>
+    {replanPreview&&replanPreview.status==="nothing_to_replan"&&<div className="replan-empty"><CheckCircle2 size={16}/> No missed, unfinished work was found. Your existing schedule has not changed.</div>}
+    {replanPreview&&replanPreview.status==="ready"&&<>
+      <div className="replan-summary">
+        <div><strong>{replanPreview.missedWork.length}</strong><span>Missed items</span></div>
+        <div><strong>{replanPreview.movedCount}</strong><span>Sessions moved</span></div>
+        <div><strong>{replanPreview.retainedCount}</strong><span>Sessions kept</span></div>
+        <div><strong>{formatDuration(replanPreview.plannedMinutes)}</strong><span>Study time placed</span></div>
+      </div>
+      <div className="replan-preview-grid">
+        <div className="replan-preview-list"><div className="eyebrow">WORK TO RECOVER</div>
+          {replanPreview.missedWork.map(item=><div className="replan-line" key={item.kind+item.id}><strong>{item.title}</strong><span>{item.reason}</span></div>)}
+          {replanPreview.newlyScheduled.map((item,index)=><div className="replan-line newly-scheduled" key={"new-"+item.kind+item.id+"-"+index}><strong>{item.title}</strong><span>New slot · {formatDate(item.startsAt,{month:"short",day:"numeric"})} · {formatTime(item.startsAt)}</span></div>)}
+        </div>
+        <div className="replan-preview-list"><div className="eyebrow">BEFORE → AFTER</div>
+          {replanPreview.changes.map(item=><div className="replan-line" key={item.id}><strong>{item.title}</strong><span>{formatDate(item.fromStart,{month:"short",day:"numeric"})} {formatTime(item.fromStart)} → {item.status==="retained"?"Kept unchanged":item.toStart?formatDate(item.toStart,{month:"short",day:"numeric"})+" "+formatTime(item.toStart):"No replacement slot"}</span></div>)}
+        </div>
+      </div>
+      {replanPreview.unscheduledWork.length>0&&<div className="replan-unscheduled"><strong>Still needs time</strong>{replanPreview.unscheduledWork.map(item=><span key={item.kind+item.id}>{item.title} · {formatDuration(item.remainingMinutes)} remaining</span>)}</div>}
+      <div className="proposal-actions"><button className="button secondary" onClick={onDiscardReplan}>Discard preview</button><button className="button primary" onClick={onApplyReplan} disabled={!replanPreview.proposals.some(block=>block.block_type==="study")}><Check size={15}/> Apply replan</button></div>
+    </>}
+  </section>
   <div className="planner-intro"><div className="planner-intro-icon"><Sparkles size={19}/></div><div><strong>{mode==="week"?"A balanced week, built around your real capacity.":"Your schedule, based on your real capacity."}</strong><span>{mode==="week"?"StudyFlow carries unfinished task and exam-topic time forward across the week, so one session is not planned twice.":"StudyFlow ranks unfinished work by urgency and importance, then places sessions around your existing commitments."}</span></div></div>
   <div className="planner-grid"><section className="panel planner-settings"><div className="panel-heading"><div><div className="eyebrow">YOUR CAPACITY</div><h2>Planning inputs</h2></div><div className="soft-icon"><Clock3 size={17}/></div></div><div className="capacity-stat"><span>Available window</span><strong>{settings.availability_start} – {settings.availability_end}</strong></div><div className="capacity-stat"><span>Daily study limit</span><strong>{formatDuration(settings.daily_goal_minutes)}</strong></div><div className="capacity-stat"><span>Focus session length</span><strong>{settings.preferred_session_minutes} minutes</strong></div><div className="capacity-stat"><span>Break between sessions</span><strong>{settings.short_break_minutes} minutes</strong></div><div className="capacity-note"><CheckCircle2 size={15}/> Locked and manually scheduled events are preserved.</div><button className="button secondary full" onClick={()=>onGenerate(date)}>Recalculate {mode==="week"?"week":"day"} <ArrowRight size={15}/></button></section>
   <section className="panel generated-panel"><div className="panel-heading"><div><div className="eyebrow">{proposals.length?"PROPOSED SCHEDULE":mode==="week"?"WEEK AT A GLANCE":date===localDateKey()?"TODAY'S SCHEDULE":"SELECTED DAY"}</div><h2>{proposals.length?"Review your plan":mode==="week"?"Your seven-day rhythm":`${formatDate(date)} study blocks`}</h2></div><span className="toolbar-count">{planned.filter(b=>b.block_type==="study").length} study blocks</span></div>

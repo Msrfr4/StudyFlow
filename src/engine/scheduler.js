@@ -202,6 +202,7 @@ export function generateStudyWeek({
   settings,
   lectures = [],
   existingBlocks = [],
+  notBefore = null,
 }) {
   if (!startDate || !Array.isArray(tasks) || !Array.isArray(examTopics) || !settings) {
     throw new Error("A start date, tasks, exam topics, and study settings are required.");
@@ -231,13 +232,29 @@ export function generateStudyWeek({
       .map(topic => ({ ...topic, estimate_minutes: topic.remainingMinutes }));
 
     const dayBlocks = existingBlocks.filter(block => dateKeyFromLocal(new Date(block.starts_at)) === date);
-    const { availability, busyBlocks } = buildAvailability(
+    let { availability, busyBlocks } = buildAvailability(
       date,
       settings,
       lectures,
       dayBlocks.filter(block => Number(block.locked) === 1 || block.source !== "generated"),
       [],
     );
+
+    // When replanning from today, do not put work into a time slot that has
+    // already passed. Round up to the next whole minute to avoid past starts.
+    if (offset === 0 && notBefore) {
+      const earliest = new Date(notBefore);
+      if (Number.isFinite(earliest.getTime()) && dateKeyFromLocal(earliest) === date) {
+        const rounded = new Date(Math.ceil(earliest.getTime() / 60000) * 60000);
+        const earliestClock = String(rounded.getHours()).padStart(2, "0") + ":" + String(rounded.getMinutes()).padStart(2, "0");
+        availability = availability.flatMap(slot => {
+          const slotStart = at(date, slot.start);
+          const slotEnd = at(date, slot.end);
+          if (rounded >= slotEnd) return [];
+          return [{ start: rounded > slotStart ? earliestClock : slot.start, end: slot.end }];
+        });
+      }
+    }
 
     const result = generateStudyPlan({
       date,

@@ -19,7 +19,9 @@
 - Kept energy recommendations additive: they do not change task data, schedule blocks, or existing priority lists.
 - Added unit tests for energy-level ranking differences, urgent-task protection, filtering, explanations, and deterministic output.
 - Added Rescue Mode as a read-only one-step recovery proposal using task value, deadlines, daily energy, and the next free availability window; dismissing it does not mutate the schedule, and it prepares a paused Focus Room timer.
-- Missed-task replanning, rest days, Weekly Insights, AI providers, and Muse remote control remain planned. See the roadmap for sequencing.
+- Added a preview-first missed-work recovery flow with today / next-seven-days horizons, deterministic reuse of the weekly scheduler, before/after session comparisons, and explicit unscheduled-work reporting.
+- Replan replaces only generated sessions linked to the recovered work and their paired auto-breaks; unrelated/unlinked generated blocks, manual, locked, completed, cancelled, and currently-running blocks remain untouched.
+- Rest days, Weekly Insights, AI providers, and Muse remote control remain planned. See the roadmap for sequencing.
 - Physical-device installation, lifecycle, and visual QA remain outstanding before calling this a fully manually verified public release.
 
 ## 0.4.0 — Historical: Google Sign-In, Connectivity Probe & More Soundscapes

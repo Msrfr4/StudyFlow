@@ -37,7 +37,7 @@ struct PlanBlockInput {
 }
 
 #[tauri::command]
-fn apply_generated_plan(app: AppHandle, start_date: String, end_date: String, proposals: Vec<PlanBlockInput>) -> Result<(), String> {
+fn apply_generated_plan(app: AppHandle, start_date: String, end_date: String, proposals: Vec<PlanBlockInput>, replace_block_ids: Option<Vec<String>>) -> Result<(), String> {
     let valid_shape = |value: &str| value.len() == 10 && value.chars().all(|c| c.is_ascii_digit() || c == '-');
     if !valid_shape(&start_date) || !valid_shape(&end_date) || start_date > end_date {
         return Err("The planning date range is invalid.".into());
@@ -58,10 +58,22 @@ fn apply_generated_plan(app: AppHandle, start_date: String, end_date: String, pr
     }
 
     let transaction = connection.transaction().map_err(|e| e.to_string())?;
-    transaction.execute(
-        "DELETE FROM planned_blocks WHERE source='generated' AND locked=0 AND date(starts_at,'localtime') BETWEEN date(?1) AND date(?2)",
-        rusqlite::params![start_date, end_date],
-    ).map_err(|e| e.to_string())?;
+    if let Some(ids) = replace_block_ids {
+        if ids.len() > 1000 {
+            return Err("The replan contains too many existing blocks to replace.".into());
+        }
+        for block_id in ids {
+            transaction.execute(
+                "DELETE FROM planned_blocks WHERE id=?1 AND source='generated' AND locked=0 AND status='planned' AND NOT (datetime(starts_at,'localtime') <= datetime('now','localtime') AND datetime(ends_at,'localtime') > datetime('now','localtime')) AND date(starts_at,'localtime') BETWEEN date(?2) AND date(?3)",
+                rusqlite::params![block_id, start_date, end_date],
+            ).map_err(|e| e.to_string())?;
+        }
+    } else {
+        transaction.execute(
+            "DELETE FROM planned_blocks WHERE source='generated' AND locked=0 AND date(starts_at,'localtime') BETWEEN date(?1) AND date(?2)",
+            rusqlite::params![start_date, end_date],
+        ).map_err(|e| e.to_string())?;
+    }
 
     for block in proposals {
         if block.ends_at <= block.starts_at {

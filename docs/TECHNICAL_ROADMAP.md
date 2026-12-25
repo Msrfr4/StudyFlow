@@ -166,7 +166,7 @@ Manual QA matrix:
 - Automated tests cover no-target elapsed time, checkpoint, recovery, and break-suggestion boundaries.
 - Windows/Android CI builds and tests passed on main; physical-device runtime verification remains outstanding.
 
-### Energy selection — implemented on feature branch; CI pending
+### Energy selection — merged in PR #15 as `9bf9ac4f`; Windows/Android CI passed
 - Daily High / Medium / Low choice is stored locally per device date in local storage; no SQLite migration is required.
 - Pure JavaScript ranking scores remaining effort, priority, and deadline urgency with deterministic, documented rules.
 - Critical tasks and tasks due within 48 hours are protected ahead of energy-fit suggestions, including at Low energy.
@@ -174,7 +174,7 @@ Manual QA matrix:
 - The Dashboard keeps the existing full priorities list; energy suggestions are additive and never mutate the task or calendar.
 - Automated fixtures compare all three levels, critical and near-deadline protection, filtering, reason text, and deterministic ordering.
 
-### Rescue Mode — implemented on feature branch; CI pending
+### Rescue Mode — merged in PR #16 as `999c99b3`; Windows/Android CI passed
 - Generate one achievable recovery proposal using remaining effort, priority, deadline urgency, and the next free window in the configured availability.
 - Default to 15–20 minutes; allow shorter actions when the task or free window is shorter.
 - Respect lectures and every existing planned block, including manual and locked blocks.
@@ -182,12 +182,13 @@ Manual QA matrix:
 - The proposal is read-only. Dismissal changes no task or calendar record; opening it in Focus Room prepares a paused timer without silently starting it.
 - Automated tests cover no tasks, no available time, critical and near-deadline tasks, short capacity, busy-block preservation, low energy, and deterministic output.
 
-### Missed-work rescheduling
-- Reuse generateStudyWeek and existing atomic apply command where suitable.
-- Add a proposal builder, not a second scheduler.
-- Preserve manual/locked blocks and fixed lectures/events.
-- Preview moved/retained/unscheduled work.
-- Require Apply to mutate.
+### Missed-work rescheduling — implementation on `feat/missed-work-replanning`
+- Reuse `generateStudyWeek`; the feature adds a read-only missed-work proposal builder, not a second scheduler.
+- Offer today-only and next-seven-days horizons, starting at the current time rather than scheduling earlier hours.
+- Detect unfinished overdue tasks and tasks with missed unfinished study blocks; include existing generated work in the chosen range so it is not silently dropped.
+- Preview missed items, moved/retained sessions, newly placed work, and work that still cannot fit.
+- Replace only generated study blocks linked to replanned work (and their associated generated breaks); preserve unlinked/unrelated generated blocks, manual, locked, completed, cancelled, and currently-running blocks. Apply the explicit replacement-ID set in one native SQLite transaction.
+- Discarding the preview changes no records.
 
 ### Rest days/streaks
 Define:
