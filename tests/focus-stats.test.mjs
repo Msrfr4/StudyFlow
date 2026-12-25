@@ -183,3 +183,18 @@ test("fillDailyTotals zero-fills to exactly the window days and preserves rows",
   assert.deepEqual(fillDailyTotals([], days).map((entry) => entry.seconds), [0, 0, 0, 0, 0, 0, 0]);
   assert.deepEqual(fillDailyTotals(null, days).length, 7);
 });
+
+
+test("decided rule: a session crossing midnight counts entirely to its start day", () => {
+  // Mohamed's decision (PR #20): bucketing is by started_at local day only;
+  // elapsed time is never split across the two days.
+  const started = local(2026, 11, 25, 23, 30);
+  const ended = local(2026, 11, 26, 0, 30);
+  assert.equal(localDayKey(started), "2026-12-25");
+  assert.equal(localDayKey(ended), "2026-12-26");
+  // The whole session falls inside the start day's [midnight, tomorrow) window
+  // and outside the next day's window, regardless of when it ended.
+  const startISO = started.toISOString();
+  assert.equal(startISO >= localMidnightISO(started, 0) && startISO < localMidnightISO(started, 1), true);
+  assert.equal(startISO >= localMidnightISO(ended, 0) && startISO < localMidnightISO(ended, 1), false);
+});

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkpointFocusState, elapsedFocusSeconds, ensureFocusSessionId, recoverFocusState } from "../src/engine/focus.js";
+import { checkpointFocusState, elapsedFocusSeconds, ensureFocusSessionId, hasPausedFocusSession, pausedFocusReplacementConfirmation, recoverFocusState } from "../src/engine/focus.js";
 
 const base = { taskId: "task-1", mode: "pomodoro", targetSeconds: 1500, elapsedSeconds: 120, running: true, startedAt: 100_000, firstStartedAt: 90_000, sessionId: "session-1" };
 
@@ -123,4 +123,42 @@ test("a new session after a finish/discard reset gets a fresh id", () => {
   const next = ensureFocusSessionId(begun, generate);
   assert.equal(next.sessionId, "generated-1");
   assert.notEqual(next.sessionId, base.sessionId);
+});
+
+
+// --- Confirmation before Rescue/Discard replace a paused session (PR #20) ---
+
+test("paused session with recorded time requires confirmation naming the action and time", () => {
+  const paused = { ...base, elapsedSeconds: 754, running: false, startedAt: null };
+  assert.equal(hasPausedFocusSession(paused), true);
+  const message = pausedFocusReplacementConfirmation(paused, "Rescue Mode");
+  assert.match(message, /paused focus session/);
+  assert.match(message, /12 min 34 sec/);
+  assert.match(message, /Rescue Mode will replace it and that time will be lost/);
+  assert.match(pausedFocusReplacementConfirmation(paused, "Discarding this session"), /Discarding this session will replace it/);
+});
+
+test("recovered/interrupted session counts as paused and requires confirmation", () => {
+  const recovered = { ...recoverFocusState(base, 700_000) };
+  assert.equal(recovered.running, false);
+  assert.equal(hasPausedFocusSession(recovered), true);
+  assert.notEqual(pausedFocusReplacementConfirmation(recovered, "Discarding this session"), null);
+});
+
+test("idle session with no recorded time proceeds without confirmation", () => {
+  const idle = { taskId: "", mode: "pomodoro", targetSeconds: 1500, elapsedSeconds: 0, running: false, startedAt: null, firstStartedAt: null, sessionId: null };
+  assert.equal(hasPausedFocusSession(idle), false);
+  assert.equal(pausedFocusReplacementConfirmation(idle, "Rescue Mode"), null);
+  assert.equal(pausedFocusReplacementConfirmation(null, "Rescue Mode"), null);
+  assert.equal(pausedFocusReplacementConfirmation(undefined, "Discard"), null);
+});
+
+test("running session is not paused but overwriting it still asks first", () => {
+  assert.equal(hasPausedFocusSession(base), false);
+  assert.match(pausedFocusReplacementConfirmation(base, "Rescue Mode"), /running focus session with 2 min recorded/);
+});
+
+test("sub-minute paused session reports seconds", () => {
+  const paused = { ...base, elapsedSeconds: 45, running: false, startedAt: null };
+  assert.match(pausedFocusReplacementConfirmation(paused, "Discarding this session"), /45 sec recorded/);
 });

@@ -102,7 +102,7 @@ The official SQL plugin documentation is the source for SQLite's numbered `$#` p
 
 ## Focus data-integrity regression checks
 
-- Node tests cover backup validation (absent vs malformed optional tables, invalid rows, marker survival), local-midnight/seven-day boundaries (midnight edges, UTC/local date difference, month/year boundaries, DST 23h/25h days, adjacent-window tiling), and focus session identity (pause/resume/recovery preservation, legacy state, fresh ID after reset).
+- Node tests cover backup validation (absent vs malformed optional tables, invalid rows, marker survival), local-midnight/seven-day boundaries (midnight edges, UTC/local date difference, month/year boundaries, DST 23h/25h days, adjacent-window tiling), and focus session identity (pause/resume/recovery preservation, legacy state, fresh ID after reset), confirmation before Rescue/Discard replace a paused session (paused/recovered/running require it, idle does not), and the decided midnight rule: a session crossing local midnight counts entirely to its start day (asserted in both Node and SQLite tests; not split across days).
 - SQLite smoke tests insert 150 completed sessions and verify aggregate accuracy beyond the 100-row history limit, exclusion of cancelled/incomplete/break/zero-elapsed sessions, today-boundary inclusion/exclusion, duplicate-insert protection without double task credit, and foreign-key rollback.
 - Rust unit tests cover the atomic save transaction (insert+credit together, duplicate retry, no-task, zero elapsed, break/non-completed no credit, FK rollback and re-save) and restore-row validation.
 - Physical-device testing has not been performed for these changes.

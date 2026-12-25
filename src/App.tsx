@@ -16,7 +16,7 @@ import {
 import { buildAvailability, generateStudyPlan, generateStudyWeek } from "./engine/scheduler.js";
 import { createSoundscape, SOUNDSCAPES } from "./engine/soundscape.js";
 import type { SoundscapeHandle, SoundscapeProfile } from "./engine/soundscape.js";
-import { checkpointFocusState, ensureFocusSessionId, recoverFocusState } from "./engine/focus.js";
+import { checkpointFocusState, ensureFocusSessionId, pausedFocusReplacementConfirmation, recoverFocusState } from "./engine/focus.js";
 import { flowtimeBreakSuggestionMinutes } from "./engine/flowtime.js";
 import { recommendEnergyTasks } from "./engine/energy.js";
 import type { EnergyLevel, EnergyRecommendation } from "./engine/energy.js";
@@ -181,8 +181,16 @@ export default function App() {
     });
     setRescueRecommendation(recommendation);
   }
+  // Ask before Rescue/Discard overwrite a begun (paused/recovered/running)
+  // session; cancelling leaves it completely untouched. No session with
+  // recorded time => no dialog, existing behavior unchanged.
+  function confirmReplaceFocusSession(action:string){
+    const message=pausedFocusReplacementConfirmation({...focus,elapsedSeconds:focusElapsed},action);
+    return !message||confirm(message);
+  }
   function handleUseRescue(action:RescueAction){
     if(finishInFlightRef.current)return;
+    if(!confirmReplaceFocusSession("Rescue Mode"))return;
     setBreakSuggestion(null);
     setFocus({taskId:action.task.id,mode:"pomodoro",targetSeconds:action.durationMinutes*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null,sessionId:crypto.randomUUID()});
     setRescueRecommendation(null);
@@ -296,12 +304,13 @@ export default function App() {
   }
   function startSuggestedBreak(minutes:number){
     if(finishInFlightRef.current)return;
+    if(!confirmReplaceFocusSession("Starting a break"))return;
     const startedAt=Date.now();
     enableTimerAudio();
     setBreakSuggestion(null);
     setFocus({taskId:"",mode:"short",targetSeconds:Math.max(1,minutes)*60,elapsedSeconds:0,running:true,startedAt,firstStartedAt:startedAt,sessionId:crypto.randomUUID()});
   }
-  function discardFocus(){if(finishInFlightRef.current)return;setBreakSuggestion(null);setFocus({taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null,sessionId:null});}
+  function discardFocus(){if(finishInFlightRef.current)return;if(!confirmReplaceFocusSession("Discarding this session"))return;setBreakSuggestion(null);setFocus({taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null,sessionId:null});}
 
   async function generatePlan(date=planningDate){
     setPlanningDate(date);

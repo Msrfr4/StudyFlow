@@ -140,6 +140,34 @@ grouped_day = connection.execute(
     "SELECT date(started_at, 'localtime') FROM focus_sessions WHERE id = 'bound-at-start'"
 ).fetchone()[0]
 assert grouped_day == today_start_local.strftime("%Y-%m-%d"), grouped_day
+
+# Decided product rule (Mohamed, PR #20): a session crossing local midnight
+# counts entirely to its START day; its time is never split across days.
+# Started 23:30 yesterday local, ended 00:30 today local, 3600s elapsed:
+# yesterday's window gets all 3600s, today's window gets none of it.
+cross_start = today_start_local - timedelta(minutes=30)
+cross_end = today_start_local + timedelta(minutes=30)
+connection.execute(
+    "INSERT INTO focus_sessions(id, task_id, subject_id, mode, started_at, ended_at, elapsed_seconds, status)"
+    " VALUES('bound-cross-midnight', 'task-2', 'subject-2', 'deep', ?, ?, 3600, 'completed')",
+    (iso_z(cross_start), iso_z(cross_end)),
+)
+yesterday_start = iso_z(today_start_local - timedelta(days=1))
+cross_in_yesterday = connection.execute(
+    f"SELECT COALESCE(SUM(elapsed_seconds), 0) FROM focus_sessions"
+    f" WHERE {VALID_FOCUS} AND id = 'bound-cross-midnight' AND started_at >= ? AND started_at < ?",
+    (yesterday_start, today_start),
+).fetchone()[0]
+cross_in_today = connection.execute(
+    f"SELECT COALESCE(SUM(elapsed_seconds), 0) FROM focus_sessions"
+    f" WHERE {VALID_FOCUS} AND id = 'bound-cross-midnight' AND started_at >= ? AND started_at < ?",
+    (today_start, tomorrow_start),
+).fetchone()[0]
+assert (cross_in_yesterday, cross_in_today) == (3600, 0), (cross_in_yesterday, cross_in_today)
+cross_grouped_day = connection.execute(
+    "SELECT date(started_at, 'localtime') FROM focus_sessions WHERE id = 'bound-cross-midnight'"
+).fetchone()[0]
+assert cross_grouped_day == (today_start_local - timedelta(days=1)).strftime("%Y-%m-%d"), cross_grouped_day
 connection.commit()
 
 
@@ -210,4 +238,4 @@ else:
 assert connection.execute("SELECT COUNT(*) FROM focus_sessions WHERE id = 'save-bad-task'").fetchone()[0] == 0
 assert connection.execute("SELECT actual_minutes FROM tasks WHERE id = 'task-2'").fetchone()[0] == 25
 
-print("PASS: migrations, default settings, task resume-point cascade, Brain Dump task reference, subtask cascade, exam-topic SET NULL, task status constraint, focus aggregates over 150 sessions, excluded session kinds, today local-midnight bounds, idempotent focus save, FK rollback")
+print("PASS: migrations, default settings, task resume-point cascade, Brain Dump task reference, subtask cascade, exam-topic SET NULL, task status constraint, focus aggregates over 150 sessions, excluded session kinds, today local-midnight bounds, midnight-crossing session counts to start day, idempotent focus save, FK rollback")

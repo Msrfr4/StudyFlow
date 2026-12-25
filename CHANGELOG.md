@@ -6,6 +6,8 @@
 - Finishing a focus session is idempotent: each logical session gets a stable ID at start (preserved across pause/resume/recovery and legacy persisted state), the Finish action is guarded against rapid repeats, and the database inserts by that ID exactly once.
 - Saving a session and crediting the linked task's actual minutes is one atomic Rust/SQLite transaction; duplicates, retries, and failures cannot double-count or half-save.
 - Seven-day analytics use explicit local-midnight boundaries (exclusive upper bound) and always return exactly seven local calendar days, zero-filled.
+- Rescue Mode, Discard, and starting a suggested break now ask for confirmation before replacing a paused/recovered (or running) focus session with recorded time; cancelling leaves the session untouched, and no dialog appears when no session has recorded time.
+- Decided product rule: a focus session crossing local midnight counts entirely to its start day; its time is never split across days. This is the existing `started_at` bucketing, now documented and regression-tested rather than an open question.
 - Backup validation now distinguishes absent legacy optional tables (normalized, still compatible) from present-but-malformed tables/rows (rejected before restore; a failed restore leaves the current workspace unchanged).
 
 ## 0.5.0 — Focus & Flow

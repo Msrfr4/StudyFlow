@@ -61,3 +61,37 @@ export function recoverFocusState(state, now = Date.now(), maxTrustedGapSeconds 
     recoveryGapSeconds: canTrustGap ? 0 : gapSeconds,
   };
 }
+
+/**
+ * A paused session is one that has begun (recorded elapsed time) but is not
+ * currently running — including a recovered/interrupted session and one that
+ * auto-paused at its target. Replacing or discarding it loses that recorded
+ * time, so those paths must ask first (Mohamed's decision, PR #20 follow-up).
+ * A running session is not "paused": Rescue/Discard are only reachable for it
+ * through the same handlers, and the confirmation message covers it too via
+ * the elapsed check in pausedFocusReplacementConfirmation.
+ */
+export function hasPausedFocusSession(state) {
+  if (!state || typeof state !== "object") return false;
+  return !state.running && Math.max(0, Number(state.elapsedSeconds || 0)) > 0;
+}
+
+/**
+ * Returns the confirmation message to show before `action` (e.g. "Rescue
+ * Mode" / "Discard") overwrites the current focus session, or null when
+ * there is nothing to lose and the action may proceed without asking.
+ * Any begun session with recorded time counts — paused, recovered, or
+ * still running — because overwriting it discards that time either way.
+ */
+export function pausedFocusReplacementConfirmation(state, action) {
+  if (!state || typeof state !== "object") return null;
+  const elapsed = Math.max(0, Math.floor(Number(state.elapsedSeconds || 0)));
+  if (elapsed <= 0) return null;
+  const minutes = Math.floor(elapsed / 60);
+  const seconds = elapsed % 60;
+  const recorded = minutes > 0
+    ? `${minutes} min${seconds ? ` ${seconds} sec` : ""}`
+    : `${seconds} sec`;
+  const status = state.running ? "running" : "paused";
+  return `You have a ${status} focus session with ${recorded} recorded. ${action} will replace it and that time will be lost. Continue?`;
+}
