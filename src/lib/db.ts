@@ -1,6 +1,7 @@
 import Database from "@tauri-apps/plugin-sql";
 import { invoke } from "@tauri-apps/api/core";
 import { prepareWorkspaceBackupForRestore, WORKSPACE_BACKUP_TABLES } from "../engine/backup-compat.js";
+import { fillDailyTotals, localMidnightISO, sevenDayWindow } from "../engine/focus-stats.js";
 import type { BrainDumpItem, Exam, ExamTopic, FocusSession, Habit, Lecture, PlannedBlock, ScheduleProposal, Settings, Subject, Subtask, Task, StudyDayEvidence, StudyDayMarker } from "./types";
 
 let connection: Promise<Database> | null = null;
@@ -178,8 +179,8 @@ export async function applyGeneratedBlocks(startDate:string, endDate:string, pro
   const db=await database();
   await db.close();
   connection=null;
-  await invoke("apply_generated_plan",{startDate,endDate,proposals,replaceBlockIds:replaceBlockIds??null});
-  await initializeDatabase();
+  try{await invoke("apply_generated_plan",{startDate,endDate,proposals,replaceBlockIds:replaceBlockIds??null});}
+  finally{await initializeDatabase();}
 }
 
 export async function deleteBlock(blockId:string):Promise<void>{const db=await database();await db.execute("DELETE FROM planned_blocks WHERE id=$1 AND locked=0",[blockId]);}
@@ -189,8 +190,42 @@ export async function saveHabit(input:Partial<Habit>&Pick<Habit,"title">):Promis
 export async function toggleHabit(habitId:string,completed:boolean):Promise<void>{const db=await database();if(completed){await db.execute("INSERT INTO habit_logs(id,habit_id,log_date,completed) VALUES($1,$2,$3,1) ON CONFLICT(habit_id,log_date) DO UPDATE SET completed=1",[id(),habitId,today()]);}else{await db.execute("DELETE FROM habit_logs WHERE habit_id=$1 AND log_date=$2",[habitId,today()]);}}
 
 export async function listFocusSessions():Promise<FocusSession[]>{const db=await database();return db.select<FocusSession[]>(`SELECT f.*,t.title AS task_title,s.name AS subject_name FROM focus_sessions f LEFT JOIN tasks t ON t.id=f.task_id LEFT JOIN subjects s ON s.id=f.subject_id ORDER BY f.started_at DESC LIMIT 100`);}
-export async function saveFocusSession(input:Partial<FocusSession>&Pick<FocusSession,"started_at"|"elapsed_seconds">):Promise<void>{const db=await database();await db.execute(`INSERT INTO focus_sessions(id,task_id,subject_id,mode,target_minutes,started_at,ended_at,elapsed_seconds,status,notes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,[input.id||id(),input.task_id||null,input.subject_id||null,input.mode||"pomodoro",input.target_minutes??25,input.started_at,input.ended_at||new Date().toISOString(),input.elapsed_seconds,input.status||"completed",input.notes||""]);
-  if(input.task_id && input.elapsed_seconds>0 && ["pomodoro","deep","flowtime"].includes(input.mode||"")) await db.execute("UPDATE tasks SET actual_minutes=actual_minutes+$1,updated_at=CURRENT_TIMESTAMP WHERE id=$2",[Math.round(input.elapsed_seconds/60),input.task_id]);}
+// Saving is delegated to the Rust `save_focus_session` command, which
+// inserts the session and increments the task's actual_minutes in one
+// transaction, idempotently by session id (INSERT OR IGNORE): a retry with
+// the same id returns false and does not double-count. Callers that may
+// retry should supply a stable input.id; one is generated when absent.
+// Like applyGeneratedBlocks/restoreWorkspace, the plugin-sql connection is
+// closed first so Rust owns the database file, then reopened afterwards —
+// including when the command fails, so later calls are not left broken.
+export async function saveFocusSession(input:Partial<FocusSession>&Pick<FocusSession,"started_at"|"elapsed_seconds">):Promise<boolean>{
+  if(!Number.isFinite(input.elapsed_seconds)||input.elapsed_seconds<0)throw new Error("Focus session elapsed time must be a non-negative number of seconds.");
+  const sessionId=input.id||id();
+  const db=await database();
+  await db.close();
+  connection=null;
+  let inserted:boolean;
+  try{
+    inserted=await invoke<boolean>("save_focus_session",{
+      id:sessionId,
+      taskId:input.task_id||null,
+      subjectId:input.subject_id||null,
+      mode:input.mode||"pomodoro",
+      targetMinutes:input.target_minutes??25,
+      startedAt:input.started_at,
+      endedAt:input.ended_at||new Date().toISOString(),
+      elapsedSeconds:input.elapsed_seconds,
+      status:input.status||"completed",
+      notes:input.notes||"",
+    });
+  }catch(error){
+    // Reopen even on failure; keep the original error if reopening also fails.
+    await initializeDatabase().catch(()=>{});
+    throw error;
+  }
+  await initializeDatabase();
+  return inserted;
+}
 
 export async function getSettings():Promise<Settings>{const db=await database();const rows=await db.select<{key:string,value:string}[]>("SELECT key,value FROM settings");const values=Object.fromEntries(rows.map(r=>[r.key,r.value]));return {
   theme:(values.theme==="light"?"light":"dark"),daily_goal_minutes:Number(values.daily_goal_minutes||180),preferred_session_minutes:Number(values.preferred_session_minutes||45),short_break_minutes:Number(values.short_break_minutes||10),long_break_minutes:Number(values.long_break_minutes||20),available_days:JSON.parse(values.available_days||"[1,2,3,4,5,6]"),availability_start:values.availability_start||"16:00",availability_end:values.availability_end||"22:00"
@@ -241,13 +276,26 @@ export async function deleteStudyDayMarker(date:string):Promise<void>{
   await db.execute("DELETE FROM study_day_markers WHERE date=$1",[date]);
 }
 
-export async function getAnalytics():Promise<{totalSeconds:number;completedTasks:number;totalTasks:number;bySubject:{name:string;color:string;seconds:number}[];daily:{day:string;seconds:number}[]}>{
+// All focus statistics count only completed study sessions (pomodoro/deep/
+// flowtime, never breaks) with positive elapsed time — the same predicate
+// getStudyRhythmData uses — so totals, today, by-subject, and daily agree.
+// "Today" and the seven-day window are local calendar days: bounds are
+// local midnights converted to ISO instants and compared against the ISO
+// started_at with an exclusive upper bound, so a session exactly at local
+// midnight belongs to the day starting then, never to both days.
+export async function getAnalytics():Promise<{totalSeconds:number;todaySeconds:number;todaySessionCount:number;totalSessions:number;completedTasks:number;totalTasks:number;bySubject:{name:string;color:string;seconds:number}[];daily:{day:string;seconds:number}[]}>{
   const db=await database();
-  const totals=await db.select<{seconds:number}[]>("SELECT COALESCE(SUM(elapsed_seconds),0) AS seconds FROM focus_sessions WHERE status='completed' AND mode IN ('pomodoro','deep','flowtime')");
+  const now=new Date();
+  const todayStart=localMidnightISO(now,0);
+  const tomorrowStart=localMidnightISO(now,1);
+  const week=sevenDayWindow(now);
+  const totals=await db.select<{seconds:number;sessions:number}[]>("SELECT COALESCE(SUM(elapsed_seconds),0) AS seconds,COUNT(*) AS sessions FROM focus_sessions WHERE status='completed' AND mode IN ('pomodoro','deep','flowtime') AND elapsed_seconds>0");
+  const todayTotals=await db.select<{seconds:number;sessions:number}[]>("SELECT COALESCE(SUM(elapsed_seconds),0) AS seconds,COUNT(*) AS sessions FROM focus_sessions WHERE status='completed' AND mode IN ('pomodoro','deep','flowtime') AND elapsed_seconds>0 AND started_at >= $1 AND started_at < $2",[todayStart,tomorrowStart]);
   const taskCounts=await db.select<{completed:number;total:number}[]>("SELECT SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS completed,SUM(CASE WHEN status!='cancelled' THEN 1 ELSE 0 END) AS total FROM tasks");
-  const bySubject=await db.select<{name:string;color:string;seconds:number}[]>(`SELECT COALESCE(s.name,'Unassigned') AS name,COALESCE(s.color,'#7f8b97') AS color,COALESCE(SUM(f.elapsed_seconds),0) AS seconds FROM focus_sessions f LEFT JOIN subjects s ON s.id=f.subject_id WHERE f.status='completed' AND f.mode IN ('pomodoro','deep','flowtime') GROUP BY f.subject_id ORDER BY seconds DESC`);
-  const daily=await db.select<{day:string;seconds:number}[]>(`SELECT date(started_at,'localtime') AS day, SUM(elapsed_seconds) AS seconds FROM focus_sessions WHERE status='completed' AND mode IN ('pomodoro','deep','flowtime') AND started_at >= datetime('now','localtime','-6 days') GROUP BY date(started_at,'localtime') ORDER BY day`);
-  return {totalSeconds:totals[0]?.seconds||0,completedTasks:taskCounts[0]?.completed||0,totalTasks:taskCounts[0]?.total||0,bySubject,daily};
+  const bySubject=await db.select<{name:string;color:string;seconds:number}[]>(`SELECT COALESCE(s.name,'Unassigned') AS name,COALESCE(s.color,'#7f8b97') AS color,COALESCE(SUM(f.elapsed_seconds),0) AS seconds FROM focus_sessions f LEFT JOIN subjects s ON s.id=f.subject_id WHERE f.status='completed' AND f.mode IN ('pomodoro','deep','flowtime') AND f.elapsed_seconds>0 GROUP BY f.subject_id ORDER BY seconds DESC`);
+  const dailyRows=await db.select<{day:string;seconds:number}[]>(`SELECT date(started_at,'localtime') AS day, SUM(elapsed_seconds) AS seconds FROM focus_sessions WHERE status='completed' AND mode IN ('pomodoro','deep','flowtime') AND elapsed_seconds>0 AND started_at >= $1 AND started_at < $2 GROUP BY date(started_at,'localtime') ORDER BY day`,[week.startISO,week.endISO]);
+  const daily=fillDailyTotals(dailyRows,week.days);
+  return {totalSeconds:totals[0]?.seconds||0,todaySeconds:todayTotals[0]?.seconds||0,todaySessionCount:todayTotals[0]?.sessions||0,totalSessions:totals[0]?.sessions||0,completedTasks:taskCounts[0]?.completed||0,totalTasks:taskCounts[0]?.total||0,bySubject,daily};
 }
 
 
@@ -264,6 +312,9 @@ export async function restoreWorkspace(backup: unknown): Promise<void> {
   const db = await database();
   await db.close();
   connection = null;
-  await invoke("restore_backup", { backupJson: JSON.stringify(compatibleBackup) });
-  await initializeDatabase();
+  try {
+    await invoke("restore_backup", { backupJson: JSON.stringify(compatibleBackup) });
+  } finally {
+    await initializeDatabase();
+  }
 }

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Focus Data Integrity
+
+- Focus statistics are now computed with SQL aggregates over all records; the 100-session list is recent history only. Sidebar daily goal, Dashboard, Focus Room, and Statistics use completed Pomodoro/Deep/Flowtime aggregates, so totals no longer stop at 100 sessions and non-completed sessions never count.
+- Finishing a focus session is idempotent: each logical session gets a stable ID at start (preserved across pause/resume/recovery and legacy persisted state), the Finish action is guarded against rapid repeats, and the database inserts by that ID exactly once.
+- Saving a session and crediting the linked task's actual minutes is one atomic Rust/SQLite transaction; duplicates, retries, and failures cannot double-count or half-save.
+- Seven-day analytics use explicit local-midnight boundaries (exclusive upper bound) and always return exactly seven local calendar days, zero-filled.
+- Backup validation now distinguishes absent legacy optional tables (normalized, still compatible) from present-but-malformed tables/rows (rejected before restore; a failed restore leaves the current workspace unchanged).
+
 ## 0.5.0 — Focus & Flow
 
 - Added offline Dashboard Quick Capture for one-line Arabic/English tasks and date expressions, with AM/PM clarification for ambiguous times.

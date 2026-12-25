@@ -48,3 +48,79 @@ test("normalization does not mutate the source backup", () => {
   assert.deepEqual(prepared.tables.task_resume_points, []);
   assert.deepEqual(prepared.tables.study_day_markers, []);
 });
+
+test("optional table explicitly undefined is treated as absent", () => {
+  const backup = legacyBackup();
+  backup.tables.study_day_markers = undefined;
+  const prepared = prepareWorkspaceBackupForRestore(backup);
+  assert.deepEqual(prepared.tables.study_day_markers, []);
+});
+
+test("present but non-array optional tables are rejected, not silently emptied", () => {
+  for (const corrupt of [null, "corrupt", { date: "2026-12-24" }, 42, true]) {
+    const backup = legacyBackup();
+    backup.tables.study_day_markers = corrupt;
+    assert.throws(
+      () => prepareWorkspaceBackupForRestore(backup),
+      /study_day_markers must be an array/i,
+      `value ${JSON.stringify(corrupt)} must be rejected`,
+    );
+  }
+  for (const table of optionalTables) {
+    const backup = legacyBackup();
+    backup.tables[table] = null;
+    assert.throws(() => prepareWorkspaceBackupForRestore(backup), new RegExp(`${table} must be an array`, "i"));
+  }
+});
+
+test("present but non-array required tables are rejected", () => {
+  for (const corrupt of [null, "corrupt", {}, 0]) {
+    const backup = legacyBackup();
+    backup.tables.tasks = corrupt;
+    assert.throws(() => prepareWorkspaceBackupForRestore(backup), /tasks must be an array/i);
+  }
+});
+
+test("every missing required table is rejected by name", () => {
+  for (const table of requiredTables) {
+    const backup = legacyBackup();
+    delete backup.tables[table];
+    assert.throws(() => prepareWorkspaceBackupForRestore(backup), new RegExp(`missing the ${table} table`, "i"));
+  }
+});
+
+test("non-object rows are rejected naming table and index", () => {
+  for (const badRow of [null, "row", 7, ["nested"], true]) {
+    const backup = legacyBackup();
+    backup.tables.tasks = [{ id: "task-1" }, badRow];
+    assert.throws(
+      () => prepareWorkspaceBackupForRestore(backup),
+      /tasks row 1 must be an object/i,
+      `row ${JSON.stringify(badRow)} must be rejected`,
+    );
+  }
+  const optionalBad = legacyBackup();
+  optionalBad.tables.brain_dump_items = [null];
+  assert.throws(() => prepareWorkspaceBackupForRestore(optionalBad), /brain_dump_items row 0 must be an object/i);
+});
+
+test("study day markers survive prepare when other optional tables are absent", () => {
+  const backup = legacyBackup();
+  backup.tables.study_day_markers = [
+    { date: "2026-12-24", day_type: "rest", note: "Recovery day" },
+    { date: "2026-12-25", day_type: "exception", note: "" },
+  ];
+  const prepared = prepareWorkspaceBackupForRestore(backup);
+  assert.deepEqual(prepared.tables.study_day_markers, backup.tables.study_day_markers);
+  assert.deepEqual(prepared.tables.task_resume_points, []);
+  assert.deepEqual(prepared.tables.brain_dump_items, []);
+});
+
+test("unknown columns and extra tables are preserved for format compatibility", () => {
+  const backup = legacyBackup();
+  backup.tables.tasks = [{ id: "task-1", title: "Review", future_column: "kept" }];
+  backup.tables.future_table = [{ id: "x" }];
+  const prepared = prepareWorkspaceBackupForRestore(backup);
+  assert.equal(prepared.tables.tasks[0].future_column, "kept");
+  assert.deepEqual(prepared.tables.future_table, [{ id: "x" }]);
+});

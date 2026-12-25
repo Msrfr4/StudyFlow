@@ -14,6 +14,23 @@ export function elapsedFocusSeconds(state, now = Date.now()) {
   return Math.min(target, elapsed);
 }
 
+/**
+ * Give a recovered/legacy focus state a stable session id.
+ * A state that already carries an id keeps it (pause/resume, checkpoint and
+ * recovery all spread the state, so the id survives them). A legacy state
+ * without one gets an id only when a logical session has actually begun
+ * (elapsed time recorded or a first start timestamp); an idle, never-started
+ * state is normalised to sessionId: null so the id is minted when the
+ * session really begins and is never reused after a finish/discard reset.
+ */
+export function ensureFocusSessionId(state, generate) {
+  if (!state || typeof state !== "object") return state;
+  if (typeof state.sessionId === "string" && state.sessionId) return state;
+  const begun = Math.max(0, Number(state.elapsedSeconds || 0)) > 0
+    || Number.isFinite(state.firstStartedAt);
+  return { ...state, sessionId: begun ? generate() : null };
+}
+
 export function checkpointFocusState(state, now = Date.now()) {
   if (!state.running || !Number.isFinite(state.startedAt)) return state;
   return {
