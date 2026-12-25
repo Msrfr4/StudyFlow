@@ -172,6 +172,40 @@ test("unlinked generated study blocks are preserved and remain busy", () => {
   }));
 });
 
+test("only generated breaks paired with replanned sessions are replaced", () => {
+  const session = block({
+    id: "linked-session",
+    starts_at: day + "T16:00:00",
+    ends_at: day + "T16:45:00",
+  });
+  const pairedBreak = block({
+    id: "linked-break",
+    title: "Take a short break",
+    block_type: "break",
+    task_id: null,
+    starts_at: day + "T16:45:00",
+    ends_at: day + "T16:55:00",
+  });
+  const unrelatedBreak = block({
+    id: "unrelated-break",
+    title: "Take a short break",
+    block_type: "break",
+    task_id: null,
+    starts_at: day + "T18:00:00",
+    ends_at: day + "T18:10:00",
+  });
+  const result = buildMissedWorkReplan({
+    now: localTime(day, 15),
+    horizonDays: 1,
+    tasks: [task()],
+    settings,
+    existingBlocks: [session, pairedBreak, unrelatedBreak],
+  });
+  assert.ok(result.replaceBlockIds.includes("linked-session"));
+  assert.ok(result.replaceBlockIds.includes("linked-break"));
+  assert.ok(!result.replaceBlockIds.includes("unrelated-break"));
+});
+
 test("a currently running generated block stays busy and is not offered as a move", () => {
   const now = localTime(day, 16, 15);
   const running = block({
