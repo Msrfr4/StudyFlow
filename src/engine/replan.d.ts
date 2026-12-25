@@ -26,6 +26,7 @@ export interface MissedWorkReplan {
   newlyScheduled: (MissedWorkItem & { startsAt: string; endsAt: string })[];
   unscheduledWork: { id: string; kind: "task" | "exam_topic"; title: string; remainingMinutes: number; score: number }[];
   proposals: ScheduleProposal[];
+  replaceBlockIds: string[];
   plannedMinutes: number;
   sessionCount: number;
   movedCount: number;
