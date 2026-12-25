@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildMissedWorkPlan } from "../src/engine/missed-replan.js";
 
-const now = "2026-12-25T17:12:30+02:00";
+const now = "2026-12-25T17:12:30";
 const settings = {
   available_days: [0, 1, 2, 3, 4, 5, 6],
   availability_start: "16:00",
@@ -26,7 +26,7 @@ test("today replan moves missed work into the remaining time, never into the pas
     now, horizon: "today",
     tasks: [task("missed", { estimate_minutes: 45 })],
     settings,
-    existingBlocks: [block("old-missed", "missed", "2026-12-25T16:00:00+02:00", "2026-12-25T16:45:00+02:00")],
+    existingBlocks: [block("old-missed", "missed", "2026-12-25T16:00:00", "2026-12-25T16:45:00")],
   });
   assert.equal(result.status, "ready");
   assert.equal(result.missedCount, 1);
@@ -43,7 +43,7 @@ test("seven-day replan carries missed work into later available days", () => {
     now, horizon: "week",
     tasks: [task("missed-week", { estimate_minutes: 180 })],
     settings: { ...settings, daily_goal_minutes: 60 },
-    existingBlocks: [block("old-week", "missed-week", "2026-12-24T17:00:00+02:00", "2026-12-24T17:45:00+02:00")],
+    existingBlocks: [block("old-week", "missed-week", "2026-12-24T17:00:00", "2026-12-24T17:45:00")],
   });
   const study = result.newProposals.filter(item => item.block_type === "study");
   assert.ok(study.length > 0);
@@ -52,13 +52,13 @@ test("seven-day replan carries missed work into later available days", () => {
 });
 
 test("future generated blocks for unrelated tasks are retained and reserved", () => {
-  const retained = block("keep-task", "other-task", "2026-12-25T18:00:00+02:00", "2026-12-25T18:45:00+02:00");
+  const retained = block("keep-task", "other-task", "2026-12-25T18:00:00", "2026-12-25T18:45:00");
   const result = buildMissedWorkPlan({
     now, horizon: "today",
     tasks: [task("missed-task") , task("other-task")],
     settings,
     existingBlocks: [
-      block("old-missed", "missed-task", "2026-12-25T16:00:00+02:00", "2026-12-25T16:45:00+02:00"),
+      block("old-missed", "missed-task", "2026-12-25T16:00:00", "2026-12-25T16:45:00"),
       retained,
     ],
   });
@@ -73,14 +73,14 @@ test("future generated blocks for unrelated tasks are retained and reserved", ()
 });
 
 test("manual and locked blocks remain busy and are never included as replacements", () => {
-  const manual = block("manual", "manual-task", "2026-12-25T17:30:00+02:00", "2026-12-25T18:30:00+02:00", { source: "manual" });
-  const locked = block("locked", "locked-task", "2026-12-25T18:30:00+02:00", "2026-12-25T19:30:00+02:00", { locked: 1 });
+  const manual = block("manual", "manual-task", "2026-12-25T17:30:00", "2026-12-25T18:30:00", { source: "manual" });
+  const locked = block("locked", "locked-task", "2026-12-25T18:30:00", "2026-12-25T19:30:00", { locked: 1 });
   const result = buildMissedWorkPlan({
     now, horizon: "today",
     tasks: [task("missed")],
     settings,
     existingBlocks: [
-      block("old", "missed", "2026-12-25T16:00:00+02:00", "2026-12-25T16:45:00+02:00"),
+      block("old", "missed", "2026-12-25T16:00:00", "2026-12-25T16:45:00"),
       manual, locked,
     ],
   });
@@ -97,7 +97,7 @@ test("manual and locked blocks remain busy and are never included as replacement
 test("overdue tasks without an old generated block are included", () => {
   const result = buildMissedWorkPlan({
     now, horizon: "today",
-    tasks: [task("overdue", { due_at: "2026-12-24T23:59:00+02:00" })],
+    tasks: [task("overdue", { due_at: "2026-12-24T23:59:00" })],
     settings,
     existingBlocks: [],
   });
@@ -111,11 +111,11 @@ test("exam topics past their exam cutoff are reported, never scheduled afterward
     tasks: [],
     examTopics: [{
       id: "topic-old", title: "Old exam topic", exam_id: "exam-old",
-      exam_title: "Old exam", exam_starts_at: "2026-12-25T16:00:00+02:00",
+      exam_title: "Old exam", exam_starts_at: "2026-12-25T16:00:00",
       estimate_minutes: 60, completed: 0,
     }],
     settings,
-    existingBlocks: [block("past-topic", null, "2026-12-25T15:00:00+02:00", "2026-12-25T15:45:00+02:00", { exam_topic_id: "topic-old" })],
+    existingBlocks: [block("past-topic", null, "2026-12-25T15:00:00", "2026-12-25T15:45:00", { exam_topic_id: "topic-old" })],
   });
   assert.equal(result.newProposals.filter(item => item.exam_topic_id === "topic-old").length, 0);
   assert.equal(result.unscheduled[0].reason, "exam_passed");
@@ -126,7 +126,7 @@ test("same inputs and local date produce a deterministic preview", () => {
     now, horizon: "week",
     tasks: [task("stable", { estimate_minutes: 90 })],
     settings,
-    existingBlocks: [block("old-stable", "stable", "2026-12-25T16:00:00+02:00", "2026-12-25T16:45:00+02:00")],
+    existingBlocks: [block("old-stable", "stable", "2026-12-25T16:00:00", "2026-12-25T16:45:00")],
   };
   assert.deepEqual(buildMissedWorkPlan(input), buildMissedWorkPlan(input));
 });
@@ -134,9 +134,9 @@ test("same inputs and local date produce a deterministic preview", () => {
 test("no missed items returns an empty preview without replacement proposals", () => {
   const result = buildMissedWorkPlan({
     now, horizon: "week",
-    tasks: [task("future", { due_at: "2026-12-30T23:59:00+02:00" })],
+    tasks: [task("future", { due_at: "2026-12-30T23:59:00" })],
     settings,
-    existingBlocks: [block("future-block", "future", "2026-12-26T16:00:00+02:00", "2026-12-26T16:45:00+02:00")],
+    existingBlocks: [block("future-block", "future", "2026-12-26T16:00:00", "2026-12-26T16:45:00")],
   });
   assert.equal(result.status, "nothing_to_replan");
   assert.equal(result.proposals.length, 0);
@@ -147,7 +147,7 @@ test("missed work with no available study day remains visible as unscheduled", (
     now, horizon: "today",
     tasks: [task("no-room")],
     settings: { ...settings, available_days: [1, 2, 3, 4] },
-    existingBlocks: [block("old-no-room", "no-room", "2026-12-25T16:00:00+02:00", "2026-12-25T16:45:00+02:00")],
+    existingBlocks: [block("old-no-room", "no-room", "2026-12-25T16:00:00", "2026-12-25T16:45:00")],
   });
   assert.equal(result.newProposals.filter(item => item.block_type === "study").length, 0);
   assert.ok(result.unscheduled.some(item => item.id === "no-room"));
