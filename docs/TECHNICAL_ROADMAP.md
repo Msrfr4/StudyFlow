@@ -26,7 +26,8 @@
 | src/engine/scheduler.js | Task/topic ranking and day/week plan generation |
 | src/engine/focus.js | Timestamp-based elapsed/checkpoint/recovery helpers |
 | src/engine/energy.js | Deterministic daily energy-fit ranking and explainable task suggestions |
-| src/engine/rescue.js | Single-action recovery proposal using current availability and existing busy blocks |\n| src/engine/missed-replan.js | Reviewable missed-work replan preview using the shared week scheduler |
+| src/engine/rescue.js | Single-action recovery proposal using current availability and existing busy blocks |
+| src/engine/missed-replan.js | Reviewable missed-work replan preview using the shared week scheduler |
 | src/engine/soundscape.js | Locally generated ambience |
 | src/engine/timer-alert.js | Locally generated focus/break completion chime |
 | src/engine/quick-capture.js | Offline Arabic/English task and date parser |
