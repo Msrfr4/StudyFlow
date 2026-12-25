@@ -157,7 +157,7 @@ export function buildMissedWorkPlan({
   // future blocks as fixed inputs so the shared scheduler places new work around them.
   const retainedIds = new Set(retainedBlocks.map(block => block.id));
   const schedulingBlocks = rangeBlocks
-    .filter(block => block.source !== "generated" || Number(block.locked || 0) === 1 || retainedIds.has(block.id))
+    .filter(block => block.source !== "generated" || Number(block.locked || 0) === 1 || block.status === "completed" || retainedIds.has(block.id))
     .map(block => retainedIds.has(block.id) ? { ...block, source: "retained" } : block);
 
   const weekly = generateStudyWeek({
