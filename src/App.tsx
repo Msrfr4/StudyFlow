@@ -110,6 +110,7 @@ export default function App() {
   const navigateMobile=(next:Page)=>{setPage(next);setMoreOpen(false);document.querySelector(".page-scroll")?.scrollTo({top:0});};
 
   const refresh=useCallback(async()=>{
+    setMissedWorkPlan(null);
     const [s,t,st,e,b,l,h,f,a,prefs,dumps]=await Promise.all([listSubjects(),listTasks(),listSubtasks(),listExams(),listBlocks(),listLectures(),listHabits(),listFocusSessions(),getAnalytics(),getSettings(),listBrainDumpItems()]);
     const topicRows=await Promise.all(e.map(exam=>listExamTopics(exam.id)));
     setExamTopics(Object.fromEntries(e.map((exam,index)=>[exam.id,topicRows[index]])));
@@ -269,7 +270,7 @@ export default function App() {
     setMissedWorkPlan(null);
     setPlanningDate(date);
     const existing=blocks.filter(b=>localDateKey(new Date(b.starts_at))===date);
-    const {availability,busyBlocks}=buildAvailability(date,settings,lectures,existing.filter(b=>b.locked===1||b.source!=="generated"),[]);
+    const {availability,busyBlocks}=buildAvailability(date,settings,lectures,existing.filter(b=>b.locked===1||b.source!=="generated"||b.status==="completed"),[]);
     const topicWork=exams.filter(exam=>new Date(exam.starts_at).getTime()>=new Date(`${date}T00:00:00`).getTime()).flatMap(exam=>{
       const topics=examTopics[exam.id]||[];
       const work=topics.length?topics.filter(topic=>!topic.completed):[{id:`exam-prep-${exam.id}`,exam_id:exam.id,title:"General preparation",estimate_minutes:exam.preparation_minutes,difficulty:exam.difficulty,importance:exam.importance,completed:0,virtual:true}];
@@ -299,7 +300,7 @@ export default function App() {
     setProposalNote(planningMode==="week"?"Your weekly study plan has been saved to the calendar.":"Your study plan has been saved to the calendar.");
     await refresh();
   }
-  async function updateSettings(key:string,value:string){await setSetting(key,value);setSettings(await getSettings());}
+  async function updateSettings(key:string,value:string){setMissedWorkPlan(null);await setSetting(key,value);setSettings(await getSettings());}
   async function handleOpenMusic(url?:string){await openExternalUrl(url?validateYouTubeUrl(url):"https://music.youtube.com/");}
   async function handleOpenCalendar(){await openExternalUrl("https://calendar.google.com/");}
   async function handleExport(){
@@ -332,7 +333,7 @@ export default function App() {
       </header>
       <div className="page-scroll">
         {page==="dashboard"&&<Dashboard tasks={tasks} subtasks={subtasks} subjects={subjects} exams={exams} sessions={sessions} settings={settings} energyLevel={energyLevel} energyRecommendations={energyRecommendations} onEnergyLevelChange={handleEnergyLevelChange} rescueRecommendation={rescueRecommendation} onGenerateRescue={handleGenerateRescue} onDismissRescue={()=>setRescueRecommendation(null)} onUseRescue={handleUseRescue} brainDumpItems={brainDumpItems} onResolveBrainDump={handleResolveBrainDump} onConvertBrainDump={handleConvertBrainDump} onNavigate={setPage} onAddTask={openNewTask} onEditTask={openEditTask} onDeleteSubtask={handleDeleteSubtask} onAddSubject={()=>setModal("subject")} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDemo={handleCreateDemo} onFocus={()=>setPage("focus")} onQuickCapture={handleQuickCapture}/>}
-        {page==="planner"&&<Planner tasks={currentTasks} settings={settings} blocks={blocks} proposals={proposal} note={proposalNote} date={planningDate} mode={planningMode} dailySummaries={dailySummaries} missedWorkPlan={missedWorkPlan} missedHorizon={missedHorizon} onMissedHorizonChange={setMissedHorizon} onGenerateMissed={handleGenerateMissedReplan} onApplyMissed={handleApplyMissedReplan} onDiscardMissed={()=>setMissedWorkPlan(null)} onModeChange={mode=>{setPlanningMode(mode);setProposal([]);setMissedWorkPlan(null);setDailySummaries([]);setProposalNote("");}} onDateChange={date=>{setPlanningDate(date);setProposal([]);setMissedWorkPlan(null);setDailySummaries([]);setProposalNote("");}} onGenerate={date=>planningMode==="week"?generateWeekPlan(date||planningDate):generatePlan(date)} onApply={applyPlan} onClear={()=>{setProposal([]);setMissedWorkPlan(null);setDailySummaries([]);setProposalNote("");}}/>}
+        {page==="planner"&&<Planner tasks={currentTasks} settings={settings} blocks={blocks} proposals={proposal} note={proposalNote} date={planningDate} mode={planningMode} dailySummaries={dailySummaries} missedWorkPlan={missedWorkPlan} missedHorizon={missedHorizon} onMissedHorizonChange={horizon=>{setMissedHorizon(horizon);setMissedWorkPlan(null);}} onGenerateMissed={handleGenerateMissedReplan} onApplyMissed={handleApplyMissedReplan} onDiscardMissed={()=>setMissedWorkPlan(null)} onModeChange={mode=>{setPlanningMode(mode);setProposal([]);setMissedWorkPlan(null);setDailySummaries([]);setProposalNote("");}} onDateChange={date=>{setPlanningDate(date);setProposal([]);setMissedWorkPlan(null);setDailySummaries([]);setProposalNote("");}} onGenerate={date=>planningMode==="week"?generateWeekPlan(date||planningDate):generatePlan(date)} onApply={applyPlan} onClear={()=>{setProposal([]);setMissedWorkPlan(null);setDailySummaries([]);setProposalNote("");}}/>}
         {page==="calendar"&&<CalendarPage blocks={blocks} lectures={lectures} onAddLecture={()=>setModal("lecture")}/>}
         {page==="tasks"&&<TasksPage tasks={tasks} subtasks={subtasks} subjects={subjects} search={search} onSearch={setSearch} onAdd={openNewTask} onEdit={openEditTask} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDeleteSubtask={handleDeleteSubtask} onDelete={async id=>{if(confirm("Delete this task and all of its steps?")){await deleteTask(id);await refresh();}}}/>}
         {page==="subjects"&&<SubjectsPage subjects={subjects} tasks={tasks} onAdd={()=>setModal("subject")} onDelete={async id=>{if(confirm("Delete this subject? Related tasks will remain but become unassigned.")){await deleteSubject(id);await refresh();}}}/>}
