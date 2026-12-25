@@ -139,22 +139,25 @@ export function recommendRescueAction({
 
   let chosenWindow = null;
   let durationMinutes = 0;
-  for (const slot of windows) {
-    const available = minutesBetween(slot.start, slot.end);
-    const candidate = Math.min(preferredMinutes, available, ranked[0].remainingMinutes);
-    const viableMinimum = Math.min(10, ranked[0].remainingMinutes);
-    if (candidate >= viableMinimum) {
-      chosenWindow = slot;
-      durationMinutes = candidate;
-      break;
+  let selected = null;
+  for (const candidateTask of ranked) {
+    for (const slot of windows) {
+      const available = minutesBetween(slot.start, slot.end);
+      const candidateMinutes = Math.min(preferredMinutes, available, candidateTask.remainingMinutes);
+      const viableMinimum = Math.min(10, candidateTask.remainingMinutes);
+      if (candidateMinutes >= viableMinimum) {
+        selected = candidateTask;
+        chosenWindow = slot;
+        durationMinutes = candidateMinutes;
+        break;
+      }
     }
+    if (selected) break;
   }
 
-  if (!chosenWindow) {
+  if (!chosenWindow || !selected) {
     return { status: "no_time", action: null, availableMinutes: capacityMinutes, message: "The remaining free windows are too short for a useful recovery step." };
   }
-
-  const selected = ranked[0];
   const reasons = [selected.deadlineReason, selected.fitReason].filter(Boolean);
   const endsAt = new Date(chosenWindow.start.getTime() + durationMinutes * 60000);
   return {
