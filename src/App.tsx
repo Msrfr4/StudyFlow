@@ -202,7 +202,7 @@ export default function App() {
       alert("This preview has expired because a proposed time has passed. Generate a fresh preview before applying it.");
       return;
     }
-    await applyGeneratedBlocks(replanPreview.startDate,replanPreview.endDate,replanPreview.proposals);
+    await applyGeneratedBlocks(replanPreview.startDate,replanPreview.endDate,replanPreview.proposals,replanPreview.replaceBlockIds);
     setReplanPreview(null);
     await refresh();
   }
