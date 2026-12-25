@@ -187,7 +187,7 @@ Manual QA matrix:
 - Offer today-only and next-seven-days horizons, starting at the current time rather than scheduling earlier hours.
 - Detect unfinished overdue tasks and tasks with missed unfinished study blocks; include existing generated work in the chosen range so it is not silently dropped.
 - Preview missed items, moved/retained sessions, newly placed work, and work that still cannot fit.
-- Preserve manual, locked, completed, cancelled, and currently-running blocks; replan application remains one native SQLite transaction.
+- Replace only generated study blocks linked to replanned work (and their associated generated breaks); preserve unlinked/unrelated generated blocks, manual, locked, completed, cancelled, and currently-running blocks. Apply the explicit replacement-ID set in one native SQLite transaction.
 - Discarding the preview changes no records.
 
 ### Rest days/streaks
