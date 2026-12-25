@@ -266,7 +266,7 @@ Requirements:
 - A study record takes precedence over a marker on the same date.
 - An unmarked current day remains open and does not prematurely break yesterday's streak.
 - Allow editing/removal, optional notes, and inspection of the dates included in a streak.
-- Show upcoming planned rest/exception dates in the activity calendar.
+- Show recent activity and the upcoming seven days in the activity calendar; allow date-picker navigation to any date for editing/removal.
 - Use device-local calendar dates and include markers in workspace backup/restore.
 
 Acceptance:
