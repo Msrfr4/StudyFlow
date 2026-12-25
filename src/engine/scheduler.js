@@ -188,6 +188,9 @@ function addCalendarDays(date, offset) {
   value.setDate(value.getDate() + offset);
   return dateKeyFromLocal(value);
 }
+function clockFromLocal(value) {
+  return `${String(value.getHours()).padStart(2, "0")}:${String(value.getMinutes()).padStart(2, "0")}`;
+}
 
 /**
  * Builds a multi-day plan while carrying task and exam-topic progress forward.
@@ -202,6 +205,7 @@ export function generateStudyWeek({
   settings,
   lectures = [],
   existingBlocks = [],
+  notBefore = null,
 }) {
   if (!startDate || !Array.isArray(tasks) || !Array.isArray(examTopics) || !settings) {
     throw new Error("A start date, tasks, exam topics, and study settings are required.");
@@ -231,13 +235,25 @@ export function generateStudyWeek({
       .map(topic => ({ ...topic, estimate_minutes: topic.remainingMinutes }));
 
     const dayBlocks = existingBlocks.filter(block => dateKeyFromLocal(new Date(block.starts_at)) === date);
-    const { availability, busyBlocks } = buildAvailability(
+    const { availability: baseAvailability, busyBlocks } = buildAvailability(
       date,
       settings,
       lectures,
       dayBlocks.filter(block => Number(block.locked) === 1 || block.source !== "generated"),
       [],
     );
+    let availability = baseAvailability;
+    if (offset === 0 && notBefore) {
+      const cutoff = new Date(notBefore);
+      if (Number.isFinite(cutoff.getTime()) && dateKeyFromLocal(cutoff) === date) {
+        const roundedCutoff = new Date(Math.ceil(cutoff.getTime() / 60000) * 60000);
+        availability = baseAvailability.map(slot => {
+          const slotStart = at(date, slot.start);
+          const start = roundedCutoff > slotStart ? roundedCutoff : slotStart;
+          return { ...slot, start: clockFromLocal(start) };
+        }).filter(slot => at(date, slot.end) > at(date, slot.start));
+      }
+    }
 
     const result = generateStudyPlan({
       date,
