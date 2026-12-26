@@ -51,7 +51,8 @@ export function recommendEnergyTasks({ tasks, energyLevel = "medium", now = new 
   if (!Number.isFinite(nowMs)) throw new Error("A valid current date is required.");
 
   const ranked = tasks
-    .filter(task => task && !["completed", "cancelled"].includes(task.status))
+    .filter(task => task && !["completed", "cancelled"].includes(task.status)
+      && (!task.start_at || !Number.isFinite(new Date(task.start_at).getTime()) || new Date(task.start_at).getTime() <= nowMs))
     .map(task => {
       const remainingMinutes = remainingFor(task);
       const deadline = getDeadline(task, nowMs);

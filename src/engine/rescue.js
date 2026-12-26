@@ -99,6 +99,7 @@ export function recommendRescueAction({
   const date = localDateKey(current);
   const openTasks = tasks.filter(task =>
     task && !["completed", "cancelled"].includes(task.status) &&
+    (!task.start_at || !Number.isFinite(new Date(task.start_at).getTime()) || new Date(task.start_at).getTime() <= current.getTime()) &&
     Math.max(0, Number(task.estimate_minutes || 0) - Number(task.actual_minutes || 0)) > 0
   );
 

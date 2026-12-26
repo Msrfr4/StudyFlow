@@ -8,6 +8,7 @@ export interface SchedulerTask {
   estimate_minutes?: number;
   actual_minutes?: number;
   due_at?: string | null;
+  start_at?: string | null;
   category?: string;
   subject_id?: string | null;
 }
@@ -46,6 +47,7 @@ export function generateStudyPlan(input: {
   breakMinutes?: number;
   maxDailyMinutes?: number;
   minSessionMinutes?: number;
+  now?: string | Date | null;
 }): ScheduleResult;
 export function buildAvailability(date: string, settings: Settings, lectures?: Lecture[], existingBlocks?: PlannedBlock[], events?: BusyBlock[]): { availability: AvailabilitySlot[]; busyBlocks: BusyBlock[] };
 

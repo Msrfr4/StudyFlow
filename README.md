@@ -31,7 +31,7 @@ The project is designed to live at `study/StudyFlow/`.
 - Focus Room Brain Dump: capture a thought without pausing the timer, then resolve it or convert it into a task from Dashboard
 - Minimal Focus: hide navigation, backlog, soundscape controls, and analytics while keeping the active task, shared timer, Resume Point, and Brain Dump available; exit with the on-screen button or Esc on desktop
 - Offline one-line Quick Capture on the Dashboard; understands Arabic and English task/date expressions, Arabic-Indic digits, weekdays, and asks AM/PM when a time is ambiguous
-- Focus Room ambient soundscapes (rain, ocean, forest, soft keys, gentle piano, fireplace, slow wind, and quiet night) synthesized locally with volume control; no streaming or downloaded music required
+- Focus Room ambience & music player: eight locally synthesized soundscapes (rain, ocean, forest, soft keys, gentle piano, fireplace, slow wind, and quiet night) with stereo pink/brown noise, reverb and crossfades, plus your own uploaded music (Settings → My music; mp3/m4a/wav/ogg/flac/aac/webm up to 60 MB per file, stored on this device only in IndexedDB and not included in workspace backups) with seek, loop modes and a now-playing bar; no streaming required
 - Profile & Connections page (no account required) with a probed internet status (Online / network available but no internet / Offline), YouTube Music launch / saved playlist shortcut with validated, tracking-stripped URLs, and a Google Calendar browser shortcut (shortcut only — not synchronized)
 - Optional Gemini AI chat (bring your own API key) and a Focus Room translator; online-only, the key is kept in memory for the app session only and never saved to disk or backups
 - Analytics from recorded focus sessions
@@ -119,4 +119,4 @@ The core app remains local-first and does not require a Google account. Google O
 
 ## License
 
-Private project. Third-party packages retain their own licenses. Review dependencies before redistribution.
+StudyFlow is released under the [MIT License](LICENSE). Third-party packages retain their own licenses.

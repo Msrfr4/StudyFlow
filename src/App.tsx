@@ -1,12 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ElementType, FormEvent, ReactNode } from "react";
-import QuickCapture from "./features/QuickCapture";
-import { AIChatPage, FocusTranslator } from "./features/StudyAI";
+import type { ElementType, FormEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
+import DateField from "./features/DateField";
+import SelectField from "./features/SelectField";
+import { STUDYFLOW_LOGO } from "./assets/logo";
+import { ConfirmHost, alertDialog, confirmDialog } from "./features/ConfirmDialog";
+import { defaultDueDateKey } from "./engine/date-picker.js";
+import { AIChatPage, FocusTranslator, GeminiSettings } from "./features/StudyAI";
+import { FocusAmbience, MyMusicSettings } from "./features/AmbiencePlayer";
+import { AppTour } from "./features/AppTour";
+import { shouldShowTour } from "./engine/app-tour.js";
+import { MOBILE_PRIMARY_IDS, MOBILE_LABELS, filterTasksByRange, groupTasksForMobile, pickUpNext, plannerDateStrip, plannerBlockKind, PLANNER_KIND_LABELS } from "./engine/mobile-ui.js";
+import type { TaskRange } from "./engine/mobile-ui.js";
 import {
   Activity, AlarmClock, ArrowRight, ArrowUpRight, BookOpen, CalendarDays, Maximize2, Minimize2,
   Check, CheckCircle2, ChevronDown, Circle, Clock3, Download,
-  GraduationCap, Headphones, LayoutDashboard, Leaf, LifeBuoy, ListChecks, MessageSquare, Moon, MoreHorizontal, Pencil, Plus, Settings2,
-  Sparkles, Sun, Target, Trash2, TrendingUp, X, Zap, UserRound, Wifi, WifiOff, ExternalLink, Music,
+  GraduationCap, GripHorizontal, LayoutDashboard, Leaf, LifeBuoy, ListChecks, MessageSquare, Moon, MoreHorizontal, Pencil, PictureInPicture2, Plus, Settings2,
+  Sparkles, Sun, Target, Flag, Trash2, TrendingUp, TrendingDown, ArrowUp, ArrowDown, Minus, Flame, Trophy, X, Zap, UserRound, Wifi, WifiOff, ExternalLink, Music, PanelLeft,
 } from "lucide-react";
 import {
   applyGeneratedBlocks, convertBrainDumpItemToTask, createDemoData, deleteSubject, deleteTask, exportWorkspace, getAnalytics, getStudyRhythmData,
@@ -15,10 +24,10 @@ import {
   saveSubject, saveTask, saveExamTopic, saveSubtask, setSetting, setTaskStatus, toggleExamTopic, toggleSubtask, saveStudyDayMarker, deleteStudyDayMarker,
 } from "./lib/db";
 import { buildAvailability, generateStudyPlan, generateStudyWeek } from "./engine/scheduler.js";
-import { createSoundscape, SOUNDSCAPES } from "./engine/soundscape.js";
-import type { SoundscapeHandle, SoundscapeProfile } from "./engine/soundscape.js";
-import { buildAutoRestartedFocusState, checkpointFocusState, ensureFocusSessionId, focusPrimaryAction, isFocusSessionComplete, pausedFocusReplacementConfirmation, recoverFocusState, shouldAutoRestartFocus } from "./engine/focus.js";
+import { buildAutoRestartedFocusState, checkpointFocusState, elapsedFocusSeconds, ensureFocusSessionId, focusPrimaryAction, isFocusSessionComplete, pausedFocusReplacementConfirmation, focusSessionUnchanged, recoverFocusState, shouldAutoRestartFocus, FOCUS_DURATION_PRESETS, isPresetDurationMinutes, validateCustomDurationMinutes } from "./engine/focus.js";
 import { flowtimeBreakSuggestionMinutes } from "./engine/flowtime.js";
+import { buildFocusNotificationPayload, decideFocusNotificationAction } from "./engine/focus-notification.js";
+import { listenFocusNotificationActions, syncFocusNotification, takePendingFocusNotificationActions } from "./lib/focus-notification";
 import { recommendEnergyTasks } from "./engine/energy.js";
 import type { EnergyLevel, EnergyRecommendation } from "./engine/energy.js";
 import { recommendRescueAction } from "./engine/rescue.js";
@@ -28,6 +37,8 @@ import type { MissedWorkReplan } from "./engine/replan.js";
 import { calculateStudyRhythm } from "./engine/streaks.js";
 import type { StudyRhythmResult } from "./engine/streaks.js";
 import { playTimerAlert } from "./engine/timer-alert.js";
+import { clampWidgetPos, parseWidgetPos, toggleMiniWidgets } from "./engine/mini-widgets.js";
+import { bestDay, buildHeatmap, buildInsights, examCountdowns, longestStreak, subjectBalance, weeklyComparison } from "./engine/insights.js";
 import { checkConnectivity, openExternalUrl, validateYouTubeUrl } from "./lib/integrations";
 import type { ConnectivityState } from "./lib/integrations";
 import { daysUntil, formatDate, formatDuration, formatTime, localDateKey, formatClock } from "./lib/format";
@@ -45,9 +56,8 @@ const NAV = [
   { id: "statistics", label: "Statistics", icon: TrendingUp, group: "Productivity" },
 ];
 type Page = typeof NAV[number]["id"] | "settings" | "profile";
-/** Destinations pinned to the mobile bottom bar; the rest live in its "More" sheet. */
-const MOBILE_PRIMARY_IDS = ["dashboard", "planner", "tasks", "focus"];
-const MOBILE_LABELS: Record<string, string> = { planner: "Planner", tasks: "Tasks", focus: "Focus" };
+/* Mobile bottom bar: Home/Planner/Tasks/Focus/AI Chat (engine/mobile-ui);
+   Calendar/Exams/Statistics/Subjects/Profile/Settings/App tour -> More sheet. */
 type Modal = "task" | "subject" | "exam" | "lecture" | "topic" | null;
 type FocusState = { taskId: string; mode: string; targetSeconds: number; elapsedSeconds: number; running: boolean; startedAt: number | null; firstStartedAt: number | null; sessionId: string | null; needsRecovery?: boolean; recoveryGapSeconds?: number };
 const defaultSettings: Settings = { theme: "dark", daily_goal_minutes: 180, preferred_session_minutes: 45, short_break_minutes: 10, long_break_minutes: 20, available_days: [1,2,3,4,5,6], availability_start: "16:00", availability_end: "22:00" };
@@ -73,8 +83,50 @@ function readFocus(): FocusState | null {
 function dateAfter(date:string,days:number):string{const value=new Date(`${date}T12:00:00`);value.setDate(value.getDate()+days);return localDateKey(value);}
 function titleFor(page: Page): string { return page === "settings" ? "Settings" : page === "profile" ? "Profile & connections" : NAV.find(item=>item.id===page)?.label || "Dashboard"; }
 
+// Focus management for modal surfaces (More sheet, generic Modal):
+// focus moves inside on open, Tab is trapped (including recapturing focus
+// that escaped), Escape closes, and focus returns to the opener on close
+// when it is still in the document.
+function useDialogFocus(open:boolean,onClose:()=>void){
+  const containerRef=useRef<HTMLDivElement|null>(null);
+  const onCloseRef=useRef(onClose);onCloseRef.current=onClose;
+  useEffect(()=>{
+    if(!open)return;
+    const container=containerRef.current;
+    const returnFocus=container&&!container.contains(document.activeElement)?document.activeElement as HTMLElement|null:null;
+    const focusable=()=>container?Array.from(container.querySelectorAll<HTMLElement>('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href],[tabindex]:not([tabindex="-1"])')).filter(el=>el.offsetParent!==null):[];
+    const items=focusable();
+    (items.find(el=>/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName))||items[0]||container)?.focus();
+    const onKey=(event:KeyboardEvent)=>{
+      if((event.target as HTMLElement).closest?.(".select-field-panel,.date-picker-popover"))return;
+      if(event.key==="Escape"){event.preventDefault();onCloseRef.current();return;}
+      if(event.key!=="Tab"||!container)return;
+      const items=focusable();
+      if(!items.length){event.preventDefault();container.focus();return;}
+      const first=items[0],last=items[items.length-1];
+      if(!container.contains(document.activeElement)){event.preventDefault();(event.shiftKey?last:first).focus();}
+      else if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
+      else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
+    };
+    const onFocusIn=(event:FocusEvent)=>{
+      if((event.target as HTMLElement).closest?.(".select-field-panel,.date-picker-popover"))return;
+      if(container&&!container.contains(event.target as Node))(focusable()[0]||container).focus();
+    };
+    document.addEventListener("keydown",onKey,true);
+    document.addEventListener("focusin",onFocusIn,true);
+    return()=>{
+      document.removeEventListener("keydown",onKey,true);
+      document.removeEventListener("focusin",onFocusIn,true);
+      if(returnFocus&&returnFocus.isConnected&&typeof returnFocus.focus==="function")returnFocus.focus();
+    };
+  },[open]);
+  return containerRef;
+}
+
 export default function App() {
   const [page,setPage]=useState<Page>("dashboard");
+  const [sidebarCollapsed,setSidebarCollapsed]=useState(()=>{try{return localStorage.getItem("studyflow-sidebar-collapsed")==="1";}catch{return false;}});
+  const toggleSidebar=()=>setSidebarCollapsed(value=>{try{localStorage.setItem("studyflow-sidebar-collapsed",value?"0":"1");}catch{}return !value;});
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
   const [subjects,setSubjects]=useState<Subject[]>([]);
@@ -107,6 +159,11 @@ export default function App() {
   const timerAudioRef=useRef<AudioContext|null>(null);
   const alertedFocusSessionRef=useRef<string|number|null>(null);
   const finishInFlightRef=useRef(false);
+  const applyInFlightRef=useRef(false);
+  const [applyingPlan,setApplyingPlan]=useState(false);
+  const focusRef=useRef(focus); focusRef.current=focus;
+  const focusElapsedRef=useRef(0);
+  const miniTimerVersionRef=useRef(0);
   const autoRestartHandledRef=useRef<string|number|null>(null);
   const [autoRestartFocus,setAutoRestartFocus]=useState(()=>{try{return localStorage.getItem("studyflow-focus-auto-restart")==="1";}catch{return false;}});
   const [finishingFocus,setFinishingFocus]=useState(false);
@@ -116,6 +173,8 @@ export default function App() {
   const [dailySummaries,setDailySummaries]=useState<{date:string;plannedMinutes:number;sessionCount:number;unscheduledMinutes:number}[]>([]);
   const [connectivity,setConnectivity]=useState<ConnectivityState>("checking");
   const [moreOpen,setMoreOpen]=useState(false);
+  const [tourOpen,setTourOpen]=useState(()=>shouldShowTour());
+  const moreSheetRef=useDialogFocus(moreOpen,()=>setMoreOpen(false));
   const navigateMobile=(next:Page)=>{setPage(next);setMoreOpen(false);document.querySelector(".page-scroll")?.scrollTo({top:0});};
 
   const refresh=useCallback(async()=>{
@@ -132,10 +191,22 @@ export default function App() {
     ? focus.elapsedSeconds+(focus.running&&focus.startedAt?Math.max(0,Math.floor((now-focus.startedAt)/1000)):0)
     : Math.min(focus.targetSeconds,focus.elapsedSeconds+(focus.running&&focus.startedAt?Math.max(0,Math.floor((now-focus.startedAt)/1000)):0));
   const focusRemaining=focus.mode==="flowtime"?focusElapsed:Math.max(0,focus.targetSeconds-focusElapsed);
+  focusElapsedRef.current=focusElapsed;
 
   useEffect(()=>{(async()=>{try{await initializeDatabase();await refresh();}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setLoading(false);}})();},[refresh]);
   useEffect(()=>{if(energyDate!==todayKey){setEnergyDate(todayKey);setEnergyLevel(readDailyEnergyLevel(todayKey));}},[todayKey,energyDate]);
-  useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),500);return()=>window.clearInterval(timer);},[]);
+  useEffect(()=>{
+    // 500ms ticks only while the timer runs (smooth ring/completion);
+    // otherwise 1s is plenty for date/energy rollover, and hidden tabs
+    // skip entirely. A running timer keeps ticking hidden so the
+    // completion alert/auto-restart still fire on time.
+    const timer=window.setInterval(()=>{
+      if(focus.running||document.visibilityState==="visible")setNow(Date.now());
+    },focus.running?500:1000);
+    const onVisible=()=>{if(document.visibilityState==="visible")setNow(Date.now());};
+    document.addEventListener("visibilitychange",onVisible);
+    return()=>{window.clearInterval(timer);document.removeEventListener("visibilitychange",onVisible);};
+  },[focus.running]);
   useEffect(()=>{if(page!=="focus"&&focusMinimal)setFocusMinimal(false);},[page,focusMinimal]);
   useEffect(()=>{if(!focusMinimal)return;const onKeyDown=(event:KeyboardEvent)=>{if(event.key==="Escape")setFocusMinimal(false);};window.addEventListener("keydown",onKeyDown);return()=>window.removeEventListener("keydown",onKeyDown);},[focusMinimal]);
   useEffect(()=>{if(focus.mode!=="flowtime"&&focus.running&&focus.startedAt&&focusElapsed>=focus.targetSeconds){
@@ -157,6 +228,17 @@ export default function App() {
   const persistenceBucket=Math.floor(now/5000);
   useEffect(()=>{try{const snapshot=focus.running?checkpointFocusState(focus,Date.now()):focus;localStorage.setItem("studyflow-focus",JSON.stringify(snapshot));}catch{/* Focus keeps running in memory if storage is unavailable. */}},[focus,persistenceBucket]);
   useEffect(()=>{document.documentElement.dataset.theme=settings.theme;},[settings.theme]);
+  // Mirror the timer into Rust so the native mini-timer window shows the
+  // same clock (single source of truth here; no second drifting timer).
+  useEffect(()=>{
+    const sentAt=Date.now();
+    // Monotonic version (epoch-based so it survives main-window reloads):
+    // the mini window drops stale snapshots and interpolates locally from
+    // endsAt between pushes.
+    miniTimerVersionRef.current=Math.max(sentAt,miniTimerVersionRef.current+1);
+    const payload=JSON.stringify({remaining:focusRemaining,elapsed:focusElapsed,target:focus.targetSeconds,mode:focus.mode,running:focus.running,complete:focus.mode!=="flowtime"&&focusElapsed>=focus.targetSeconds&&focusElapsed>0,endsAt:focus.running&&focus.mode!=="flowtime"?sentAt+focusRemaining*1000:null,sentAt,version:miniTimerVersionRef.current});
+    void import("@tauri-apps/api/core").then(({invoke})=>invoke("set_mini_timer_state",{payload})).catch(()=>undefined);
+  },[focusRemaining,focusElapsed,focus.targetSeconds,focus.mode,focus.running]);
   useEffect(()=>{
     let cancelled=false;
     const probe=async()=>{
@@ -196,13 +278,24 @@ export default function App() {
   // Ask before Rescue/Discard overwrite a begun (paused/recovered/running)
   // session; cancelling leaves it completely untouched. No session with
   // recorded time => no dialog, existing behavior unchanged.
-  function confirmReplaceFocusSession(action:string){
-    const message=pausedFocusReplacementConfirmation({...focus,elapsedSeconds:focusElapsed},action);
-    return !message||confirm(message);
+  async function confirmReplaceFocusSession(action:string){
+    const before={...focusRef.current,elapsedSeconds:focusElapsedRef.current};
+    const message=pausedFocusReplacementConfirmation(before,action);
+    if(!message)return true;
+    if(!await confirmDialog({title:"Replace current session?",message,confirmLabel:"Replace session",danger:true}))return false;
+    // Re-check after the dialog: if the session finished, was discarded,
+    // or otherwise changed while it was open, the user never agreed to
+    // lose THIS session — abort instead of replacing it.
+    const after={...focusRef.current,elapsedSeconds:focusElapsedRef.current};
+    if(finishInFlightRef.current||!focusSessionUnchanged(before,after)){
+      void alertDialog("Your focus session changed while that confirmation was open, so nothing was replaced.");
+      return false;
+    }
+    return true;
   }
-  function handleUseRescue(action:RescueAction){
+  async function handleUseRescue(action:RescueAction){
     if(finishInFlightRef.current)return;
-    if(!confirmReplaceFocusSession("Rescue Mode"))return;
+    if(!await confirmReplaceFocusSession("Rescue Mode"))return;
     setBreakSuggestion(null);
     setFocus({taskId:action.task.id,mode:"pomodoro",targetSeconds:action.durationMinutes*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null,sessionId:crypto.randomUUID()});
     setRescueRecommendation(null);
@@ -226,27 +319,33 @@ export default function App() {
     setReplanPreview(result);
   }
   async function handleApplyMissedReplan(){
+    if(applyInFlightRef.current)return;
     if(!replanPreview||replanPreview.status!=="ready"||!replanPreview.proposals.some(block=>block.block_type==="study"))return;
     if(replanPreview.proposals.some(block=>new Date(block.starts_at).getTime()<Date.now())){
       setReplanPreview(null);
-      alert("This preview has expired because a proposed time has passed. Generate a fresh preview before applying it.");
+      void alertDialog("This preview has expired because a proposed time has passed. Generate a fresh preview before applying it.");
       return;
     }
-    await applyGeneratedBlocks(replanPreview.startDate,replanPreview.endDate,replanPreview.proposals,replanPreview.replaceBlockIds);
-    setReplanPreview(null);
-    await refresh();
+    applyInFlightRef.current=true;setApplyingPlan(true);
+    try{
+      await applyGeneratedBlocks(replanPreview.startDate,replanPreview.endDate,replanPreview.proposals,replanPreview.replaceBlockIds);
+      setReplanPreview(null);
+      await refresh();
+    }catch(e){
+      // Keep the preview so the user can retry; nothing was applied.
+      void alertDialog(`The replan could not be applied, so your calendar is unchanged. ${e instanceof Error?e.message:String(e)}`);
+    }finally{applyInFlightRef.current=false;setApplyingPlan(false);}
   }
   async function handleSaveStudyDayMarker(date:string,dayType:"rest"|"exception",note:string){
     try{await saveStudyDayMarker(date,dayType,note);await refresh();}
-    catch(e){alert(e instanceof Error?e.message:String(e));}
+    catch(e){void alertDialog(e instanceof Error?e.message:String(e));}
   }
   async function handleDeleteStudyDayMarker(date:string){
     try{await deleteStudyDayMarker(date);await refresh();}
-    catch(e){alert(e instanceof Error?e.message:String(e));}
+    catch(e){void alertDialog(e instanceof Error?e.message:String(e));}
   }
   async function handleCreateDemo(){try{await createDemoData();await refresh();}catch(e){setError(String(e));}}
   async function handleSaveTask(data:Partial<Task>&Pick<Task,"title">){const taskId=await saveTask(selectedTask?{...selectedTask,...data,id:selectedTask.id}:data);if(typeof data.resume_point==="string")await saveResumePoint(taskId,data.resume_point);setModal(null);setSelectedTask(null);await refresh();}
-  async function handleQuickCapture(title:string,dueAt:string|null){await saveTask({title,due_at:dueAt});await refresh();}
   async function handleAddBrainDump(content:string){await saveBrainDumpItem(content);await refresh();}
   async function handleResolveBrainDump(itemId:string){await resolveBrainDumpItem(itemId);await refresh();}
   async function handleSaveFocusResumePoint(taskId:string,note:string){await saveResumePoint(taskId,note);await refresh();}
@@ -261,7 +360,7 @@ export default function App() {
   async function handleCompleteTask(task:Task){await setTaskStatus(task.id,task.status==="completed"?"not_started":"completed");await refresh();}
   async function handleAddSubtask(taskId:string,title:string){await saveSubtask(taskId,title);await refresh();}
   async function handleToggleSubtask(subtask:Subtask,completed:boolean){await toggleSubtask(subtask.id,completed);await refresh();}
-  async function handleDeleteSubtask(subtask:Subtask){if(confirm(`Delete the step “${subtask.title}”?`)){await deleteSubtask(subtask.id);await refresh();}}
+  async function handleDeleteSubtask(subtask:Subtask){if(await confirmDialog({title:"Delete step?",message:`Delete the step “${subtask.title}”?`,confirmLabel:"Delete",danger:true})){await deleteSubtask(subtask.id);await refresh();}}
 
   function enableTimerAudio(){
     try{
@@ -283,16 +382,20 @@ export default function App() {
     if(enabled)enableTimerAudio();
   }
   function startFocus(){enableTimerAudio();setBreakSuggestion(null);setFocus(current=>({...current,running:true,startedAt:Date.now(),firstStartedAt:current.firstStartedAt||Date.now(),sessionId:current.sessionId||crypto.randomUUID(),needsRecovery:false}));}
-  function pauseFocus(){setFocus(current=>({...current,elapsedSeconds:focusElapsed,running:false,startedAt:null}));}
-  function resumeFocus(){enableTimerAudio();setBreakSuggestion(null);setFocus(current=>({...current,running:true,startedAt:Date.now(),firstStartedAt:current.firstStartedAt||Date.now(),sessionId:current.sessionId||crypto.randomUUID(),needsRecovery:false}));}
-  async function finishFocus(options:{autoRestart?:boolean}={}){
+  // atMs is the shade-tap timestamp for background actions: pause
+  // freezes elapsed at the tap, resume anchors startedAt at the tap,
+  // so time between tap and JS delivery is never credited/lost.
+  function pauseFocus(atMs?:number){const at=typeof atMs==="number"&&Number.isFinite(atMs)?atMs:Date.now();setFocus(current=>({...current,elapsedSeconds:elapsedFocusSeconds(current,at),running:false,startedAt:null}));}
+  function resumeFocus(atMs?:number){const at=typeof atMs==="number"&&Number.isFinite(atMs)?atMs:Date.now();enableTimerAudio();setBreakSuggestion(null);setFocus(current=>({...current,running:true,startedAt:at,firstStartedAt:current.firstStartedAt||at,sessionId:current.sessionId||crypto.randomUUID(),needsRecovery:false}));}
+  async function finishFocus(options:{autoRestart?:boolean;atMs?:number}={}){
     // Synchronous guard, set before any await: a double-click (or a second
     // Finish button) can never start a second save of the same session.
     if(finishInFlightRef.current)return;
     finishInFlightRef.current=true;
     setFinishingFocus(true);
     try{
-      const elapsed=focusElapsed;
+      const atMs=typeof options.atMs==="number"&&Number.isFinite(options.atMs)?options.atMs:Date.now();
+      const elapsed=elapsedFocusSeconds(focus,atMs);
       if(elapsed<10){setBreakSuggestion(null);setFocus({...focus,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null,sessionId:null,needsRecovery:false});return;}
       // Stable id for this logical session; minted+stored first if somehow
       // missing so a retry after a save failure reuses the same id and the
@@ -301,39 +404,110 @@ export default function App() {
       if(!focus.sessionId)setFocus(current=>current.sessionId?current:{...current,sessionId});
       const task=tasks.find(t=>t.id===focus.taskId);
       const suggestedBreak=focus.mode==="flowtime"?flowtimeBreakSuggestionMinutes(elapsed):0;
-      const session:Partial<FocusSession> & Pick<FocusSession,"started_at"|"elapsed_seconds">={id:sessionId,task_id:focus.taskId||null,subject_id:task?.subject_id||null,mode:focus.mode,target_minutes:focus.mode==="flowtime"?0:Math.round(focus.targetSeconds/60),started_at:new Date(focus.firstStartedAt||Date.now()-elapsed*1000).toISOString(),ended_at:new Date().toISOString(),elapsed_seconds:elapsed,status:"completed"};
+      const session:Partial<FocusSession> & Pick<FocusSession,"started_at"|"elapsed_seconds">={id:sessionId,task_id:focus.taskId||null,subject_id:task?.subject_id||null,mode:focus.mode,target_minutes:focus.mode==="flowtime"?0:Math.round(focus.targetSeconds/60),started_at:new Date(focus.firstStartedAt||atMs-elapsed*1000).toISOString(),ended_at:new Date(atMs).toISOString(),elapsed_seconds:elapsed,status:"completed"};
       try{
         await saveFocusSession(session);
       }catch(e){
         // Keep the focus state intact (same sessionId) so Finish can be retried.
-        alert(`Your focus session could not be saved, so it is still here for you to retry. ${e instanceof Error?e.message:String(e)}`);
+        void alertDialog(`Your focus session could not be saved, so it is still here for you to retry. ${e instanceof Error?e.message:String(e)}`);
         return;
       }
       if(options.autoRestart){
         // Completed session saved exactly once above; begin the next one
         // immediately with the same task/mode/duration and a NEW session id.
         setBreakSuggestion(null);
-        setFocus(buildAutoRestartedFocusState(focus,{now:Date.now(),sessionId:crypto.randomUUID()}));
+        setFocus(buildAutoRestartedFocusState(focus,{now:atMs,sessionId:crypto.randomUUID()}));
       }else{
         setBreakSuggestion(suggestedBreak?{minutes:suggestedBreak,elapsedSeconds:elapsed}:null);
         setFocus({taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null,sessionId:null});
       }
       try{await refresh();}
-      catch(e){alert(`Your focus session was saved, but the workspace could not be refreshed. ${e instanceof Error?e.message:String(e)}`);}
+      catch(e){void alertDialog(`Your focus session was saved, but the workspace could not be refreshed. ${e instanceof Error?e.message:String(e)}`);}
     }finally{
       finishInFlightRef.current=false;
       setFinishingFocus(false);
     }
   }
-  function startSuggestedBreak(minutes:number){
+  async function startSuggestedBreak(minutes:number){
     if(finishInFlightRef.current)return;
-    if(!confirmReplaceFocusSession("Starting a break"))return;
+    if(!await confirmReplaceFocusSession("Starting a break"))return;
     const startedAt=Date.now();
     enableTimerAudio();
     setBreakSuggestion(null);
     setFocus({taskId:"",mode:"short",targetSeconds:Math.max(1,minutes)*60,elapsedSeconds:0,running:true,startedAt,firstStartedAt:startedAt,sessionId:crypto.randomUUID()});
   }
-  function discardFocus(){if(finishInFlightRef.current)return;if(!confirmReplaceFocusSession("Discarding this session"))return;setBreakSuggestion(null);setFocus({taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null,sessionId:null});}
+  // Shade Cancel passes skipConfirmation: it discards directly without
+  // saving (Mohamed's explicit decision for the shade). The in-app
+  // discard button keeps the recorded-time confirmation.
+  async function discardFocus(options?:{skipConfirmation?:boolean}){if(finishInFlightRef.current)return;if(options?.skipConfirmation!==true&&!await confirmReplaceFocusSession("Discarding this session"))return;setBreakSuggestion(null);setFocus({taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null,sessionId:null});}
+
+  // Android ongoing shade notification mirrors the focus session
+  // (start/pause/resume/complete/auto-restart/finish/discard all flow
+  // through this one effect; payload is null when idle, which removes
+  // it). No-op on desktop. The chronometer counts in the shade itself,
+  // and identical payloads are deduped in the bridge, so UI ticks do
+  // not re-post it.
+  const focusTaskTitle=tasks.find(t=>t.id===focus.taskId)?.title||"";
+  useEffect(()=>{
+    void syncFocusNotification(buildFocusNotificationPayload(focus,{taskTitle:focusTaskTitle,autoRestart:autoRestartFocus}));
+  },[focus,focusTaskTitle,autoRestartFocus]);
+  // Background actions (Pause/Resume/Finish/Cancel/complete/tap) are
+  // applied natively to the shade snapshot the moment they are tapped,
+  // without opening the app; they land here (live event or startup
+  // drain) with their tap timestamp and are applied to the real timer
+  // as of that instant. Shade Cancel discards directly, no save, no
+  // confirmation; in-app discard keeps its confirmation. Latest
+  // handlers via ref so the listener subscribes only once.
+  function completeFocusFromNotification(atMs?:number){
+    const at=typeof atMs==="number"&&Number.isFinite(atMs)?atMs:Date.now();
+    const alertKey=focusRef.current.sessionId||focusRef.current.firstStartedAt||focusRef.current.startedAt;
+    if(alertedFocusSessionRef.current!==alertKey){alertedFocusSessionRef.current=alertKey;ringTimerAlert();}
+    if(shouldAutoRestartFocus({...focusRef.current,elapsedSeconds:focusRef.current.targetSeconds},autoRestartFocusRef.current)){
+      if(autoRestartHandledRef.current===alertKey)return;
+      autoRestartHandledRef.current=alertKey;
+      // Save the completed session exactly once, then start the next
+      // one anchored at the completion instant the service reported.
+      void finishFocus({autoRestart:true,atMs:at});
+    }else{
+      setFocus(current=>({...current,elapsedSeconds:current.targetSeconds,running:false,startedAt:null}));
+    }
+  }
+  const autoRestartFocusRef=useRef(autoRestartFocus);
+  autoRestartFocusRef.current=autoRestartFocus;
+  const focusNotificationHandlersRef=useRef({pauseFocus,resumeFocus,finishFocus,discardFocus,completeFocusFromNotification});
+  focusNotificationHandlersRef.current={pauseFocus,resumeFocus,finishFocus,discardFocus,completeFocusFromNotification};
+  useEffect(()=>{
+    let cancelled=false;
+    let unlisten:(()=>void)|undefined;
+    const seenIds=new Set<string>();
+    let lastAction="";let lastActionAt=0;
+    const handle=(meta:{id?:string;action:string;timestampMs?:number;sessionId?:string;source?:string})=>{
+      // The same tap can arrive twice (live event + queue flush/drain);
+      // ids dedupe exactly, the 1.5s window covers legacy string taps.
+      if(meta.id){if(seenIds.has(meta.id))return;seenIds.add(meta.id);}
+      else{const at=Date.now();if(meta.action===lastAction&&at-lastActionAt<1500)return;lastAction=meta.action;lastActionAt=at;}
+      const snapshot={...focusRef.current,elapsedSeconds:focusElapsedRef.current};
+      const decision=decideFocusNotificationAction(meta.action,snapshot,Date.now(),meta);
+      const handlers=focusNotificationHandlersRef.current;
+      if(decision==="open")setPage("focus");
+      else if(decision==="pause")handlers.pauseFocus(meta.timestampMs);
+      else if(decision==="resume")handlers.resumeFocus(meta.timestampMs);
+      else if(decision==="finish")void handlers.finishFocus({atMs:meta.timestampMs});
+      else if(decision==="cancel")void handlers.discardFocus({skipConfirmation:true});
+      else if(decision==="complete")handlers.completeFocusFromNotification(meta.timestampMs);
+    };
+    void (async()=>{
+      unlisten=await listenFocusNotificationActions(action=>{
+        handle(action);
+        // Clear the Rust queue copy of this tap so it cannot replay
+        // on the next cold start.
+        void takePendingFocusNotificationActions();
+      });
+      if(cancelled){unlisten?.();return;}
+      for(const action of await takePendingFocusNotificationActions())handle(action);
+    })();
+    return()=>{cancelled=true;unlisten?.();};
+  },[]);
 
   async function generatePlan(date=planningDate){
     setPlanningDate(date);
@@ -361,11 +535,22 @@ export default function App() {
       : "No sessions could be placed. Review your available days and unfinished work.");
   }
   async function applyPlan(){
-    const endDate=planningMode==="week"?dateAfter(planningDate,6):planningDate;
-    await applyGeneratedBlocks(planningDate,endDate,proposal);
-    setProposal([]);setDailySummaries([]);
-    setProposalNote(planningMode==="week"?"Your weekly study plan has been saved to the calendar.":"Your study plan has been saved to the calendar.");
-    await refresh();
+    if(applyInFlightRef.current||!proposal.length)return;
+    if(proposal.some(block=>new Date(block.starts_at).getTime()<Date.now())){
+      setProposal([]);setDailySummaries([]);
+      setProposalNote("This proposal has expired because a proposed time has passed. Generate a fresh plan before applying it.");
+      return;
+    }
+    applyInFlightRef.current=true;setApplyingPlan(true);
+    try{
+      const endDate=planningMode==="week"?dateAfter(planningDate,6):planningDate;
+      await applyGeneratedBlocks(planningDate,endDate,proposal);
+      setProposal([]);setDailySummaries([]);
+      setProposalNote(planningMode==="week"?"Your weekly study plan has been saved to the calendar.":"Your study plan has been saved to the calendar.");
+      await refresh();
+    }catch(e){
+      void alertDialog(`The plan could not be applied, so your calendar is unchanged. ${e instanceof Error?e.message:String(e)}`);
+    }finally{applyInFlightRef.current=false;setApplyingPlan(false);}
   }
   async function updateSettings(key:string,value:string){await setSetting(key,value);setSettings(await getSettings());}
   async function handleOpenMusic(url?:string){await openExternalUrl(url?validateYouTubeUrl(url):"https://music.youtube.com/");}
@@ -374,58 +559,74 @@ export default function App() {
     const backup=await exportWorkspace();const blob=new Blob([JSON.stringify(backup,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const anchor=document.createElement("a");anchor.href=url;anchor.download=`StudyFlow-backup-${localDateKey()}.json`;anchor.click();URL.revokeObjectURL(url);
   }
   async function handleImport(file:File){
-    try{if(!confirm("Restoring a backup replaces the current StudyFlow workspace. Export your current data first if you want to keep it. Continue?"))return;const parsed=JSON.parse(await file.text());await restoreWorkspace(parsed);await refresh();alert("Your StudyFlow backup was restored successfully.");}
-    catch(e){alert(e instanceof Error?e.message:String(e));}
+    try{
+      if(!await confirmDialog({title:"Restore backup?",message:"Restoring a backup replaces the current StudyFlow workspace. Export your current data first if you want to keep it. Continue?",confirmLabel:"Restore",danger:true}))return;
+      const parsed=JSON.parse(await file.text());
+      await restoreWorkspace(parsed);
+      // The restored workspace knows nothing about a locally persisted
+      // in-progress session (it may reference a task that no longer
+      // exists): clear it instead of resurrecting it against new data.
+      setBreakSuggestion(null);
+      setFocus({taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null,sessionId:null});
+      try{localStorage.removeItem("studyflow-focus");}catch{/* persistence effect rewrites the cleared state */}
+      setProposal([]);setDailySummaries([]);setReplanPreview(null);setRescueRecommendation(null);
+      try{await refresh();void alertDialog("Your StudyFlow backup was restored successfully.");}
+      catch(e){void alertDialog(`Your backup was restored, but the workspace could not be refreshed. Restart StudyFlow to see it. ${e instanceof Error?e.message:String(e)}`);}
+    }
+    catch(e){void alertDialog(e instanceof Error?e.message:String(e));}
   }
 
-  if(loading)return <div className="boot-screen"><div className="brand-mark large">S</div><div className="boot-title">StudyFlow</div><div className="boot-subtitle">Preparing your workspace</div><div className="loader-line"><span/></div></div>;
-  if(error)return <div className="fatal-screen"><div className="brand-mark large">S</div><h1>StudyFlow couldn't open its workspace</h1><p>{error}</p><p className="muted">The local database could not be initialized. Check the application installation and restart.</p><button className="button primary" onClick={()=>window.location.reload()}>Try again</button></div>;
+  if(loading)return <div className="boot-screen"><img className="brand-mark large" src={STUDYFLOW_LOGO} alt="StudyFlow logo"/><div className="boot-title">StudyFlow</div><div className="boot-subtitle">Preparing your workspace</div><div className="loader-line"><span/></div></div>;
+  if(error)return <div className="fatal-screen"><img className="brand-mark large" src={STUDYFLOW_LOGO} alt="StudyFlow logo"/><h1>StudyFlow couldn't open its workspace</h1><p>{error}</p><p className="muted">The local database could not be initialized. Check the application installation and restart.</p><button className="button primary" onClick={()=>window.location.reload()}>Try again</button></div>;
 
-  return <div className={`app-shell ${focusMinimal?"minimal-focus-shell":""}`}>
+  return <div className={`app-shell ${focusMinimal?"minimal-focus-shell":""} ${sidebarCollapsed?"sidebar-collapsed":""}`}>
+    <ConfirmHost/>
     <aside className="sidebar">
-      <div className="brand"><div className="brand-mark">S</div><div><strong>StudyFlow</strong><span>YOUR STUDY SPACE</span></div></div>
+      <div className="brand"><img className="brand-mark" src={STUDYFLOW_LOGO} alt="StudyFlow logo"/><div><strong>StudyFlow</strong><span>YOUR STUDY SPACE</span></div></div>
       <div className="workspace-switch" aria-label="Local workspace"><div className="workspace-avatar">S</div><div className="workspace-copy"><strong>My workspace</strong><span>Stored on this device</span></div><ChevronDown size={15}/></div>
-      { ["Workspace","Academic","Productivity"].map(group=><div className="nav-group" key={group}><div className="nav-label">{group}</div>{NAV.filter(item=>item.group===group).map(item=>{const Icon=item.icon;return <button key={item.id} className={`nav-item ${page===item.id?"active":""}`} onClick={()=>setPage(item.id as Page)}><Icon size={17}/><span>{item.label}</span>{item.id==="tasks"&&currentTasks.length>0&&<small>{currentTasks.length}</small>}</button>;})}</div>) }
+      { ["Workspace","Academic","Productivity"].map(group=><div className="nav-group" key={group}><div className="nav-label">{group}</div>{NAV.filter(item=>item.group===group).map(item=>{const Icon=item.icon;return <button key={item.id} title={item.label} aria-label={item.label} className={`nav-item ${page===item.id?"active":""}`} onClick={()=>setPage(item.id as Page)}><Icon size={17}/><span>{item.label}</span>{item.id==="tasks"&&currentTasks.length>0&&<small>{currentTasks.length}</small>}</button>;})}</div>) }
       <div className="sidebar-spacer"/>
       <div className="sidebar-goal"><div className="goal-top"><span>Daily focus goal</span><Target size={15}/></div><strong>{formatDuration(settings.daily_goal_minutes)}</strong><div className="goal-meter"><span style={{width:`${Math.min(100,(((analytics?.todaySeconds??0)/60/settings.daily_goal_minutes)*100))}%`}}/></div><small>Build a little momentum today.</small></div>
-      <button className={`nav-item settings-link ${page==="profile"?"active":""}`} onClick={()=>setPage("profile")}><UserRound size={17}/><span>Profile & connections</span></button>
-      <button className={`nav-item settings-link ${page==="settings"?"active":""}`} onClick={()=>setPage("settings")}><Settings2 size={17}/><span>Settings</span></button>
+      <button title="Profile & connections" aria-label="Profile & connections" className={`nav-item settings-link ${page==="profile"?"active":""}`} onClick={()=>setPage("profile")}><UserRound size={17}/><span>Profile & connections</span></button>
+      <button title="Settings" aria-label="Settings" data-tour="more-settings" className={`nav-item settings-link ${page==="settings"?"active":""}`} onClick={()=>setPage("settings")}><Settings2 size={17}/><span>Settings</span></button>
       <div className="sidebar-foot"><span className="status-dot"/> All data stays on this device</div>
     </aside>
 
     <main className="main-area">
       <header className="topbar">
+        <button className="icon-button sidebar-toggle" title={sidebarCollapsed?"Show sidebar":"Hide sidebar"} aria-label={sidebarCollapsed?"Show sidebar":"Hide sidebar"} aria-expanded={!sidebarCollapsed} onClick={toggleSidebar}><PanelLeft size={17}/></button>
         <div className="breadcrumb"><span>StudyFlow</span><span className="crumb-slash">/</span><strong>{titleFor(page)}</strong></div>
         <div className="top-actions"><div className="date-chip"><CalendarDays size={15}/>{new Intl.DateTimeFormat("en-US",{weekday:"short",month:"short",day:"numeric"}).format(new Date())}</div><button className="icon-button" title="Toggle theme" onClick={()=>updateSettings("theme",settings.theme==="dark"?"light":"dark")}>{settings.theme==="dark"?<Sun size={17}/>:<Moon size={17}/>}</button><button className="avatar-button" title="Open profile" aria-label="Open profile" onClick={()=>setPage("profile")}>S</button></div>
       </header>
       <div className="page-scroll">
-        {page==="dashboard"&&<Dashboard tasks={tasks} subtasks={subtasks} subjects={subjects} exams={exams} todaySeconds={analytics?.todaySeconds??0} settings={settings} energyLevel={energyLevel} energyRecommendations={energyRecommendations} onEnergyLevelChange={handleEnergyLevelChange} rescueRecommendation={rescueRecommendation} onGenerateRescue={handleGenerateRescue} onDismissRescue={()=>setRescueRecommendation(null)} onUseRescue={handleUseRescue} brainDumpItems={brainDumpItems} onResolveBrainDump={handleResolveBrainDump} onConvertBrainDump={handleConvertBrainDump} onNavigate={setPage} onAddTask={openNewTask} onEditTask={openEditTask} onDeleteSubtask={handleDeleteSubtask} onAddSubject={()=>setModal("subject")} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDemo={handleCreateDemo} onFocus={()=>setPage("focus")} onQuickCapture={handleQuickCapture}/>}
-        {page==="planner"&&<Planner tasks={currentTasks} settings={settings} blocks={blocks} proposals={proposal} note={proposalNote} date={planningDate} mode={planningMode} dailySummaries={dailySummaries} replanPreview={replanPreview} onGenerateReplan={handleGenerateMissedReplan} onApplyReplan={handleApplyMissedReplan} onDiscardReplan={()=>setReplanPreview(null)} onModeChange={mode=>{setPlanningMode(mode);setProposal([]);setDailySummaries([]);setProposalNote("");}} onDateChange={date=>{setPlanningDate(date);setProposal([]);setDailySummaries([]);setProposalNote("");}} onGenerate={date=>planningMode==="week"?generateWeekPlan(date||planningDate):generatePlan(date)} onApply={applyPlan} onClear={()=>{setProposal([]);setDailySummaries([]);setProposalNote("");}}/>}
+        {page==="dashboard"&&<Dashboard tasks={tasks} subtasks={subtasks} subjects={subjects} exams={exams} todaySeconds={analytics?.todaySeconds??0} settings={settings} energyLevel={energyLevel} energyRecommendations={energyRecommendations} onEnergyLevelChange={handleEnergyLevelChange} rescueRecommendation={rescueRecommendation} onGenerateRescue={handleGenerateRescue} onDismissRescue={()=>setRescueRecommendation(null)} onUseRescue={handleUseRescue} blocks={blocks} brainDumpItems={brainDumpItems} onResolveBrainDump={handleResolveBrainDump} onConvertBrainDump={handleConvertBrainDump} onNavigate={setPage} onAddTask={openNewTask} onEditTask={openEditTask} onDeleteSubtask={handleDeleteSubtask} onAddSubject={()=>setModal("subject")} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDemo={handleCreateDemo} onFocus={()=>setPage("focus")} onStartFocusTask={(taskId?:string)=>{if(taskId&&!focus.running&&focus.elapsedSeconds===0)setFocus(current=>({...current,taskId,sessionId:null,firstStartedAt:null}));setPage("focus");}}/>}
+        {page==="planner"&&<Planner tasks={currentTasks} settings={settings} blocks={blocks} proposals={proposal} note={proposalNote} date={planningDate} mode={planningMode} dailySummaries={dailySummaries} replanPreview={replanPreview} onGenerateReplan={handleGenerateMissedReplan} onApplyReplan={handleApplyMissedReplan} onDiscardReplan={()=>setReplanPreview(null)} onModeChange={mode=>{setPlanningMode(mode);setProposal([]);setDailySummaries([]);setProposalNote("");}} onDateChange={date=>{setPlanningDate(date);setProposal([]);setDailySummaries([]);setProposalNote("");}} onGenerate={date=>planningMode==="week"?generateWeekPlan(date||planningDate):generatePlan(date)} applying={applyingPlan} onApply={applyPlan} onClear={()=>{setProposal([]);setDailySummaries([]);setProposalNote("");}}/>}
         {page==="calendar"&&<CalendarPage blocks={blocks} lectures={lectures} onAddLecture={()=>setModal("lecture")}/>}
-        {page==="tasks"&&<TasksPage tasks={tasks} subtasks={subtasks} subjects={subjects} search={search} onSearch={setSearch} onAdd={openNewTask} onEdit={openEditTask} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDeleteSubtask={handleDeleteSubtask} onDelete={async id=>{if(confirm("Delete this task and all of its steps?")){await deleteTask(id);await refresh();}}}/>}
-        {page==="subjects"&&<SubjectsPage subjects={subjects} tasks={tasks} onAdd={()=>setModal("subject")} onDelete={async id=>{if(confirm("Delete this subject? Related tasks will remain but become unassigned.")){await deleteSubject(id);await refresh();}}}/>}
+        {page==="tasks"&&<TasksPage tasks={tasks} subtasks={subtasks} subjects={subjects} search={search} onSearch={setSearch} onAdd={openNewTask} onEdit={openEditTask} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDeleteSubtask={handleDeleteSubtask} onDelete={async id=>{if(await confirmDialog({title:"Delete task?",message:"Delete this task and all of its steps?",confirmLabel:"Delete",danger:true})){await deleteTask(id);await refresh();}}}/>}
+        {page==="subjects"&&<SubjectsPage subjects={subjects} tasks={tasks} onAdd={()=>setModal("subject")} onDelete={async id=>{if(await confirmDialog({title:"Delete subject?",message:"Delete this subject? Related tasks will remain but become unassigned.",confirmLabel:"Delete",danger:true})){await deleteSubject(id);await refresh();}}}/>}
         {page==="exams"&&<ExamsPage exams={exams} topics={examTopics} onAdd={()=>setModal("exam")} onAddTopic={examId=>{setSelectedExamId(examId);setModal("topic");}} onToggleTopic={handleToggleTopic}/> }
-        {page==="focus"&&<FocusPage focus={{...focus,elapsedSeconds:focusElapsed}} remaining={focusRemaining} tasks={currentTasks} sessions={sessions} todaySeconds={analytics?.todaySeconds??0} todaySessionCount={analytics?.todaySessionCount??0} finishing={finishingFocus} brainDumpCount={brainDumpItems.length} minimalMode={focusMinimal} onToggleMinimal={()=>setFocusMinimal(value=>!value)} onAddBrainDump={handleAddBrainDump} onSaveResumePoint={handleSaveFocusResumePoint} autoRestart={autoRestartFocus} onToggleAutoRestart={handleToggleAutoRestartFocus} onStart={startFocus} onPause={pauseFocus} onResume={resumeFocus} onFinish={()=>void finishFocus()} onDiscard={discardFocus} breakSuggestion={breakSuggestion} onDismissBreakSuggestion={()=>setBreakSuggestion(null)} onStartSuggestedBreak={startSuggestedBreak} onTask={taskId=>{if(!finishInFlightRef.current)setFocus(current=>({...current,taskId,sessionId:!current.running&&current.elapsedSeconds===0?null:current.sessionId,firstStartedAt:!current.running&&current.elapsedSeconds===0?null:current.firstStartedAt}));}} onMode={mode=>{if(finishInFlightRef.current)return;setBreakSuggestion(null);setFocus(current=>({...current,mode,sessionId:!current.running&&current.elapsedSeconds===0?null:current.sessionId,firstStartedAt:!current.running&&current.elapsedSeconds===0?null:current.firstStartedAt,targetSeconds:mode==="flowtime"?0:mode==="pomodoro"?25*60:mode==="deep"?50*60:mode==="short"?settings.short_break_minutes*60:settings.long_break_minutes*60}));}} onDuration={minutes=>setFocus(current=>({...current,targetSeconds:minutes*60}))}/>}
-        {page==="ai"&&<AIChatPage/>}
-        {page==="statistics"&&<StatisticsPage analytics={analytics} studyRhythm={studyRhythm} markers={studyRhythmData.markers} onSaveMarker={handleSaveStudyDayMarker} onDeleteMarker={handleDeleteStudyDayMarker}/>}
-        {page==="settings"&&<SettingsPage settings={settings} onUpdate={updateSettings} onDemo={handleCreateDemo} onExport={handleExport} onImport={handleImport}/>}
+        {page==="focus"&&<FocusPage focus={{...focus,elapsedSeconds:focusElapsed}} remaining={focusRemaining} tasks={currentTasks} sessions={sessions} todaySeconds={analytics?.todaySeconds??0} todaySessionCount={analytics?.todaySessionCount??0} finishing={finishingFocus} brainDumpCount={brainDumpItems.length} minimalMode={focusMinimal} onToggleMinimal={()=>setFocusMinimal(value=>!value)} onAddBrainDump={handleAddBrainDump} onSaveResumePoint={handleSaveFocusResumePoint} autoRestart={autoRestartFocus} onToggleAutoRestart={handleToggleAutoRestartFocus} onStart={startFocus} onPause={pauseFocus} onResume={resumeFocus} onFinish={()=>void finishFocus()} onDiscard={discardFocus} breakSuggestion={breakSuggestion} onDismissBreakSuggestion={()=>setBreakSuggestion(null)} onStartSuggestedBreak={startSuggestedBreak} onTask={taskId=>{if(!finishInFlightRef.current)setFocus(current=>({...current,taskId,sessionId:!current.running&&current.elapsedSeconds===0?null:current.sessionId,firstStartedAt:!current.running&&current.elapsedSeconds===0?null:current.firstStartedAt}));}} onMode={mode=>{if(finishInFlightRef.current)return;setBreakSuggestion(null);setFocus(current=>({...current,mode,sessionId:!current.running&&current.elapsedSeconds===0?null:current.sessionId,firstStartedAt:!current.running&&current.elapsedSeconds===0?null:current.firstStartedAt,targetSeconds:mode==="flowtime"?0:mode==="pomodoro"?25*60:mode==="deep"?60*60:mode==="short"?settings.short_break_minutes*60:settings.long_break_minutes*60}));}} onDuration={minutes=>setFocus(current=>({...current,targetSeconds:minutes*60}))} onOpenSettings={()=>setPage("settings")}/>}
+        {page==="ai"&&<AIChatPage onOpenSettings={()=>setPage("settings")}/> }
+        {page==="statistics"&&<StatisticsPage analytics={analytics} exams={exams} studyDays={studyRhythmData.studyDays} studyRhythm={studyRhythm} markers={studyRhythmData.markers} onSaveMarker={handleSaveStudyDayMarker} onDeleteMarker={handleDeleteStudyDayMarker}/>}
+        {page==="settings"&&<SettingsPage settings={settings} onUpdate={updateSettings} onDemo={handleCreateDemo} onExport={handleExport} onImport={handleImport} onReplayTour={()=>setTourOpen(true)}/>}
         {page==="profile"&&<ProfilePage connectivity={connectivity} onOpenMusic={handleOpenMusic} onOpenCalendar={handleOpenCalendar}/>}
       </div>
     </main>
 
     {/* Mobile-only navigation (hidden above 720px, where the sidebar is used). */}
     <nav className="bottom-nav" aria-label="Primary">
-      {NAV.filter(item=>MOBILE_PRIMARY_IDS.includes(item.id)).map(item=>{const Icon=item.icon;return <button key={item.id} className={`bottom-nav-item ${page===item.id?"active":""}`} aria-current={page===item.id?"page":undefined} onClick={()=>navigateMobile(item.id as Page)}><Icon size={21}/><span>{MOBILE_LABELS[item.id]||item.label}</span>{item.id==="tasks"&&currentTasks.length>0&&<small className="bottom-nav-badge">{currentTasks.length}</small>}</button>;})}
-      <button className={`bottom-nav-item ${moreOpen||(!MOBILE_PRIMARY_IDS.includes(page))?"active":""}`} aria-haspopup="dialog" aria-expanded={moreOpen} onClick={()=>setMoreOpen(true)}><MoreHorizontal size={21}/><span>More</span></button>
+      {MOBILE_PRIMARY_IDS.map(id=>NAV.find(item=>item.id===id)!).filter(Boolean).map(item=>{const Icon=item.icon;return <button key={item.id} className={`bottom-nav-item ${page===item.id?"active":""}`} aria-current={page===item.id?"page":undefined} onClick={()=>navigateMobile(item.id as Page)}><Icon size={21}/><span>{MOBILE_LABELS[item.id]||item.label}</span>{item.id==="tasks"&&currentTasks.length>0&&<small className="bottom-nav-badge">{currentTasks.length}</small>}</button>;})}
+      <button data-tour="more-settings" className={`bottom-nav-item ${moreOpen||(!MOBILE_PRIMARY_IDS.includes(page))?"active":""}`} aria-haspopup="dialog" aria-expanded={moreOpen} onClick={()=>setMoreOpen(true)}><MoreHorizontal size={21}/><span>More</span></button>
     </nav>
     {moreOpen&&<div className="more-sheet-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setMoreOpen(false);}}>
-      <div className="more-sheet" role="dialog" aria-modal="true" aria-label="More destinations">
+      <div ref={moreSheetRef} tabIndex={-1} className="more-sheet" role="dialog" aria-modal="true" aria-label="More destinations">
         <div className="more-sheet-handle"/>
         <div className="more-sheet-heading"><strong>More</strong><button className="icon-button" aria-label="Close menu" onClick={()=>setMoreOpen(false)}><X size={18}/></button></div>
         <div className="more-sheet-grid">
           {NAV.filter(item=>!MOBILE_PRIMARY_IDS.includes(item.id)).map(item=>{const Icon=item.icon;return <button key={item.id} className={`more-sheet-item ${page===item.id?"active":""}`} aria-current={page===item.id?"page":undefined} onClick={()=>navigateMobile(item.id as Page)}><Icon size={19}/><span>{item.label}</span></button>;})}
           <button className={`more-sheet-item ${page==="profile"?"active":""}`} aria-current={page==="profile"?"page":undefined} onClick={()=>navigateMobile("profile")}><UserRound size={19}/><span>Profile &amp; connections</span></button>
           <button className={`more-sheet-item ${page==="settings"?"active":""}`} aria-current={page==="settings"?"page":undefined} onClick={()=>navigateMobile("settings")}><Settings2 size={19}/><span>Settings</span></button>
+          <button className="more-sheet-item" onClick={()=>{setMoreOpen(false);setTourOpen(true);}}><LifeBuoy size={19}/><span>App tour</span></button>
         </div>
         <div className="more-sheet-foot"><span className="status-dot"/> All data stays on this device</div>
       </div>
@@ -437,6 +638,7 @@ export default function App() {
       {modal==="lecture"&&<LectureForm subjects={subjects} onSave={handleSaveLecture} onCancel={()=>setModal(null)}/>}
       {modal==="topic"&&<TopicForm examId={selectedExamId} onSave={handleSaveTopic} onCancel={()=>setModal(null)}/> }
     </Modal>}
+    <AppTour open={tourOpen} onClose={()=>setTourOpen(false)} onNavigate={next=>{setMoreOpen(false);setModal(null);setFocusMinimal(false);setPage(next);}}/>
   </div>;
 }
 
@@ -444,15 +646,32 @@ function PageHeading({eyebrow,title,description,action}:{eyebrow:string;title:st
 function Metric({label,value,detail,icon:Icon,accent="mint",trend}:{label:string;value:string;detail:string;icon:ElementType;accent?:string;trend?:string}){return <div className="metric-card"><div className={`metric-icon ${accent}`}><Icon size={18}/></div><div className="metric-label">{label}</div><div className="metric-value">{value}</div><div className="metric-detail">{trend&&<span className="trend-pill"><ArrowUpRight size={12}/>{trend}</span>}{detail}</div></div>;}
 function EmptyState({icon:Icon,title,description,action}:{icon:ElementType;title:string;description:string;action?:ReactNode}){return <div className="empty-state"><div className="empty-icon"><Icon size={23}/></div><strong>{title}</strong><p>{description}</p>{action}</div>;}
 
-function Dashboard({tasks,subtasks,subjects,exams,todaySeconds,settings,energyLevel,energyRecommendations,onEnergyLevelChange,rescueRecommendation,onGenerateRescue,onDismissRescue,onUseRescue,brainDumpItems,onResolveBrainDump,onConvertBrainDump,onNavigate,onAddTask,onEditTask,onDeleteSubtask,onAddSubject,onComplete,onAddSubtask,onToggleSubtask,onDemo,onFocus,onQuickCapture}:{tasks:Task[];subtasks:Subtask[];subjects:Subject[];exams:Exam[];todaySeconds:number;settings:Settings;energyLevel:EnergyLevel;energyRecommendations:EnergyRecommendation[];onEnergyLevelChange:(level:EnergyLevel)=>void;rescueRecommendation:RescueRecommendation|null;onGenerateRescue:()=>void;onDismissRescue:()=>void;onUseRescue:(action:RescueAction)=>void;brainDumpItems:BrainDumpItem[];onResolveBrainDump:(id:string)=>void;onConvertBrainDump:(id:string)=>void;onNavigate:(p:Page)=>void;onAddTask:()=>void;onEditTask:(task:Task)=>void;onDeleteSubtask:(subtask:Subtask)=>void;onAddSubject:()=>void;onComplete:(task:Task)=>void;onAddSubtask:(taskId:string,title:string)=>void;onToggleSubtask:(subtask:Subtask,completed:boolean)=>void;onDemo:()=>void;onFocus:()=>void;onQuickCapture:(title:string,dueAt:string|null)=>Promise<void>}){
+function Dashboard({tasks,subtasks,subjects,exams,blocks,todaySeconds,settings,energyLevel,energyRecommendations,onEnergyLevelChange,rescueRecommendation,onGenerateRescue,onDismissRescue,onUseRescue,brainDumpItems,onResolveBrainDump,onConvertBrainDump,onNavigate,onAddTask,onEditTask,onDeleteSubtask,onAddSubject,onComplete,onAddSubtask,onToggleSubtask,onDemo,onFocus,onStartFocusTask}:{blocks:PlannedBlock[];tasks:Task[];subtasks:Subtask[];subjects:Subject[];exams:Exam[];todaySeconds:number;settings:Settings;energyLevel:EnergyLevel;energyRecommendations:EnergyRecommendation[];onEnergyLevelChange:(level:EnergyLevel)=>void;rescueRecommendation:RescueRecommendation|null;onGenerateRescue:()=>void;onDismissRescue:()=>void;onUseRescue:(action:RescueAction)=>void;brainDumpItems:BrainDumpItem[];onResolveBrainDump:(id:string)=>void;onConvertBrainDump:(id:string)=>void;onNavigate:(p:Page)=>void;onAddTask:()=>void;onEditTask:(task:Task)=>void;onDeleteSubtask:(subtask:Subtask)=>void;onAddSubject:()=>void;onComplete:(task:Task)=>void;onAddSubtask:(taskId:string,title:string)=>void;onToggleSubtask:(subtask:Subtask,completed:boolean)=>void;onDemo:()=>void;onFocus:()=>void;onStartFocusTask:(taskId?:string)=>void}){
   const completed=tasks.filter(t=>t.status==="completed").length;const open=tasks.filter(t=>!['completed','cancelled'].includes(t.status));const dueSoon=exams.filter(e=>daysUntil(e.starts_at)>=0).sort((a,b)=>a.starts_at.localeCompare(b.starts_at)).slice(0,2);
   const progress=Math.min(100,todaySeconds/60/settings.daily_goal_minutes*100);
   const resumeTask=[...tasks].filter(t=>t.resume_point?.trim()).sort((a,b)=>(b.resume_updated_at||"").localeCompare(a.resume_updated_at||""))[0];
   const greeting=new Date().getHours()<12?"Good morning":new Date().getHours()<18?"Good afternoon":"Good evening";
   return <>
     <PageHeading eyebrow={new Intl.DateTimeFormat("en-US",{weekday:"long",month:"long",day:"numeric"}).format(new Date()).toUpperCase()} title={`${greeting}. Ready to make progress?`} description="A clear plan, one focused session at a time." action={<button className="button primary" onClick={onAddTask}><Plus size={16}/> New task</button>}/>
-    <QuickCapture onSave={onQuickCapture}/>
-    <div className="dashboard-banner"><div className="banner-copy"><div className="banner-kicker"><Sparkles size={14}/> YOUR DAY, MADE CLEARER</div><h2>Make room for what matters.</h2><p>Start with one meaningful task. The rest gets easier from there.</p><button className="button banner-button" onClick={onFocus}><Zap size={15}/> Start a focus session</button></div><div className="banner-art"><div className="art-orbit orbit-one"/><div className="art-orbit orbit-two"/><div className="art-core"><Target size={37}/></div><div className="art-star star-one">✦</div><div className="art-star star-two">✧</div><div className="art-star star-three">·</div></div></div>
+    {(()=>{const upNext=pickUpNext(blocks,tasks,new Date().toISOString());const doneToday=tasks.filter(t=>t.status==="completed").length;return <>
+    <section className="mobile-up-next" aria-label="Up next" data-tour="home-up-next">
+      <div className="mobile-up-next-kicker">UP NEXT</div>
+      {upNext?<>
+        <strong>{upNext.kind==="block"?upNext.block.title:upNext.task.title}</strong>
+        <span>{upNext.kind==="block"?`${formatTime(upNext.block.starts_at)} – ${formatTime(upNext.block.ends_at)}${upNext.task?.subject_name?` · ${upNext.task.subject_name}`:""}`:`${upNext.task.subject_name||upNext.task.category} · ${formatDuration(Math.max(0,upNext.task.estimate_minutes-upNext.task.actual_minutes))} left`}</span>
+        <button type="button" className="button primary mobile-up-next-start" onClick={()=>onStartFocusTask(upNext.kind==="block"?upNext.block.task_id||undefined:upNext.task.id)}><Zap size={16}/> Start focus</button>
+      </>:<>
+        <strong>Nothing scheduled yet</strong>
+        <span>Add a task or build today's plan, then start one focused session.</span>
+        <button type="button" className="button primary mobile-up-next-start" onClick={()=>onNavigate("planner")}><Sparkles size={16}/> Plan today</button>
+      </>}
+    </section>
+    <div className="mobile-today-stats">
+      <div><span>Focus today</span><strong>{formatDuration(Math.floor(todaySeconds/60))}</strong></div>
+      <div><span>Tasks done</span><strong>{doneToday} / {tasks.filter(t=>t.status!=="cancelled").length}</strong></div>
+    </div>
+    </>;})()}
+    <div className="dashboard-banner" data-tour="home-start"><div className="banner-copy"><div className="banner-kicker"><Sparkles size={14}/> YOUR DAY, MADE CLEARER</div><h2>Make room for what matters.</h2><p>Start with one meaningful task. The rest gets easier from there.</p><button className="button banner-button" onClick={onFocus}><Zap size={15}/> Start a focus session</button></div><div className="banner-art"><div className="art-orbit orbit-one"/><div className="art-orbit orbit-two"/><div className="art-core"><Target size={37}/></div><div className="art-star star-one">✦</div><div className="art-star star-two">✧</div><div className="art-star star-three">·</div></div></div>
     <div className="metrics-grid"><Metric label="Focus today" value={formatDuration(Math.floor(todaySeconds/60))} detail="Recorded study time" icon={Clock3}/><Metric label="Open tasks" value={String(open.length).padStart(2,"0")} detail={`${completed} completed overall`} icon={ListChecks} accent="violet"/><Metric label="Subjects" value={String(subjects.length).padStart(2,"0")} detail="In your workspace" icon={BookOpen} accent="amber"/><Metric label="Daily goal" value={`${Math.round(progress)}%`} detail={`${formatDuration(settings.daily_goal_minutes)} target`} icon={Target} accent="blue"/></div>
 
     <section className="panel energy-panel" aria-labelledby="energy-heading">
@@ -530,16 +749,20 @@ function Dashboard({tasks,subtasks,subjects,exams,todaySeconds,settings,energyLe
 
 function TaskRow({task,subtasks,onComplete,onEdit,onDeleteSubtask,onAddSubtask,onToggleSubtask}:{task:Task;subtasks:Subtask[];onComplete:()=>void;onEdit:(task:Task)=>void;onDeleteSubtask:(subtask:Subtask)=>void;onAddSubtask:(taskId:string,title:string)=>void;onToggleSubtask:(subtask:Subtask,completed:boolean)=>void}){
  const [expanded,setExpanded]=useState(false);const [draft,setDraft]=useState("");const completed=subtasks.filter(item=>item.completed).length;
- return <div className="task-row-wrap"><div className={`task-row ${task.status==="completed"?"is-done":""}`}><button className="check-button" onClick={onComplete} title="Mark complete">{task.status==="completed"?<CheckCircle2 size={19}/>:<Circle size={19}/>}</button><div className="task-row-main"><strong>{task.title}</strong><span>{task.subject_name||task.category} {task.due_at?`· Due ${formatDate(task.due_at)}`:""}</span></div><span className={`priority-dot ${task.priority}`} title={task.priority}/><span className="task-estimate">{formatDuration(task.estimate_minutes)}</span><button className="subtask-toggle" onClick={()=>setExpanded(value=>!value)} title="Show task steps">{subtasks.length?`${completed}/${subtasks.length} steps`:"+ Steps"}<ChevronDown size={13}/></button><button className="icon-button task-edit-button" onClick={()=>onEdit(task)} title="Edit task"><Pencil size={14}/></button></div>
- {expanded&&<div className="subtask-panel">{subtasks.map(item=><div className={`subtask-item ${item.completed?"done":""}`} key={item.id}><label><input type="checkbox" checked={!!item.completed} onChange={e=>onToggleSubtask(item,e.target.checked)}/><span>{item.title}</span></label><button type="button" className="subtask-delete" onClick={()=>onDeleteSubtask(item)} title="Delete step"><X size={12}/></button></div>)}<form className="subtask-add" onSubmit={e=>{e.preventDefault();if(draft.trim()){onAddSubtask(task.id,draft.trim());setDraft("");}}}><input value={draft} onChange={e=>setDraft(e.target.value)} placeholder="Add a small next step..."/><button type="submit" disabled={!draft.trim()}><Plus size={14}/> Add step</button></form></div>}</div>;
+ return <div className="task-row-wrap"><div className={`task-row ${task.status==="completed"?"is-done":""}`}><button className="check-button" onClick={onComplete} title="Mark complete">{task.status==="completed"?<CheckCircle2 size={19}/>:<Circle size={19}/>}</button><div className="task-row-main"><strong>{task.title}</strong><span>{task.subject_name||task.category} {task.due_at?`· Due ${formatDate(task.due_at)}`:""}</span></div>{(task.priority==="high"||task.priority==="medium")&&<span className={`priority-flag ${task.priority}`} title={`${task.priority} priority`} aria-label={`${task.priority} priority`}><Flag size={13}/></span>}<span className={`priority-dot ${task.priority}`} title={task.priority}/><span className="task-estimate">{formatDuration(task.estimate_minutes)}</span><button className="subtask-toggle" onClick={()=>setExpanded(value=>!value)} title="Show task steps">{subtasks.length?`${completed}/${subtasks.length} steps`:"+ Steps"}<ChevronDown size={13}/></button><button className="icon-button task-edit-button" onClick={()=>onEdit(task)} title="Edit task"><Pencil size={14}/></button></div>
+ {subtasks.length>0&&<div className="subtask-progress" aria-hidden="true"><span style={{width:`${completed/subtasks.length*100}%`}}/></div>}{expanded&&<div className="subtask-panel">{subtasks.map(item=><div className={`subtask-item ${item.completed?"done":""}`} key={item.id}><label><input type="checkbox" checked={!!item.completed} onChange={e=>onToggleSubtask(item,e.target.checked)}/><span>{item.title}</span></label><button type="button" className="subtask-delete" onClick={()=>onDeleteSubtask(item)} title="Delete step"><X size={12}/></button></div>)}<form className="subtask-add" onSubmit={e=>{e.preventDefault();if(draft.trim()){onAddSubtask(task.id,draft.trim());setDraft("");}}}><input value={draft} onChange={e=>setDraft(e.target.value)} placeholder="Add a small next step..."/><button type="submit" disabled={!draft.trim()}><Plus size={14}/> Add step</button></form></div>}</div>;
 }
 
 function TasksPage({tasks,subtasks,subjects,search,onSearch,onAdd,onEdit,onComplete,onAddSubtask,onToggleSubtask,onDeleteSubtask,onDelete}:{tasks:Task[];subtasks:Subtask[];subjects:Subject[];search:string;onSearch:(v:string)=>void;onAdd:()=>void;onEdit:(task:Task)=>void;onComplete:(t:Task)=>void;onAddSubtask:(taskId:string,title:string)=>void;onToggleSubtask:(subtask:Subtask,completed:boolean)=>void;onDeleteSubtask:(subtask:Subtask)=>void;onDelete:(id:string)=>void}){
-  const filtered=tasks.filter(t=>`${t.title} ${t.subject_name||""} ${t.category}`.toLowerCase().includes(search.toLowerCase()));
-  const active=filtered.filter(t=>t.status!=="completed"&&t.status!=="cancelled");
- const groups=[{name:"Overdue",items:active.filter(t=>t.due_at&&new Date(t.due_at)<new Date())},{name:"Upcoming",items:active.filter(t=>!t.due_at||new Date(t.due_at)>=new Date())},{name:"Completed",items:filtered.filter(t=>t.status==="completed")}];
-  return <><PageHeading eyebrow="STAY ON TOP OF IT" title="Your tasks" description="Keep your academic work clear, actionable, and moving forward." action={<button className="button primary" onClick={onAdd}><Plus size={16}/> New task</button>}/><div className="toolbar"><div className="search-box"><SearchIcon/><input value={search} onChange={e=>onSearch(e.target.value)} placeholder="Search tasks or subjects..."/></div><div className="toolbar-count">{filtered.length} tasks</div></div>
-    <div className="task-groups">{groups.map(group=><section className="panel task-group" key={group.name}><div className="group-heading"><h2>{group.name}</h2><span>{group.items.length}</span></div>{group.items.length?group.items.map(task=><div className="task-manage-row" key={task.id}><TaskRow task={task} subtasks={subtasks.filter(item=>item.task_id===task.id)} onComplete={()=>onComplete(task)} onEdit={onEdit} onDeleteSubtask={onDeleteSubtask} onAddSubtask={onAddSubtask} onToggleSubtask={onToggleSubtask}/><button className="icon-button danger-ghost" onClick={()=>onDelete(task.id)} title="Delete task"><Trash2 size={15}/></button></div>):<div className="empty-group">No {group.name.toLowerCase()} tasks.</div>}</section>)}</div>
+  const [range,setRange]=useState<TaskRange>("today");
+  const searched=tasks.filter(t=>`${t.title} ${t.subject_name||""} ${t.category}`.toLowerCase().includes(search.toLowerCase()));
+  const filtered=filterTasksByRange(searched,range,localDateKey());
+  const groups=groupTasksForMobile(filtered,localDateKey());
+  return <><PageHeading eyebrow="STAY ON TOP OF IT" title="Your tasks" description="Keep your academic work clear, actionable, and moving forward." action={<button className="button primary" data-tour="tasks-add" onClick={onAdd}><Plus size={16}/> New task</button>}/><div className="toolbar"><div className="search-box" data-tour="tasks-search"><SearchIcon/><input value={search} onChange={e=>onSearch(e.target.value)} placeholder="Search tasks or subjects..." aria-label="Search tasks"/></div><div className="toolbar-count">{filtered.length} tasks</div></div>
+    <div className="task-range-filter" role="group" aria-label="Task range" data-tour="tasks-filter">
+      {([["today","Today"],["upcoming","Upcoming"],["all","All"]] as [TaskRange,string][]).map(([value,label])=><button key={value} type="button" className={range===value?"selected":""} aria-pressed={range===value} onClick={()=>setRange(value)}>{label}</button>)}
+    </div>
+    <div className="task-groups">{groups.length?groups.map(group=><section className="panel task-group" key={group.name}><div className="group-heading"><h2>{group.name}</h2><span>{group.items.length}</span></div>{group.items.map(task=><div className="task-manage-row" key={task.id}><TaskRow task={task} subtasks={subtasks.filter(item=>item.task_id===task.id)} onComplete={()=>onComplete(task)} onEdit={onEdit} onDeleteSubtask={onDeleteSubtask} onAddSubtask={onAddSubtask} onToggleSubtask={onToggleSubtask}/><button className="icon-button danger-ghost" onClick={()=>onDelete(task.id)} title="Delete task" aria-label={`Delete ${task.title}`}><Trash2 size={15}/></button></div>)}</section>):<section className="panel task-group"><div className="empty-group">{range==="today"?"Nothing due today. Enjoy the clear runway, or check Upcoming.":range==="upcoming"?"No upcoming tasks.":"No tasks match your search."}</div></section>}</div>
     {subjects.length===0&&<p className="muted footnote">Tip: Add your subjects first to keep tasks organized by course.</p>}
   </>;
 }
@@ -551,30 +774,81 @@ function SubjectsPage({subjects,tasks,onAdd,onDelete}:{subjects:Subject[];tasks:
  </>;
 }
 
-function Planner({tasks,settings,blocks,proposals,note,date,mode,dailySummaries,replanPreview,onGenerateReplan,onApplyReplan,onDiscardReplan,onModeChange,onDateChange,onGenerate,onApply,onClear}:{tasks:Task[];settings:Settings;blocks:PlannedBlock[];proposals:ScheduleProposal[];note:string;date:string;mode:"day"|"week";dailySummaries:{date:string;plannedMinutes:number;sessionCount:number;unscheduledMinutes:number}[];replanPreview:MissedWorkReplan|null;onGenerateReplan:(days:1|7)=>void;onApplyReplan:()=>void;onDiscardReplan:()=>void;onModeChange:(mode:"day"|"week")=>void;onDateChange:(date:string)=>void;onGenerate:(date?:string)=>void;onApply:()=>void;onClear:()=>void}){
+function Planner({tasks,settings,blocks,proposals,note,date,mode,dailySummaries,replanPreview,onGenerateReplan,onApplyReplan,applying,onDiscardReplan,onModeChange,onDateChange,onGenerate,onApply,onClear}:{tasks:Task[];settings:Settings;blocks:PlannedBlock[];proposals:ScheduleProposal[];note:string;date:string;mode:"day"|"week";dailySummaries:{date:string;plannedMinutes:number;sessionCount:number;unscheduledMinutes:number}[];replanPreview:MissedWorkReplan|null;onGenerateReplan:(days:1|7)=>void;onApplyReplan:()=>void;applying?:boolean;onDiscardReplan:()=>void;onModeChange:(mode:"day"|"week")=>void;onDateChange:(date:string)=>void;onGenerate:(date?:string)=>void;onApply:()=>void;onClear:()=>void}){
  const endDate=mode==="week"?dateAfter(date,6):date;
  const rangeBlocks=blocks.filter(b=>localDateKey(new Date(b.starts_at))>=date&&localDateKey(new Date(b.starts_at))<=endDate);
  const dayBlocks=rangeBlocks.filter(b=>localDateKey(new Date(b.starts_at))===date).sort((a,b)=>a.starts_at.localeCompare(b.starts_at));
  const planned=proposals.length?proposals:mode==="week"?rangeBlocks:dayBlocks;
  const dates=mode==="week"?Array.from({length:7},(_,i)=>dateAfter(date,i)):[date];
  const summaryByDay=new Map(dailySummaries.map(item=>[item.date,item]));
+ const generatedPanelRef=useRef<HTMLElement|null>(null);
+ const replanResultRef=useRef<HTMLDivElement|null>(null);
+ const pendingResultScrollRef=useRef<"plan"|"replan"|null>(null);
+ const planToastTimerRef=useRef<number|null>(null);
+ const [planToast,setPlanToast]=useState<string|null>(null);
+ const dismissPlanToast=useCallback(()=>{
+   if(planToastTimerRef.current!==null){window.clearTimeout(planToastTimerRef.current);planToastTimerRef.current=null;}
+   setPlanToast(null);
+ },[]);
+ const showPlanToast=useCallback((message:string)=>{
+   if(planToastTimerRef.current!==null)window.clearTimeout(planToastTimerRef.current);
+   setPlanToast(message);
+   planToastTimerRef.current=window.setTimeout(()=>{planToastTimerRef.current=null;setPlanToast(null);},6000);
+ },[]);
+ useEffect(()=>()=>{if(planToastTimerRef.current!==null)window.clearTimeout(planToastTimerRef.current);},[]);
+ const scrollToPlannerResult=useCallback((element:HTMLElement|null)=>{
+   if(!element)return;
+   const reduceMotion=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+   window.requestAnimationFrame(()=>element.scrollIntoView({behavior:reduceMotion?"auto":"smooth",block:"start"}));
+ },[]);
+ /* Only scroll/toast for a result the user just asked for: the pending flag
+    is set by the Build/Replan buttons, so mounting Planner with an existing
+    proposal, or discarding/applying one, never yanks the scroll position. */
+ useEffect(()=>{
+   if(pendingResultScrollRef.current!=="plan")return;
+   pendingResultScrollRef.current=null;
+   scrollToPlannerResult(generatedPanelRef.current);
+   if(proposals.length)showPlanToast(`Plan ready — review your ${mode==="week"?"week":"day"} and apply it when it looks right.`);
+   else dismissPlanToast();
+ },[proposals,note,mode,scrollToPlannerResult,showPlanToast,dismissPlanToast]);
+ useEffect(()=>{
+   if(pendingResultScrollRef.current!=="replan"||!replanPreview)return;
+   pendingResultScrollRef.current=null;
+   scrollToPlannerResult(replanResultRef.current);
+   if(replanPreview.status==="ready")showPlanToast("Plan ready — review the replan preview and apply it when it looks right.");
+   else dismissPlanToast();
+ },[replanPreview,scrollToPlannerResult,showPlanToast,dismissPlanToast]);
+ const handleGenerate=(nextDate?:string)=>{
+   pendingResultScrollRef.current="plan";
+   try{onGenerate(nextDate);}catch(error){pendingResultScrollRef.current=null;throw error;}
+ };
+ const handleGenerateReplan=(days:1|7)=>{
+   pendingResultScrollRef.current="replan";
+   try{onGenerateReplan(days);}catch(error){pendingResultScrollRef.current=null;throw error;}
+ };
  return <>
-  <PageHeading eyebrow="PLAN WITH INTENTION" title="Study planner" description="Turn your available time into a realistic plan, without crowding your day." action={<button className="button primary" onClick={()=>onGenerate(date)}><Sparkles size={16}/> Build {mode==="week"?"this week's":"this day's"} plan</button>}/>
+  <div className="plan-toast-region" aria-live="polite" aria-atomic="true">
+    {planToast&&<div className="plan-toast" role="status"><CheckCircle2 size={18}/><span>{planToast}</span><button type="button" className="plan-toast-dismiss" onClick={dismissPlanToast} aria-label="Dismiss plan ready message"><X size={16}/></button></div>}
+  </div>
+  <PageHeading eyebrow="PLAN WITH INTENTION" title="Study planner" description="Turn your available time into a realistic plan, without crowding your day." action={<button className="button primary" data-tour="planner-build" onClick={()=>handleGenerate(date)}><Sparkles size={16}/> Build {mode==="week"?"this week's":"this day's"} plan</button>}/>
   <div className="planner-command-bar">
     <div className="planning-mode-switch" role="group" aria-label="Planning horizon">
       <button className={mode==="day"?"selected":""} onClick={()=>onModeChange("day")}><Clock3 size={14}/> Day plan</button>
       <button className={mode==="week"?"selected":""} onClick={()=>onModeChange("week")}><CalendarDays size={14}/> Week plan</button>
     </div>
-    <label className="date-chip compact planner-date"><CalendarDays size={14}/><input type="date" min={localDateKey()} value={date} onChange={e=>onDateChange(e.target.value||localDateKey())}/></label>
+    <DateField className="planner-date-field" ariaLabel="Planning date" min={localDateKey()} value={date} onChange={value=>onDateChange(value||localDateKey())}/>
     {mode==="week"&&<span className="planner-range-label">{formatDate(date,{month:"short",day:"numeric"})} — {formatDate(endDate,{month:"short",day:"numeric",year:"numeric"})}</span>}
+  </div>
+  <div className="planner-date-strip" role="group" aria-label="Choose planning day">
+    {plannerDateStrip(date).map(day=>{const d=new Date(`${day}T12:00:00`);return <button key={day} type="button" className={`planner-date-chip ${day===date?"selected":""} ${day===localDateKey()?"today":""}`} aria-pressed={day===date} aria-label={formatDate(day,{weekday:"long",month:"long",day:"numeric"})} onClick={()=>onDateChange(day)}><span>{new Intl.DateTimeFormat("en-US",{weekday:"narrow"}).format(d)}</span><strong>{d.getDate()}</strong>{day===localDateKey()&&<small>Today</small>}</button>;})}
   </div>
   <section className="panel missed-replan-panel">
     <div className="missed-replan-top">
       <div className="missed-replan-copy"><div className="eyebrow">RECOVER YOUR SCHEDULE</div><h2>Replan missed work</h2><p>Move unfinished overdue work into the time that remains. Your manual and locked events stay where they are.</p></div>
-      <div className="missed-replan-buttons"><button className="button secondary" onClick={()=>onGenerateReplan(1)}>Today</button><button className="button secondary" onClick={()=>onGenerateReplan(7)}>Next 7 days</button></div>
+      <div className="missed-replan-buttons"><button className="button secondary" onClick={()=>handleGenerateReplan(1)}>Today</button><button className="button secondary" onClick={()=>handleGenerateReplan(7)}>Next 7 days</button></div>
     </div>
-    {replanPreview&&replanPreview.status==="nothing_to_replan"&&<div className="replan-empty"><CheckCircle2 size={16}/> No missed, unfinished work was found. Your existing schedule has not changed.</div>}
-    {replanPreview&&replanPreview.status==="ready"&&<>
+    {replanPreview&&replanPreview.status==="nothing_to_replan"&&<div className="replan-empty planner-scroll-target" ref={replanResultRef}><CheckCircle2 size={16}/> No missed, unfinished work was found. Your existing schedule has not changed.</div>}
+    {replanPreview&&replanPreview.status==="ready"&&<div className="replan-preview-result planner-scroll-target" ref={replanResultRef}>
       <div className="replan-summary">
         <div><strong>{replanPreview.missedWork.length}</strong><span>Missed items</span></div>
         <div><strong>{replanPreview.movedCount}</strong><span>Sessions moved</span></div>
@@ -591,22 +865,22 @@ function Planner({tasks,settings,blocks,proposals,note,date,mode,dailySummaries,
         </div>
       </div>
       {replanPreview.unscheduledWork.length>0&&<div className="replan-unscheduled"><strong>Still needs time</strong>{replanPreview.unscheduledWork.map(item=><span key={item.kind+item.id}>{item.title} · {formatDuration(item.remainingMinutes)} remaining</span>)}</div>}
-      <div className="proposal-actions"><button className="button secondary" onClick={onDiscardReplan}>Discard preview</button><button className="button primary" onClick={onApplyReplan} disabled={!replanPreview.proposals.some(block=>block.block_type==="study")}><Check size={15}/> Apply replan</button></div>
-    </>}
+      <div className="proposal-actions"><button className="button secondary" onClick={onDiscardReplan}>Discard preview</button><button className="button primary" onClick={onApplyReplan} disabled={applying||!replanPreview.proposals.some(block=>block.block_type==="study")}><Check size={15}/> Apply replan</button></div>
+    </div>}
   </section>
   <div className="planner-intro"><div className="planner-intro-icon"><Sparkles size={19}/></div><div><strong>{mode==="week"?"A balanced week, built around your real capacity.":"Your schedule, based on your real capacity."}</strong><span>{mode==="week"?"StudyFlow carries unfinished task and exam-topic time forward across the week, so one session is not planned twice.":"StudyFlow ranks unfinished work by urgency and importance, then places sessions around your existing commitments."}</span></div></div>
-  <div className="planner-grid"><section className="panel planner-settings"><div className="panel-heading"><div><div className="eyebrow">YOUR CAPACITY</div><h2>Planning inputs</h2></div><div className="soft-icon"><Clock3 size={17}/></div></div><div className="capacity-stat"><span>Available window</span><strong>{settings.availability_start} – {settings.availability_end}</strong></div><div className="capacity-stat"><span>Daily study limit</span><strong>{formatDuration(settings.daily_goal_minutes)}</strong></div><div className="capacity-stat"><span>Focus session length</span><strong>{settings.preferred_session_minutes} minutes</strong></div><div className="capacity-stat"><span>Break between sessions</span><strong>{settings.short_break_minutes} minutes</strong></div><div className="capacity-note"><CheckCircle2 size={15}/> Locked and manually scheduled events are preserved.</div><button className="button secondary full" onClick={()=>onGenerate(date)}>Recalculate {mode==="week"?"week":"day"} <ArrowRight size={15}/></button></section>
-  <section className="panel generated-panel"><div className="panel-heading"><div><div className="eyebrow">{proposals.length?"PROPOSED SCHEDULE":mode==="week"?"WEEK AT A GLANCE":date===localDateKey()?"TODAY'S SCHEDULE":"SELECTED DAY"}</div><h2>{proposals.length?"Review your plan":mode==="week"?"Your seven-day rhythm":`${formatDate(date)} study blocks`}</h2></div><span className="toolbar-count">{planned.filter(b=>b.block_type==="study").length} study blocks</span></div>
+  <div className="planner-grid"><section className="panel planner-settings"><div className="panel-heading"><div><div className="eyebrow">YOUR CAPACITY</div><h2>Planning inputs</h2></div><div className="soft-icon"><Clock3 size={17}/></div></div><div className="capacity-stat"><span>Available window</span><strong>{settings.availability_start} – {settings.availability_end}</strong></div><div className="capacity-stat"><span>Daily study limit</span><strong>{formatDuration(settings.daily_goal_minutes)}</strong></div><div className="capacity-stat"><span>Focus session length</span><strong>{settings.preferred_session_minutes} minutes</strong></div><div className="capacity-stat"><span>Break between sessions</span><strong>{settings.short_break_minutes} minutes</strong></div><div className="capacity-note"><CheckCircle2 size={15}/> Locked and manually scheduled events are preserved.</div><button className="button secondary full" onClick={()=>handleGenerate(date)}>Recalculate {mode==="week"?"week":"day"} <ArrowRight size={15}/></button></section>
+  <section className="panel generated-panel planner-scroll-target" ref={generatedPanelRef}><div className="panel-heading"><div><div className="eyebrow">{proposals.length?"PROPOSED SCHEDULE":mode==="week"?"WEEK AT A GLANCE":date===localDateKey()?"TODAY'S SCHEDULE":"SELECTED DAY"}</div><h2>{proposals.length?"Review your plan":mode==="week"?"Your seven-day rhythm":`${formatDate(date)} study blocks`}</h2></div><span className="toolbar-count">{planned.filter(b=>b.block_type==="study").length} study blocks</span></div>
    {note&&<div className="planner-note"><Sparkles size={15}/>{note}</div>}
    {planned.length?<div className="timeline planner-timeline">{dates.map(day=>{
      const items=planned.filter(b=>localDateKey(new Date(b.starts_at))===day).sort((a,b)=>a.starts_at.localeCompare(b.starts_at));
      const summary=summaryByDay.get(day);
      return <section className="planner-day-group" key={day}>
        <div className="planner-day-heading"><div><strong>{new Intl.DateTimeFormat("en-US",{weekday:"long"}).format(new Date(`${day}T12:00:00`))}</strong><span>{formatDate(day,{month:"short",day:"numeric"})}</span></div><small>{summary?`${formatDuration(summary.plannedMinutes)} · ${summary.sessionCount} sessions`:items.filter(b=>b.block_type==="study").length?`${items.filter(b=>b.block_type==="study").length} scheduled blocks`:"Open day"}</small></div>
-       {items.length?items.map(b=><div className="timeline-item" key={b.id}><div className="timeline-time">{formatTime(b.starts_at)}</div><div className={`timeline-rail ${b.block_type}`}/><div className={`timeline-card ${b.block_type}`}><div className="timeline-card-main"><strong>{b.title}</strong><span>{b.block_type==="break"?"Take a breath":tasks.find(t=>t.id===b.task_id)?.subject_name||"Study session"}</span></div><span>{formatDuration((new Date(b.ends_at).getTime()-new Date(b.starts_at).getTime())/60000)}</span></div></div>):<div className="planner-day-empty">No study blocks planned for this day.</div>}
+       {items.length?items.map(b=>{const kind=plannerBlockKind(b,{proposed:proposals.length>0});return <div className="timeline-item" key={b.id}><div className="timeline-time">{formatTime(b.starts_at)}</div><div className={`timeline-rail ${b.block_type} kind-${kind}`}/><div className={`timeline-card ${b.block_type} kind-${kind}`}><div className="timeline-card-main"><strong>{b.title}</strong><span>{b.block_type==="break"?"Take a breath":tasks.find(t=>t.id===b.task_id)?.subject_name||"Study session"}</span></div><span className={`timeline-kind kind-${kind}`}>{PLANNER_KIND_LABELS[kind]}</span><span>{formatDuration((new Date(b.ends_at).getTime()-new Date(b.starts_at).getTime())/60000)}</span></div></div>;}):<div className="planner-day-empty">No study blocks planned for this day.</div>}
      </section>;
-   })}</div>:<EmptyState icon={CalendarDays} title="Your study plan is waiting" description={mode==="week"?"Build a seven-day plan to spread unfinished tasks and exam preparation across the week.":"Build a plan to place focused sessions inside your available hours. Fixed events will be respected."} action={<button className="button primary" onClick={()=>onGenerate(date)}><Sparkles size={15}/> Generate a plan</button>}/>}
-   {proposals.length>0&&<div className="proposal-actions"><button className="button secondary" onClick={onClear}>Discard</button><button className="button primary" onClick={onApply}><Check size={15}/> Apply this {mode==="week"?"week":"day"}'s plan</button></div>}
+   })}</div>:<EmptyState icon={CalendarDays} title="Your study plan is waiting" description={mode==="week"?"Build a seven-day plan to spread unfinished tasks and exam preparation across the week.":"Build a plan to place focused sessions inside your available hours. Fixed events will be respected."} action={<button className="button primary" onClick={()=>handleGenerate(date)}><Sparkles size={15}/> Generate a plan</button>}/>}
+   {proposals.length>0&&<div className="proposal-actions"><button className="button secondary" onClick={onClear}>Discard</button><button className="button primary" onClick={onApply} disabled={applying}><Check size={15}/> Apply this {mode==="week"?"week":"day"}'s plan</button></div>}
   </section></div>
   <section className="panel planner-workload"><div className="panel-heading"><div><div className="eyebrow">WORKLOAD</div><h2>Tasks waiting for attention</h2></div><span className="toolbar-count">{tasks.length} open</span></div>{tasks.length?tasks.slice(0,6).map(task=><div className="workload-row" key={task.id}><span className={`priority-dot ${task.priority}`}/><strong>{task.title}</strong><span>{task.subject_name||task.category}</span><small>{formatDuration(Math.max(0,task.estimate_minutes-task.actual_minutes))} left</small></div>):<div className="compact-empty">No unfinished tasks to schedule.</div>}</section>
  </>;
@@ -628,19 +902,15 @@ function ExamsPage({exams,topics,onAdd,onAddTopic,onToggleTopic}:{exams:Exam[];t
  </>;
 }
 
-function FocusPage({focus,remaining,tasks,sessions,todaySeconds,todaySessionCount,finishing,brainDumpCount,minimalMode,breakSuggestion,autoRestart,onToggleAutoRestart,onToggleMinimal,onAddBrainDump,onSaveResumePoint,onStart,onPause,onResume,onFinish,onDiscard,onDismissBreakSuggestion,onStartSuggestedBreak,onTask,onMode,onDuration}:{focus:FocusState;remaining:number;tasks:Task[];sessions:FocusSession[];todaySeconds:number;todaySessionCount:number;finishing:boolean;brainDumpCount:number;minimalMode:boolean;breakSuggestion:{minutes:number;elapsedSeconds:number}|null;autoRestart:boolean;onToggleAutoRestart:(enabled:boolean)=>void;onToggleMinimal:()=>void;onAddBrainDump:(content:string)=>Promise<void>;onSaveResumePoint:(taskId:string,note:string)=>Promise<void>;onStart:()=>void;onPause:()=>void;onResume:()=>void;onFinish:()=>void;onDiscard:()=>void;onDismissBreakSuggestion:()=>void;onStartSuggestedBreak:(minutes:number)=>void;onTask:(id:string)=>void;onMode:(mode:string)=>void;onDuration:(minutes:number)=>void}){
+function FocusPage({focus,remaining,tasks,sessions,todaySeconds,todaySessionCount,finishing,brainDumpCount,minimalMode,breakSuggestion,autoRestart,onToggleAutoRestart,onToggleMinimal,onAddBrainDump,onSaveResumePoint,onStart,onPause,onResume,onFinish,onDiscard,onDismissBreakSuggestion,onStartSuggestedBreak,onTask,onMode,onDuration,onOpenSettings}:{focus:FocusState;remaining:number;tasks:Task[];sessions:FocusSession[];todaySeconds:number;todaySessionCount:number;finishing:boolean;brainDumpCount:number;minimalMode:boolean;breakSuggestion:{minutes:number;elapsedSeconds:number}|null;autoRestart:boolean;onToggleAutoRestart:(enabled:boolean)=>void;onToggleMinimal:()=>void;onAddBrainDump:(content:string)=>Promise<void>;onSaveResumePoint:(taskId:string,note:string)=>Promise<void>;onStart:()=>void;onPause:()=>void;onResume:()=>void;onFinish:()=>void;onDiscard:()=>void;onDismissBreakSuggestion:()=>void;onStartSuggestedBreak:(minutes:number)=>void;onTask:(id:string)=>void;onMode:(mode:string)=>void;onDuration:(minutes:number)=>void;onOpenSettings:()=>void}){
  const elapsed=focus.elapsedSeconds;
  const isFlowtime=focus.mode==="flowtime";
  const sessionComplete=isFocusSessionComplete(focus);
  const primaryAction=focusPrimaryAction(focus);
  const pct=isFlowtime?(elapsed%3600)/3600*100:Math.min(100,elapsed/focus.targetSeconds*100);
  const task=tasks.find(t=>t.id===focus.taskId);
- const recent=sessions.slice(0,4);
- const audioRef=useRef<SoundscapeHandle|null>(null);
+ const recent=sessions.filter(s=>["pomodoro","deep","flowtime"].includes(s.mode)).slice(0,4);
  const [soundOn,setSoundOn]=useState(false);
- const [soundProfile,setSoundProfile]=useState<SoundscapeProfile>(()=>{try{const saved=localStorage.getItem("studyflow-soundscape");return SOUNDSCAPES.some(item=>item.id===saved)?saved as SoundscapeProfile:"rain";}catch{return "rain";}});
- const [volume,setVolume]=useState(()=>{try{const saved=localStorage.getItem("studyflow-sound-volume");if(saved===null)return 0.24;const n=Number(saved);return Number.isFinite(n)?Math.min(0.7,Math.max(0,n)):0.24;}catch{return 0.24;}});
- const [audioError,setAudioError]=useState("");
  const [brainDumpOpen,setBrainDumpOpen]=useState(false);
  const [brainDraft,setBrainDraft]=useState("");
  const [brainSaving,setBrainSaving]=useState(false);
@@ -649,16 +919,46 @@ function FocusPage({focus,remaining,tasks,sessions,todaySeconds,todaySessionCoun
  const [resumeSaving,setResumeSaving]=useState(false);
  const [resumeError,setResumeError]=useState("");
  const [suggestedBreakMinutes,setSuggestedBreakMinutes]=useState(breakSuggestion?.minutes||5);
+ const [miniTimerOpen,setMiniTimerOpen]=useState(false);
+ const [customDurationOpen,setCustomDurationOpen]=useState(false);
+ const [customDurationValue,setCustomDurationValue]=useState("");
+ const [customDurationError,setCustomDurationError]=useState("");
+ const focusMinutes=Math.round(focus.targetSeconds/60);
+ const customDurationSelected=customDurationOpen||!isPresetDurationMinutes(focusMinutes);
+ function openCustomDuration(){setCustomDurationValue(isPresetDurationMinutes(focusMinutes)?"":String(focusMinutes));setCustomDurationError("");setCustomDurationOpen(true);}
+ function applyCustomDuration(){const result=validateCustomDurationMinutes(customDurationValue);if(!result.ok){setCustomDurationError(result.error);return;}setCustomDurationError("");onDuration(result.minutes);}
+ const [miniTranslatorOpen,setMiniTranslatorOpen]=useState(false);
+ const [miniTimerPos,setMiniTimerPos]=useState<{x:number;y:number}>(()=>parseWidgetPos(localStorage.getItem("studyflow-mini-timer-pos"),{x:16,y:16},{width:window.innerWidth,height:window.innerHeight,widgetWidth:190,widgetHeight:190}));
+ const [miniTranslatorPos,setMiniTranslatorPos]=useState<{x:number;y:number}>(()=>parseWidgetPos(localStorage.getItem("studyflow-mini-translator-pos"),{x:16,y:216},{width:window.innerWidth,height:window.innerHeight,widgetWidth:330,widgetHeight:320}));
+ const miniDragRef=useRef<{kind:"timer"|"translator";dx:number;dy:number}|null>(null);
+ const [nativeMiniOpen,setNativeMiniOpen]=useState(false);
+ useEffect(()=>{
+   // A mini closed from its own button tells Rust, which tells us: keep
+   // the toggle's pressed state honest instead of waiting for next click.
+   let unlisten:(()=>void)|undefined;let cancelled=false;
+   void import("@tauri-apps/api/event").then(async({listen})=>{
+     const un=await listen("mini-window-closed",()=>setNativeMiniOpen(false));
+     if(cancelled)un();else unlisten=un;
+   }).catch(()=>undefined);
+   return()=>{cancelled=true;unlisten?.();};
+ },[]);
+ async function toggleMini(){
+   // Desktop: native always-on-top windows that survive minimizing the app.
+   // Android/web: native windows are unavailable, fall back to in-app panels.
+   try{
+     const {invoke}=await import("@tauri-apps/api/core");
+     const open=await invoke<boolean>("toggle_mini_windows");
+     setNativeMiniOpen(open);
+     setMiniTimerOpen(false);setMiniTranslatorOpen(false);
+     return;
+   }catch{/* fall through to in-app widgets */}
+   const next=toggleMiniWidgets(miniTimerOpen,miniTranslatorOpen);setMiniTimerOpen(next.timerOpen);setMiniTranslatorOpen(next.translatorOpen);
+ }
+ function onMiniPointerDown(kind:"timer"|"translator"){return(event:ReactPointerEvent)=>{const pos=kind==="timer"?miniTimerPos:miniTranslatorPos;miniDragRef.current={kind,dx:event.clientX-pos.x,dy:event.clientY-pos.y};(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);};}
+ function onMiniPointerMove(event:ReactPointerEvent){const drag=miniDragRef.current;if(!drag)return;const size=drag.kind==="timer"?{w:184,h:184}:{w:Math.min(320,window.innerWidth-16),h:280};const next=clampWidgetPos(event.clientX-drag.dx,event.clientY-drag.dy,size.w,size.h,window.innerWidth,window.innerHeight);if(drag.kind==="timer")setMiniTimerPos(next);else setMiniTranslatorPos(next);}
+ function onMiniPointerUp(){const drag=miniDragRef.current;if(!drag)return;miniDragRef.current=null;const save=(key:string)=>(pos:{x:number;y:number})=>{try{localStorage.setItem(key,JSON.stringify(pos));}catch{}return pos;};if(drag.kind==="timer")setMiniTimerPos(save("studyflow-mini-timer-pos"));else setMiniTranslatorPos(save("studyflow-mini-translator-pos"));}
  useEffect(()=>{setSuggestedBreakMinutes(breakSuggestion?.minutes||5);},[breakSuggestion]);
  useEffect(()=>{setResumeDraft(task?.resume_point||"");setResumeError("");},[focus.taskId,task?.resume_point]);
- useEffect(()=>()=>{audioRef.current?.stop();audioRef.current=null;},[]);
- function startAmbience(profile=soundProfile){
-   try{audioRef.current?.stop();audioRef.current=createSoundscape(profile,volume);setAudioError("");setSoundOn(true);}
-   catch(error){setSoundOn(false);setAudioError(error instanceof Error?error.message:"Could not start the focus ambience.");}
- }
- function toggleAmbience(){if(soundOn){audioRef.current?.stop();audioRef.current=null;setSoundOn(false);return;}startAmbience();}
- function chooseAmbience(profile:SoundscapeProfile){setSoundProfile(profile);localStorage.setItem("studyflow-soundscape",profile);if(soundOn)startAmbience(profile);}
- function changeVolume(value:number){const next=Math.min(0.7,Math.max(0,value));setVolume(next);localStorage.setItem("studyflow-sound-volume",String(next));audioRef.current?.setVolume(next);}
  async function captureBrainDump(event:FormEvent<HTMLFormElement>){
    event.preventDefault();
    if(!brainDraft.trim()||brainSaving)return;
@@ -677,25 +977,24 @@ function FocusPage({focus,remaining,tasks,sessions,todaySeconds,todaySessionCoun
    catch(error){setResumeError(error instanceof Error?error.message:"Could not save this stopping point.");}
    finally{setResumeSaving(false);}
  }
- return <>{minimalMode?<div className="focus-minimal-heading"><div className="focus-minimal-brand"><span className="focus-minimal-mark">S</span><div><strong>StudyFlow</strong><span>MINIMAL FOCUS</span></div></div><button type="button" className="button secondary small" onClick={onToggleMinimal} aria-label="Exit minimal focus mode"><Minimize2 size={15}/> Exit focus <kbd>Esc</kbd></button></div>:<PageHeading eyebrow="MAKE SPACE TO THINK" title="Focus room" description="A calmer place to do meaningful work. Choose your rhythm, set the atmosphere, and begin." action={<button type="button" className="button secondary small" onClick={onToggleMinimal} aria-pressed={minimalMode}><Maximize2 size={15}/> Minimal focus</button>}/>}
-  <div className="focus-layout"><section className={`focus-console ${focus.running?"focus-active":""} ${soundOn?"sound-active":""}`}>
+ return <>{minimalMode?<div className="focus-minimal-heading"><div className="focus-minimal-brand"><img className="focus-minimal-mark" src={STUDYFLOW_LOGO} alt="StudyFlow logo"/><div><strong>StudyFlow</strong><span>MINIMAL FOCUS</span></div></div><span className="focus-heading-actions"><button type="button" className="button secondary small" onClick={toggleMini} aria-pressed={nativeMiniOpen||miniTimerOpen||miniTranslatorOpen}><PictureInPicture2 size={15}/> Mini timer</button><button type="button" className="button secondary small" onClick={onToggleMinimal} aria-label="Exit minimal focus mode"><Minimize2 size={15}/> Exit focus <kbd>Esc</kbd></button></span></div>:<PageHeading eyebrow="MAKE SPACE TO THINK" title="Focus room" description="A calmer place to do meaningful work. Choose your rhythm, set the atmosphere, and begin." action={<span className="focus-heading-actions"><button type="button" className="button secondary small" onClick={toggleMini} aria-pressed={nativeMiniOpen||miniTimerOpen||miniTranslatorOpen}><PictureInPicture2 size={15}/> Mini timer</button><button type="button" className="button secondary small" onClick={onToggleMinimal} aria-pressed={minimalMode}><Maximize2 size={15}/> Minimal focus</button></span>}/>}
+  <div className="focus-layout"><section className={`focus-console mode-${focus.mode} ${focus.running?"focus-active":""} ${sessionComplete?"session-complete":""} ${soundOn?"sound-active":""}`}>
    {!minimalMode&&<div className="focus-room-topline"><span><span className={`focus-live-dot ${focus.running?"live":""}`}/>{focus.running?"SESSION IN PROGRESS":"YOUR PERSONAL FOCUS SPACE"}</span><span>{soundOn?"AMBIENCE ON":"QUIET MODE"}</span></div>}
-   {!minimalMode&&<div className="focus-mode-switch">{[{id:"pomodoro",label:"Pomodoro"},{id:"deep",label:"Deep work"},{id:"flowtime",label:"Flowtime"},{id:"short",label:"Short break"},{id:"long",label:"Long break"}].map(m=><button key={m.id} className={focus.mode===m.id?"selected":""} onClick={()=>onMode(m.id)} disabled={focus.running||focus.elapsedSeconds>0}>{m.label}</button>)}</div>}
+   {!minimalMode&&<div className="focus-mode-switch" role="group" aria-label="Session mode" data-tour="focus-modes">{[{id:"pomodoro",label:"Pomodoro"},{id:"deep",label:"Deep work"},{id:"flowtime",label:"Flowtime"},{id:"short",label:"Short break"},{id:"long",label:"Long break"}].map(m=><button key={m.id} className={focus.mode===m.id?"selected":""} onClick={()=>onMode(m.id)} disabled={focus.running||focus.elapsedSeconds>0}>{m.label}</button>)}</div>}
    {!minimalMode&&isFlowtime&&<div className="flowtime-mode-hint"><Clock3 size={14}/> Open-ended focus · no countdown or automatic stop</div>}
-   {!minimalMode&&(focus.mode==="pomodoro"||focus.mode==="deep")&&<div className="focus-duration-picker"><span>SESSION LENGTH</span>{[25,40,50,60].map(minutes=><button key={minutes} className={focus.targetSeconds===minutes*60?"selected":""} onClick={()=>onDuration(minutes)} disabled={focus.running||focus.elapsedSeconds>0}>{minutes}<small>min</small></button>)}</div>}
-   {breakSuggestion!==null&&<div className="flowtime-break-suggestion"><div className="flowtime-break-copy"><strong>Nice work. Take a breather?</strong><span>You focused for {formatClock(breakSuggestion.elapsedSeconds)}. A short reset can help you return fresh.</span></div><label><span>Break length</span><select value={suggestedBreakMinutes} onChange={event=>setSuggestedBreakMinutes(Number(event.target.value))}><option value={5}>5 minutes</option><option value={10}>10 minutes</option><option value={15}>15 minutes</option><option value={20}>20 minutes</option></select></label><button className="button primary small" onClick={()=>onStartSuggestedBreak(suggestedBreakMinutes)}>Start break</button><button className="button ghost small" onClick={onDismissBreakSuggestion}>Not now</button></div>}
+   {!minimalMode&&(focus.mode==="pomodoro"||focus.mode==="deep")&&<><div className="focus-duration-picker" role="group" aria-label="Session length" data-tour="focus-lengths"><span>SESSION LENGTH</span>{FOCUS_DURATION_PRESETS.map(minutes=><button key={minutes} className={!customDurationSelected&&focus.targetSeconds===minutes*60?"selected":""} onClick={()=>{setCustomDurationOpen(false);setCustomDurationError("");onDuration(minutes);}} disabled={focus.running||focus.elapsedSeconds>0}>{minutes}<small>min</small></button>)}<button className={customDurationSelected?"selected":""} onClick={openCustomDuration} disabled={focus.running||focus.elapsedSeconds>0} aria-expanded={customDurationOpen}>Custom{!isPresetDurationMinutes(focusMinutes)&&<small>{focusMinutes} min</small>}</button></div>{customDurationOpen&&<div className="focus-custom-duration"><label htmlFor="custom-duration-minutes">Minutes</label><input id="custom-duration-minutes" type="number" inputMode="numeric" min={1} max={480} step={1} autoFocus value={customDurationValue} onChange={event=>{setCustomDurationValue(event.target.value);setCustomDurationError("");}} onKeyDown={event=>{if(event.key==="Enter"){event.preventDefault();applyCustomDuration();}}} placeholder="e.g. 90" aria-invalid={Boolean(customDurationError)}/><button type="button" className="button primary small" onClick={applyCustomDuration} disabled={focus.running||focus.elapsedSeconds>0}>Set length</button>{customDurationError&&<span className="focus-custom-error" role="alert">{customDurationError}</span>}</div>}</>}
+   {!isFlowtime&&focus.mode!=="short"&&focus.mode!=="long"&&<label className="focus-auto-restart"><span><strong>Auto-restart session</strong><small>When the timer ends, save it and immediately start the next one. The completion sound still plays.</small></span><button type="button" role="switch" aria-checked={autoRestart} aria-label="Auto-restart session" className={`focus-auto-restart-switch ${autoRestart?"on":""}`} onClick={()=>onToggleAutoRestart(!autoRestart)}><span/></button></label>}
+   {breakSuggestion!==null&&<div className="flowtime-break-suggestion"><div className="flowtime-break-copy"><strong>Nice work. Take a breather?</strong><span>You focused for {formatClock(breakSuggestion.elapsedSeconds)}. A short reset can help you return fresh.</span></div><div className="flowtime-break-length"><span>Break length</span><SelectField ariaLabel="Break length" value={String(suggestedBreakMinutes)} onChange={value=>setSuggestedBreakMinutes(Number(value))} options={[5,10,15,20].map(minutes=>({value:String(minutes),label:`${minutes} minutes`}))}/></div><button className="button primary small" onClick={()=>onStartSuggestedBreak(suggestedBreakMinutes)}>Start break</button><button className="button ghost small" onClick={onDismissBreakSuggestion}>Not now</button></div>}
    {focus.needsRecovery&&<div className="recovery-banner"><AlarmClock size={16}/><div><strong>Session interrupted</strong><span>Your verified focus time is {formatClock(elapsed)}. {focus.recoveryGapSeconds?`An additional ${formatClock(focus.recoveryGapSeconds)} could not be verified because the app may have been closed or Windows was asleep. `:""}Resume from here or save the partial session.</span></div><button onClick={onDiscard} disabled={finishing} aria-label="Dismiss"><X size={16}/></button></div>}
-   <div className="timer-stage"><div className="timer-aura"/><div className="timer-halo halo-one"/><div className="timer-halo halo-two"/><svg className="timer-svg" viewBox="0 0 300 300"><circle cx="150" cy="150" r="132" className="timer-track"/><circle cx="150" cy="150" r="132" className="timer-progress" style={{strokeDasharray:829,strokeDashoffset:829*(1-pct/100)}}/></svg><div className="timer-center"><span className="timer-state">{focus.running?"IN THE ZONE":sessionComplete?"SESSION COMPLETE":focus.elapsedSeconds>0?"SESSION PAUSED":"READY WHEN YOU ARE"}</span><strong>{formatClock(remaining)}</strong><span>{isFlowtime?"FLOWTIME · ELAPSED":focus.mode==="pomodoro"?"FOCUS SESSION":focus.mode==="deep"?"DEEP WORK":focus.mode==="short"?"SHORT BREAK":"LONG BREAK"}</span></div></div>
-   {minimalMode?<div className="focus-minimal-task"><span>FOCUSING ON</span>{task?<><strong>{task.title}</strong>{task.subject_name&&<small>{task.subject_name}</small>}</>:<select aria-label="Choose a task" value={focus.taskId} onChange={e=>onTask(e.target.value)} disabled={focus.running||focus.elapsedSeconds>0}><option value="">Choose a task (optional)</option>{tasks.map(t=><option value={t.id} key={t.id}>{t.title}</option>)}</select>}</div>:<div className="timer-task-select"><label>FOCUSING ON</label><select value={focus.taskId} onChange={e=>onTask(e.target.value)} disabled={focus.running||focus.elapsedSeconds>0}><option value="">Choose a task (optional)</option>{tasks.map(t=><option value={t.id} key={t.id}>{t.title}</option>)}</select><span>{task?.subject_name||"A session can be meaningful even without a linked task."}</span></div>}
+   <div className="timer-stage" data-tour="focus-timer"><div className="timer-aura"/><div className="timer-halo halo-one"/><div className="timer-halo halo-two"/><svg className="timer-svg" viewBox="0 0 300 300"><circle cx="150" cy="150" r="132" className="timer-track"/><circle cx="150" cy="150" r="132" className="timer-progress" style={{strokeDasharray:829,strokeDashoffset:829*(1-pct/100)}}/></svg><div className="timer-center"><span className="timer-state">{focus.running?"IN THE ZONE":sessionComplete?"SESSION COMPLETE":focus.elapsedSeconds>0?"SESSION PAUSED":"READY WHEN YOU ARE"}</span><strong>{formatClock(remaining)}</strong><span>{isFlowtime?"FLOWTIME · ELAPSED":focus.mode==="pomodoro"?"FOCUS SESSION":focus.mode==="deep"?"DEEP WORK":focus.mode==="short"?"SHORT BREAK":"LONG BREAK"}</span></div></div>
+   {minimalMode?<div className="focus-minimal-task"><span>FOCUSING ON</span>{task?<><strong>{task.title}</strong>{task.subject_name&&<small>{task.subject_name}</small>}</>:<SelectField className="select-field-center" ariaLabel="Choose a task" placeholder="Choose a task (optional)" value={focus.taskId} onChange={onTask} disabled={focus.running||focus.elapsedSeconds>0} options={[{value:"",label:"No task",sublabel:"Focus without a linked task"},...tasks.map(t=>({value:t.id,label:t.title,sublabel:t.subject_name||undefined}))]}/>}</div>:<div className="timer-task-select"><label>FOCUSING ON</label><SelectField className="select-field-center" ariaLabel="Choose a task" placeholder="Choose a task (optional)" value={focus.taskId} onChange={onTask} disabled={focus.running||focus.elapsedSeconds>0} options={[{value:"",label:"No task",sublabel:"Focus without a linked task"},...tasks.map(t=>({value:t.id,label:t.title,sublabel:t.subject_name||undefined}))]}/><span>{task?.subject_name||"A session can be meaningful even without a linked task."}</span></div>}
+   <div className="timer-actions">{primaryAction==="pause"?<button className="button secondary large" onClick={onPause} disabled={finishing}><span className="pause-icon">Ⅱ</span> Pause</button>:primaryAction==="finish"?<button className="button primary large" onClick={onFinish} disabled={finishing}><Check size={17}/> {finishing?"Saving…":"Finish session"}</button>:primaryAction==="resume"?<button className="button primary large" onClick={onResume} disabled={finishing}><ArrowRight size={17}/> Resume</button>:<button className="button primary large" onClick={onStart} disabled={finishing}><Zap size={17}/> Start focusing</button>}{focus.elapsedSeconds>0&&primaryAction!=="finish"&&<button className="button ghost" onClick={onFinish} disabled={finishing}><Check size={16}/> Finish session</button>}{focus.elapsedSeconds>0&&<button className="button ghost" onClick={onDiscard} disabled={finishing} aria-label="Discard session"><X size={16}/></button>}</div>
    {task&&<form className="focus-resume-point" onSubmit={saveFocusResumePoint}>
     <label htmlFor="focus-resume-note">Where did you stop?</label>
     <textarea id="focus-resume-note" maxLength={1000} rows={2} value={resumeDraft} onChange={event=>setResumeDraft(event.target.value)} placeholder="e.g. Page 42 — finished EPON types, next: compare GPON."/>
     <div className="focus-resume-footer"><span>{resumeDraft.length}/1000 · Saved on this device</span><button type="submit" className="button secondary small" disabled={resumeSaving}>{resumeSaving?"Saving…":"Save stopping point"}</button></div>
     {resumeError&&<div className="quick-capture-message error" role="status">{resumeError}</div>}
    </form>}
-   <div className="timer-actions">{primaryAction==="pause"?<button className="button secondary large" onClick={onPause} disabled={finishing}><span className="pause-icon">Ⅱ</span> Pause</button>:primaryAction==="finish"?<button className="button primary large" onClick={onFinish} disabled={finishing}><Check size={17}/> {finishing?"Saving…":"Finish session"}</button>:primaryAction==="resume"?<button className="button primary large" onClick={onResume} disabled={finishing}><ArrowRight size={17}/> Resume</button>:<button className="button primary large" onClick={onStart} disabled={finishing}><Zap size={17}/> Start focusing</button>}{focus.elapsedSeconds>0&&primaryAction!=="finish"&&<button className="button ghost" onClick={onFinish} disabled={finishing}><Check size={16}/> Finish session</button>}{focus.elapsedSeconds>0&&<button className="button ghost" onClick={onDiscard} disabled={finishing} aria-label="Discard session"><X size={16}/></button>}</div>
-   {!isFlowtime&&focus.mode!=="short"&&focus.mode!=="long"&&<label className="focus-auto-restart"><span><strong>Auto-restart session</strong><small>When the timer ends, save it and immediately start the next one. The completion sound still plays.</small></span><button type="button" role="switch" aria-checked={autoRestart} aria-label="Auto-restart session" className={`focus-auto-restart-switch ${autoRestart?"on":""}`} onClick={()=>onToggleAutoRestart(!autoRestart)}><span/></button></label>}
-   {!minimalMode&&<FocusTranslator/>}
    <div className={`focus-brain-dump ${brainDumpOpen?"expanded":""}`}>
     <button type="button" className="brain-dump-toggle" onClick={()=>setBrainDumpOpen(value=>!value)} aria-expanded={brainDumpOpen}>
       <MessageSquare size={15}/> Brain Dump <span>Capture a thought without leaving focus</span>{brainDumpCount>0&&<strong>{brainDumpCount}</strong>}
@@ -708,33 +1007,101 @@ function FocusPage({focus,remaining,tasks,sessions,todaySeconds,todaySessionCoun
   {!minimalMode&&<div className="focus-reassurance"><ShieldIcon/> Your progress is saved locally when you finish the session.</div>}
   </section>
   <aside className="focus-side">
-   <section className="panel ambience-panel">
-    <div className="ambience-heading"><div><div className="eyebrow">SET THE ATMOSPHERE</div><h3>Ambient soundscapes</h3></div><div className={`ambience-status ${soundOn?"on":""}`}>{soundOn?"ON":"OFF"}</div></div>
-    <p className="ambience-copy">Original sounds generated on your device, including a gentle piano. No streaming or downloads needed.</p>
-    <div className="soundscape-grid">{SOUNDSCAPES.map(profile=><button key={profile.id} className={`soundscape-choice ${soundProfile===profile.id?"selected":""}`} onClick={()=>chooseAmbience(profile.id)}><span className={`soundscape-art ${profile.id}`}>{profile.id==="rain"?"☔":profile.id==="ocean"?"〰":profile.id==="forest"?"✳":profile.id==="piano"?"♬":profile.id==="fireplace"?"♨":profile.id==="wind"?"≋":profile.id==="night"?"☾":"♫"}</span><strong>{profile.label}</strong><small>{profile.subtitle}</small></button>)}</div>
-    <div className="ambience-controls"><button className={`ambience-toggle ${soundOn?"playing":""}`} onClick={toggleAmbience}>{soundOn?<><span>Ⅱ</span> Stop ambience</>:<><span>▶</span> Play ambience</>}</button><label className="volume-control"><span>Volume</span><input type="range" min="0" max="70" step="1" value={Math.round(volume*100)} onChange={e=>changeVolume(Number(e.target.value)/100)}/><strong>{Math.round(volume*100)}%</strong></label></div>
-    {audioError&&<div className="audio-error">{audioError}</div>}
-    <div className="audio-footnote"><Headphones size={13}/> Sound stops automatically when you leave Focus Room.</div>
-   </section>
+   {!minimalMode&&<FocusTranslator onOpenSettings={onOpenSettings}/>}
+    <FocusAmbience onPlayingChange={setSoundOn}/>
    <div className="panel session-summary"><div className="eyebrow">TODAY'S FOCUS</div><h3>{formatDuration(Math.floor(todaySeconds/60))}</h3><span>Recorded focus time</span><div className="session-divider"/><div className="session-detail"><span>Sessions completed</span><strong>{todaySessionCount}</strong></div></div>
    <div className="panel recent-sessions"><div className="panel-heading"><div><div className="eyebrow">YOUR HISTORY</div><h3>Recent sessions</h3></div><Clock3 size={16}/></div>{recent.length?recent.map(s=><div className="recent-session-row" key={s.id}><div className="session-bullet"><Check size={13}/></div><div><strong>{s.task_title||s.mode}</strong><span>{formatTime(s.started_at)} · {s.subject_name||"Focus"}</span></div><small>{formatDuration(Math.round(s.elapsed_seconds/60))}</small></div>):<div className="compact-empty">Your completed sessions will show here.</div>}</div>
   </aside></div>
+  {miniTimerOpen&&<div className="mini-timer-widget" role="dialog" aria-label="Mini focus timer" style={{left:miniTimerPos.x,top:miniTimerPos.y}} onPointerDown={onMiniPointerDown("timer")} onPointerMove={onMiniPointerMove} onPointerUp={onMiniPointerUp} onPointerCancel={onMiniPointerUp}>
+   <button type="button" className="mini-widget-close" aria-label="Close mini timer" onClick={()=>setMiniTimerOpen(false)} onPointerDown={event=>event.stopPropagation()}><X size={13}/></button>
+   <div className="timer-stage mini-timer-stage"><div className="timer-aura"/><div className="timer-halo halo-one"/><svg className="timer-svg" viewBox="0 0 300 300"><circle cx="150" cy="150" r="132" className="timer-track"/><circle cx="150" cy="150" r="132" className="timer-progress" style={{strokeDasharray:829,strokeDashoffset:829*(1-pct/100)}}/></svg><div className="timer-center mini-timer-center"><span className="timer-state">{focus.running?"IN THE ZONE":sessionComplete?"COMPLETE":focus.elapsedSeconds>0?"PAUSED":"READY"}</span><strong>{formatClock(remaining)}</strong><span>{isFlowtime?"FLOWTIME":focus.mode==="pomodoro"?"FOCUS":focus.mode==="deep"?"DEEP WORK":focus.mode==="short"?"SHORT BREAK":"LONG BREAK"}</span></div></div>
+  </div>}
+  {miniTranslatorOpen&&<div className="mini-translator-widget" role="dialog" aria-label="Mini translator" style={{left:miniTranslatorPos.x,top:miniTranslatorPos.y}}>
+   <div className="mini-widget-head" onPointerDown={onMiniPointerDown("translator")} onPointerMove={onMiniPointerMove} onPointerUp={onMiniPointerUp} onPointerCancel={onMiniPointerUp}>
+    <GripHorizontal size={15}/><strong>Translator</strong><span>Drag to move</span>
+    <button type="button" aria-label="Close mini translator" onClick={()=>setMiniTranslatorOpen(false)} onPointerDown={event=>event.stopPropagation()}><X size={15}/></button>
+   </div>
+   <FocusTranslator compact/>
+  </div>}
  </>;
 }
 
 function ShieldIcon(){return <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M12 3 20 6v5c0 5-3.4 8.2-8 10-4.6-1.8-8-5-8-10V6z"/><path d="m9 12 2 2 4-4"/></svg>;}
 
 
-function StatisticsPage({analytics,studyRhythm,markers,onSaveMarker,onDeleteMarker}:{analytics:Awaited<ReturnType<typeof getAnalytics>>|null;studyRhythm:StudyRhythmResult;markers:{date:string;day_type:"rest"|"exception";note:string}[];onSaveMarker:(date:string,dayType:"rest"|"exception",note:string)=>void;onDeleteMarker:(date:string)=>void}){
+function StatisticsPage({analytics,exams,studyDays,studyRhythm,markers,onSaveMarker,onDeleteMarker}:{analytics:Awaited<ReturnType<typeof getAnalytics>>|null;exams:Exam[];studyDays:{date:string;seconds:number}[];studyRhythm:StudyRhythmResult;markers:{date:string;day_type:"rest"|"exception";note:string}[];onSaveMarker:(date:string,dayType:"rest"|"exception",note:string)=>void;onDeleteMarker:(date:string)=>void}){
  const totalHours=(analytics?.totalSeconds||0)/3600;const completion=analytics?.totalTasks?analytics.completedTasks/analytics.totalTasks*100:0;const maxDaily=Math.max(1,...(analytics?.daily.map(x=>x.seconds)||[0]));
  const [selectedDate,setSelectedDate]=useState(localDateKey());const [markerType,setMarkerType]=useState<"rest"|"exception">("rest");const [markerNote,setMarkerNote]=useState("");
+ const [balanceRange,setBalanceRange]=useState<"week"|"all">("week");
  const selectedMarker=markers.find(marker=>marker.date===selectedDate)||null;
  const selectedDay=studyRhythm.calendar.find(day=>day.date===selectedDate)||null;
  const selectedHasStudy=selectedDay?.status==="study";
  useEffect(()=>{setMarkerType(selectedMarker?.day_type||"rest");setMarkerNote(selectedMarker?.note||"");},[selectedDate,selectedMarker?.day_type,selectedMarker?.note]);
  const statusLabel=(status:string)=>status==="study"?"Study day":status==="rest"?"Planned rest":status==="exception"?"Exception day":status==="upcoming"?"Upcoming":status==="today_open"?"Today open":"Missed";
+ const today=localDateKey();
+ const examRows=useMemo(()=>exams.map(exam=>({id:exam.id,title:exam.title,subjectId:exam.subject_id,subjectName:exam.subject_name||null,color:exam.subject_color,startsAt:exam.starts_at})),[exams]);
+ const insights=useMemo(()=>analytics?buildInsights({today,daily:analytics.daily84,hourly:analytics.hourly,bySubjectWeek:analytics.bySubjectWeek,bySubjectAll:analytics.bySubject,exams:examRows,studyDays}):[],[analytics,examRows,studyDays,today]);
+ const heatmap=useMemo(()=>buildHeatmap(analytics?.daily84||[],today),[analytics,today]);
+ const weekly=useMemo(()=>weeklyComparison(analytics?.daily84||[],today),[analytics,today]);
+ const balance=useMemo(()=>subjectBalance(balanceRange==="week"?analytics?.bySubjectWeek||[]:analytics?.bySubject||[]),[analytics,balanceRange]);
+ const countdowns=useMemo(()=>examCountdowns(examRows,analytics?.bySubject||[],today),[analytics,examRows,today]);
+ const records=useMemo(()=>({longestSession:analytics?.longestSession||{seconds:0,day:null},best:bestDay(analytics?.daily84||[]),streak:longestStreak(studyDays,markers)}),[analytics,studyDays,markers]);
+ const insightIcon=(kind:string)=>kind==="warning"?<AlarmClock size={17}/>:kind==="trend"?<TrendingUp size={17}/>:kind==="window"?<Sun size={17}/>:kind==="rhythm"?<Flame size={17}/>:<Sparkles size={17}/>;
+ const changeBadge=(value:number|null)=>value===null?<span className="change-badge new">new</span>:Math.abs(value)<0.5?<span className="change-badge flat"><Minus size={12}/> 0%</span>:<span className={"change-badge "+(value>0?"up":"down")}>{value>0?<ArrowUp size={12}/>:<ArrowDown size={12}/>} {Math.abs(Math.round(value))}%</span>;
+ const donutTotal=balance.reduce((sum,row)=>sum+row.seconds,0);
+ let donutOffset=25;
+ const donutSegments=balance.map(row=>{const pct=donutTotal?row.seconds/donutTotal*100:0;const segment={...row,pct,offset:donutOffset};donutOffset-=pct;return segment;});
  return <><PageHeading eyebrow="MEASURE WHAT MATTERS" title="Your progress" description="Use the data to understand your habits, not to judge your day."/>
-  <div className="metrics-grid stats-metrics"><Metric label="Total focus time" value={totalHours.toFixed(1)+"h"} detail="All recorded sessions" icon={Clock3}/><Metric label="Tasks completed" value={String(analytics?.completedTasks||0)} detail={"Out of "+(analytics?.totalTasks||0)+" tasks"} icon={CheckCircle2} accent="violet"/><Metric label="Completion rate" value={Math.round(completion)+"%"} detail="Across all tasks" icon={TrendingUp} accent="blue"/><Metric label="Focus sessions" value={String(analytics?.totalSessions??0)} detail="Recorded sessions" icon={Activity} accent="amber"/></div>
+  <div className="metrics-grid stats-metrics" data-tour="statistics-overview"><Metric label="Total focus time" value={totalHours.toFixed(1)+"h"} detail="All recorded sessions" icon={Clock3}/><Metric label="Tasks completed" value={String(analytics?.completedTasks||0)} detail={"Out of "+(analytics?.totalTasks||0)+" tasks"} icon={CheckCircle2} accent="violet"/><Metric label="Completion rate" value={Math.round(completion)+"%"} detail="Across all tasks" icon={TrendingUp} accent="blue"/><Metric label="Focus sessions" value={String(analytics?.totalSessions??0)} detail="Recorded sessions" icon={Activity} accent="amber"/></div>
+  <section className="panel insights-panel">
+   <div className="panel-heading"><div><div className="eyebrow">SMART INSIGHTS</div><h2>What your data says</h2></div><Sparkles size={17}/></div>
+   {insights.length?<div className="insights-grid">{insights.map(insight=><article key={insight.id} className={"insight-card kind-"+insight.kind}><div className="insight-card-icon">{insightIcon(insight.kind)}</div><div><strong>{insight.title}</strong><span>{insight.text}</span></div></article>)}</div>
+   :<div className="compact-empty insights-empty">Study a few sessions to unlock insights — patterns like your best focus window and subject balance will appear here, computed only from your real recorded sessions.</div>}
+  </section>
+  <div className="stats-grid">
+   <section className="panel heatmap-panel">
+    <div className="panel-heading"><div><div className="eyebrow">LAST 12 WEEKS</div><h2>Focus rhythm map</h2></div><span className="chart-unit">{formatDuration(Math.round(heatmap.totalSeconds/60))} recorded</span></div>
+    <div className="heatmap-scroll"><div className="heatmap" role="img" aria-label={"Focus minutes per day for the last 12 weeks. Total "+formatDuration(Math.round(heatmap.totalSeconds/60))+"."}>
+     {heatmap.weeks.map((column,ci)=><div className="heatmap-column" key={ci}>{column.map((cell,ri)=>cell?<span key={ri} className={"heatmap-cell level-"+cell.level+(cell.isToday?" today":"")} title={formatDate(cell.day,{weekday:"long",month:"short",day:"numeric"})+": "+(cell.seconds?formatDuration(Math.round(cell.seconds/60))+" · "+cell.sessions+" session"+(cell.sessions===1?"":"s"):"no focus recorded")}/>:<span key={ri} className="heatmap-cell future"/>)}</div>)}
+    </div></div>
+    <div className="heatmap-legend"><span>Less</span><i className="level-0"/><i className="level-1"/><i className="level-2"/><i className="level-3"/><i className="level-4"/><span>More</span><span className="heatmap-today-key">outlined = today</span></div>
+   </section>
+   <section className="panel weekly-panel">
+    <div className="panel-heading"><div><div className="eyebrow">LAST 7 DAYS VS BEFORE</div><h2>Weekly comparison</h2></div>{weekly.changes.seconds!==null&&weekly.changes.seconds<-0.5?<TrendingDown size={17}/>:<TrendingUp size={17}/>}</div>
+    <div className="weekly-rows">
+     <div className="weekly-row"><span>Focus time</span><strong>{formatDuration(Math.round(weekly.thisWeek.seconds/60))}</strong><small>vs {formatDuration(Math.round(weekly.lastWeek.seconds/60))}</small>{changeBadge(weekly.changes.seconds)}</div>
+     <div className="weekly-row"><span>Sessions</span><strong>{weekly.thisWeek.sessions}</strong><small>vs {weekly.lastWeek.sessions}</small>{changeBadge(weekly.changes.sessions)}</div>
+     <div className="weekly-row"><span>Average session</span><strong>{weekly.thisWeek.sessions?formatDuration(Math.round(weekly.thisWeek.avgSeconds/60)):"–"}</strong><small>vs {weekly.lastWeek.sessions?formatDuration(Math.round(weekly.lastWeek.avgSeconds/60)):"–"}</small>{changeBadge(weekly.changes.avgSeconds)}</div>
+    </div>
+   </section>
+  </div>
+  <div className="records-grid">
+   <div className="record-card"><Trophy size={18}/><strong>{records.longestSession.seconds?formatDuration(Math.round(records.longestSession.seconds/60)):"–"}</strong><span>Longest session{records.longestSession.day?" · "+formatDate(records.longestSession.day,{month:"short",day:"numeric"}):""}</span></div>
+   <div className="record-card"><Zap size={18}/><strong>{records.best?formatDuration(Math.round(records.best.seconds/60)):"–"}</strong><span>Best day{records.best?" · "+formatDate(records.best.day,{month:"short",day:"numeric"}):" (last 12 weeks)"}</span></div>
+   <div className="record-card"><Flame size={18}/><strong>{records.streak} day{records.streak===1?"":"s"}</strong><span>Longest streak</span></div>
+   <div className="record-card"><Clock3 size={18}/><strong>{totalHours.toFixed(1)}h</strong><span>Total focus · {analytics?.totalSessions??0} sessions</span></div>
+  </div>
+  <div className="stats-grid">
+   <section className="panel subject-breakdown">
+    <div className="panel-heading"><div><div className="eyebrow">WHERE YOUR TIME GOES</div><h2>Subject balance</h2></div>
+     <div className="range-toggle" role="group" aria-label="Balance range"><button type="button" className={balanceRange==="week"?"selected":""} onClick={()=>setBalanceRange("week")}>This week</button><button type="button" className={balanceRange==="all"?"selected":""} onClick={()=>setBalanceRange("all")}>All time</button></div>
+    </div>
+    {balance.length?<div className="balance-layout">
+     <svg className="balance-donut" viewBox="0 0 42 42" role="img" aria-label={"Subject share: "+balance.map(row=>row.name+" "+Math.round(row.share)+"%").join(", ")}>
+      <circle cx="21" cy="21" r="15.915" className="donut-track"/>
+      {donutSegments.map(segment=><circle key={segment.name} cx="21" cy="21" r="15.915" className="donut-segment" stroke={segment.color} strokeDasharray={Math.max(0,segment.pct-0.6)+" "+(100-Math.max(0,segment.pct-0.6))} strokeDashoffset={segment.offset}/>)}
+      <text x="21" y="20" className="donut-center">{formatDuration(Math.round(donutTotal/60))}</text>
+      <text x="21" y="25" className="donut-center-sub">{balanceRange==="week"?"this week":"all time"}</text>
+     </svg>
+     <div className="balance-rows">{balance.map(row=><div className="breakdown-row" key={row.name}><span className="subject-dot" style={{background:row.color}}/><strong>{row.name}</strong><span>{formatDuration(Math.round(row.seconds/60))} · {Math.round(row.share)}%</span><div className="breakdown-meter"><i style={{width:row.share+"%",background:row.color}}/></div></div>)}</div>
+    </div>:<div className="compact-empty">{balanceRange==="week"?"No focus recorded in the last 7 days yet.":"Complete a few focus sessions to see your subject balance."}</div>}
+   </section>
+   <section className="panel exam-countdown-panel">
+    <div className="panel-heading"><div><div className="eyebrow">EXAM COUNTDOWN</div><h2>Days left, hours in</h2></div><GraduationCap size={17}/></div>
+    {countdowns.length?<div className="countdown-rows">{countdowns.map(exam=><div className="countdown-row" key={exam.id}><span className="subject-dot" style={{background:exam.color}}/><div><strong>{exam.subjectName||exam.title}</strong><span>{formatDate(exam.startsAt,{weekday:"short",month:"short",day:"numeric"})} · {(exam.studiedSeconds/3600).toFixed(1)}h studied</span></div><span className={"countdown-days"+(exam.daysLeft<=7?" urgent":exam.daysLeft<=14?" soon":"")}>{exam.daysLeft===0?"today":exam.daysLeft+"d"}</span></div>)}</div>
+    :<div className="compact-empty">No upcoming exams. Add one in Exams &amp; deadlines to track days left against hours studied.</div>}
+   </section>
+  </div>
   <section className="panel rhythm-panel">
    <div className="panel-heading"><div><div className="eyebrow">CONSISTENCY WITHOUT PRESSURE</div><h2>Study rhythm</h2></div><span className="chart-unit">Recent days · next 7 days</span></div>
    <div className="rhythm-metrics">
@@ -752,8 +1119,8 @@ function StatisticsPage({analytics,studyRhythm,markers,onSaveMarker,onDeleteMark
    <div className="rhythm-editor">
     <div className="rhythm-editor-heading"><div><div className="eyebrow">MARK A DAY</div><h3>{formatDate(selectedDate,{weekday:"long",month:"long",day:"numeric",year:"numeric"})}</h3></div>{selectedMarker&&<span className="rhythm-existing-label">Saved marker</span>}</div>
     <div className="rhythm-editor-fields">
-     <label><span>Date</span><input type="date" value={selectedDate} onChange={event=>setSelectedDate(event.target.value)}/></label>
-     <label><span>Day type</span><select value={markerType} onChange={event=>setMarkerType(event.target.value as "rest"|"exception")}><option value="rest">Planned Rest</option><option value="exception">Exception Day</option></select></label>
+     <label><span>Date</span><DateField className="marker-date-field" ariaLabel="Marker date" value={selectedDate} onChange={value=>{if(value)setSelectedDate(value);}}/></label>
+     <div className="rhythm-editor-field"><span>Day type</span><SelectField ariaLabel="Day type" value={markerType} onChange={value=>setMarkerType(value as "rest"|"exception")} options={[{value:"rest",label:"Planned Rest"},{value:"exception",label:"Exception Day"}]}/></div>
      <label className="rhythm-note-field"><span>Optional note</span><input type="text" maxLength={500} value={markerNote} onChange={event=>setMarkerNote(event.target.value)} placeholder="e.g. Recovery day or unexpected travel"/></label>
     </div>
     {selectedHasStudy&&<p className="rhythm-helper">Completed focus activity is recorded for this date, so it remains a study day even while a marker is saved.</p>}
@@ -762,15 +1129,17 @@ function StatisticsPage({analytics,studyRhythm,markers,onSaveMarker,onDeleteMark
    {studyRhythm.currentStreakDays>0?<details className="rhythm-included"><summary>Inspect the {studyRhythm.currentStreakDays} dates included in this streak</summary><div className="rhythm-included-list">{studyRhythm.includedDates.map(day=><span key={day.date} className={"included-"+day.status}>{formatDate(day.date,{month:"short",day:"numeric",year:"numeric"})} · {statusLabel(day.status)}</span>)}</div></details>:<div className="rhythm-empty">Your next streak starts with a real focus session. Marked rest days alone never create one.</div>}
   </section>
   <div className="stats-grid"><section className="panel chart-panel"><div className="panel-heading"><div><div className="eyebrow">LAST 7 DAYS</div><h2>Daily focus time</h2></div><span className="chart-unit">Minutes</span></div><div className="bar-chart">{Array.from({length:7},(_,i)=>{const day=new Date();day.setDate(day.getDate()-6+i);const key=localDateKey(day);const found=analytics?.daily.find(x=>x.day===key);const mins=(found?.seconds||0)/60;return <div className="bar-column" key={key}><div className="bar-value">{mins?Math.round(mins):"–"}</div><div className="bar-track"><span style={{height:Math.max(mins?5:0,mins/maxDaily*100)+"%"}}/></div><small>{new Intl.DateTimeFormat("en-US",{weekday:"short"}).format(day)}</small></div>;})}</div></section>
-  <section className="panel subject-breakdown"><div className="panel-heading"><div><div className="eyebrow">WHERE YOUR TIME GOES</div><h2>By subject</h2></div></div>{analytics?.bySubject.length?analytics.bySubject.map(row=><div className="breakdown-row" key={row.name}><span className="subject-dot" style={{background:row.color}}/><strong>{row.name}</strong><span>{formatDuration(Math.round(row.seconds/60))}</span><div className="breakdown-meter"><i style={{width:(row.seconds/Math.max(1,analytics.totalSeconds)*100)+"%",background:row.color}}/></div></div>):<div className="compact-empty">Complete a few focus sessions to see your subject breakdown.</div>}</section></div>
-  <div className="insight-strip"><div className="insight-icon"><Sparkles size={18}/></div><div><strong>A useful planning habit</strong><span>Compare your planned duration with recorded focus time each week. Adjust estimates gradually instead of filling every open minute.</span></div></div>
+  </div>
  </>;
 }
 
-function SettingsPage({settings,onUpdate,onDemo,onExport,onImport}:{settings:Settings;onUpdate:(key:string,value:string)=>void;onDemo:()=>void;onExport:()=>void;onImport:(file:File)=>Promise<void>}){
- return <><PageHeading eyebrow="MAKE STUDYFLOW YOURS" title="Settings" description="Set a study rhythm that fits your real life."/><div className="settings-layout"><section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><Target size={18}/></div><div><h2>Study preferences</h2><p>These values guide your automatic study plans.</p></div></div><div className="settings-row"><div><strong>Daily focus goal</strong><span>Your target for recorded study time.</span></div><select value={settings.daily_goal_minutes} onChange={e=>onUpdate("daily_goal_minutes",e.target.value)}><option value="60">1 hour</option><option value="120">2 hours</option><option value="180">3 hours</option><option value="240">4 hours</option><option value="300">5 hours</option><option value="360">6 hours</option></select></div><div className="settings-row"><div><strong>Preferred focus session</strong><span>How long a typical study block should be.</span></div><select value={settings.preferred_session_minutes} onChange={e=>onUpdate("preferred_session_minutes",e.target.value)}><option value="25">25 minutes</option><option value="40">40 minutes</option><option value="45">45 minutes</option><option value="50">50 minutes</option><option value="60">60 minutes</option></select></div><div className="settings-row"><div><strong>Short break</strong><span>Recovery time between focus blocks.</span></div><select value={settings.short_break_minutes} onChange={e=>onUpdate("short_break_minutes",e.target.value)}><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option></select></div><div className="settings-row"><div><strong>Long break</strong><span>Longer recovery after several sessions.</span></div><select value={settings.long_break_minutes} onChange={e=>onUpdate("long_break_minutes",e.target.value)}><option value="15">15 minutes</option><option value="20">20 minutes</option><option value="30">30 minutes</option></select></div></section>
+function SettingsPage({settings,onUpdate,onDemo,onExport,onImport,onReplayTour}:{settings:Settings;onUpdate:(key:string,value:string)=>void;onDemo:()=>void;onExport:()=>void;onImport:(file:File)=>Promise<void>;onReplayTour:()=>void}){
+ return <><PageHeading eyebrow="MAKE STUDYFLOW YOURS" title="Settings" description="Set a study rhythm that fits your real life."/><div className="settings-layout"><section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><Target size={18}/></div><div><h2>Study preferences</h2><p>These values guide your automatic study plans.</p></div></div><div className="settings-row"><div><strong>Daily focus goal</strong><span>Your target for recorded study time.</span></div><SelectField ariaLabel="Daily focus goal" value={String(settings.daily_goal_minutes)} onChange={value=>onUpdate("daily_goal_minutes",value)} options={[{value:"60",label:"1 hour"},{value:"120",label:"2 hours"},{value:"180",label:"3 hours"},{value:"240",label:"4 hours"},{value:"300",label:"5 hours"},{value:"360",label:"6 hours"}]}/></div><div className="settings-row"><div><strong>Preferred focus session</strong><span>How long a typical study block should be.</span></div><SelectField ariaLabel="Preferred focus session" value={String(settings.preferred_session_minutes)} onChange={value=>onUpdate("preferred_session_minutes",value)} options={[25,40,45,50,60].map(minutes=>({value:String(minutes),label:`${minutes} minutes`}))}/></div><div className="settings-row"><div><strong>Short break</strong><span>Recovery time between focus blocks.</span></div><SelectField ariaLabel="Short break" value={String(settings.short_break_minutes)} onChange={value=>onUpdate("short_break_minutes",value)} options={[5,10,15].map(minutes=>({value:String(minutes),label:`${minutes} minutes`}))}/></div><div className="settings-row"><div><strong>Long break</strong><span>Longer recovery after several sessions.</span></div><SelectField ariaLabel="Long break" value={String(settings.long_break_minutes)} onChange={value=>onUpdate("long_break_minutes",value)} options={[15,20,30].map(minutes=>({value:String(minutes),label:`${minutes} minutes`}))}/></div></section>
  <section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><CalendarDays size={18}/></div><div><h2>Available study hours</h2><p>The scheduler will only place sessions inside this window.</p></div></div><div className="settings-row"><div><strong>Start time</strong><span>Your usual earliest study time.</span></div><input type="time" value={settings.availability_start} onChange={e=>onUpdate("availability_start",e.target.value)}/></div><div className="settings-row"><div><strong>End time</strong><span>Your usual latest study time.</span></div><input type="time" value={settings.availability_end} onChange={e=>onUpdate("availability_end",e.target.value)}/></div><div className="settings-row days-setting"><div><strong>Available days</strong><span>Choose the days the planner can use.</span></div><div className="day-toggles">{["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map((day,i)=><button key={day} className={settings.available_days.includes(i)?"selected":""} onClick={()=>{const next=settings.available_days.includes(i)?settings.available_days.filter(x=>x!==i):[...settings.available_days,i].sort();onUpdate("available_days",JSON.stringify(next));}}>{day}</button>)}</div></div></section>
  <section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><Moon size={18}/></div><div><h2>Appearance</h2><p>Choose a comfortable look for your workspace.</p></div></div><div className="theme-choice"><button className={settings.theme==="dark"?"selected":""} onClick={()=>onUpdate("theme","dark")}><Moon size={18}/><strong>Dark</strong><span>Soft contrast for evening study.</span></button><button className={settings.theme==="light"?"selected":""} onClick={()=>onUpdate("theme","light")}><Sun size={18}/><strong>Light</strong><span>Bright and clear during the day.</span></button></div></section>
+ <section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><Sparkles size={18}/></div><div><h2>Gemini AI</h2><p>One key for AI chat, the Focus Room translator, and the mini widgets.</p></div></div><GeminiSettings/></section>
+ <MyMusicSettings/>
+ <section className="panel settings-section" data-tour="settings-tour"><div className="settings-section-head"><div className="settings-icon"><LifeBuoy size={18}/></div><div><h2>App tour</h2><p>A guided walk through Home, Planner, Tasks, Focus, AI chat, and Statistics.</p></div></div><div className="settings-row"><div><strong>Replay the app tour</strong><span>Spotlights each page and explains what it does, one step at a time.</span></div><button className="button secondary small" onClick={onReplayTour}><LifeBuoy size={14}/> Start tour</button></div></section>
  <section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><Download size={18}/></div><div><h2>Workspace data</h2><p>Your records are stored locally in SQLite on this device.</p></div></div><div className="settings-row"><div><strong>Back up your workspace</strong><span>Export subjects, tasks, exams, sessions, and preferences to a portable JSON file.</span></div><button className="button secondary small" onClick={onExport}><Download size={14}/> Export backup</button></div><div className="settings-row"><div><strong>Restore a backup</strong><span>Restore a previous StudyFlow backup. This replaces the current workspace.</span></div><label className="button secondary small">Import backup<input type="file" accept="application/json,.json" hidden onChange={e=>{const file=e.target.files?.[0];if(file)onImport(file);e.currentTarget.value="";}}/></label></div><div className="settings-row"><div><strong>Explore sample data</strong><span>Add sample subjects and tasks to understand the workflow. Only works when the workspace is empty.</span></div><button className="button secondary small" onClick={onDemo}>Load sample data</button></div><div className="privacy-note"><ShieldIcon/> No account is required. Core planning and focus features work offline.</div></section></div></>;
 }
 
@@ -800,11 +1169,14 @@ function ProfilePage({connectivity,onOpenMusic,onOpenCalendar}:{connectivity:Con
  </>;
 }
 
-function Modal({title,onClose,children}:{title:string;onClose:()=>void;children:ReactNode}){return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><div className="modal"><div className="modal-heading"><div><div className="eyebrow">STUDYFLOW WORKSPACE</div><h2>{title}</h2></div><button className="icon-button" onClick={onClose}><X size={18}/></button></div>{children}</div></div>;}
+function Modal({title,onClose,children}:{title:string;onClose:()=>void;children:ReactNode}){
+  const modalRef=useDialogFocus(true,onClose);
+  return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><div ref={modalRef} tabIndex={-1} className="modal" role="dialog" aria-modal="true" aria-label={title}><div className="modal-heading"><div><div className="eyebrow">STUDYFLOW WORKSPACE</div><h2>{title}</h2></div><button className="icon-button" aria-label={`Close ${title}`} onClick={onClose}><X size={18}/></button></div>{children}</div></div>;
+}
 function FormActions({onCancel,submit="Save"}:{onCancel:()=>void;submit?:string}){return <div className="form-actions"><button type="button" className="button ghost" onClick={onCancel}>Cancel</button><button type="submit" className="button primary">{submit}</button></div>;}
 function TaskForm({subjects,initialTask,onSave,onCancel}:{subjects:Subject[];initialTask?:Task;onSave:(d:Partial<Task>&Pick<Task,"title">)=>void;onCancel:()=>void}){
- const [title,setTitle]=useState(initialTask?.title||"");const [subject,setSubject]=useState(initialTask?.subject_id||"");const [priority,setPriority]=useState<Task["priority"]>(initialTask?.priority||"medium");const [category,setCategory]=useState(initialTask?.category||"Study");const [due,setDue]=useState(initialTask?.due_at?localDateKey(new Date(initialTask.due_at)):"");const [estimate,setEstimate]=useState(String(initialTask?.estimate_minutes||45));const [description,setDescription]=useState(initialTask?.description||"");const [resumePoint,setResumePoint]=useState(initialTask?.resume_point||"");
- return <form onSubmit={e=>{e.preventDefault();if(title.trim())onSave({title:title.trim(),subject_id:subject||null,priority,category,due_at:due?new Date(`${due}T23:59:00`).toISOString():null,estimate_minutes:Number(estimate),description,resume_point:resumePoint.trim()});}}><label className="form-field"><span>Task name</span><input autoFocus required value={title} onChange={e=>setTitle(e.target.value)} placeholder="What do you need to do?"/></label><div className="form-grid"><label className="form-field"><span>Subject</span><select value={subject} onChange={e=>setSubject(e.target.value)}><option value="">No subject</option>{subjects.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label><label className="form-field"><span>Priority</span><select value={priority} onChange={e=>setPriority(e.target.value as Task["priority"])}><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label><label className="form-field"><span>Category</span><select value={category} onChange={e=>setCategory(e.target.value)}><option>Study</option><option>Assignment</option><option>Revision</option><option>Project</option><option>Exam preparation</option><option>Personal</option></select></label><label className="form-field"><span>Estimated time (minutes)</span><input type="number" min="5" step="5" required value={estimate} onChange={e=>setEstimate(e.target.value)}/></label><label className="form-field full-field"><span>Due date</span><input type="date" value={due} onChange={e=>setDue(e.target.value)}/></label></div><label className="form-field"><span>Notes (optional)</span><textarea value={description} onChange={e=>setDescription(e.target.value)} rows={3} placeholder="Add a little context..."/></label><label className="form-field"><span>Where did you stop? (optional)</span><textarea value={resumePoint} onChange={e=>setResumePoint(e.target.value)} rows={2} maxLength={1000} placeholder="e.g. Stopped at page 42 after EPON types..."/></label><FormActions onCancel={onCancel} submit={initialTask?"Save changes":"Create task"}/></form>;
+ const [title,setTitle]=useState(initialTask?.title||"");const [subject,setSubject]=useState(initialTask?.subject_id||"");const [priority,setPriority]=useState<Task["priority"]>(initialTask?.priority||"medium");const [category,setCategory]=useState(initialTask?.category||"Study");const [due,setDue]=useState(initialTask?initialTask.due_at?localDateKey(new Date(initialTask.due_at)):"":defaultDueDateKey());const [estimate,setEstimate]=useState(String(initialTask?.estimate_minutes||45));const [description,setDescription]=useState(initialTask?.description||"");const [resumePoint,setResumePoint]=useState(initialTask?.resume_point||"");
+ return <form onSubmit={e=>{e.preventDefault();if(title.trim())onSave({title:title.trim(),subject_id:subject||null,priority,category,due_at:due?new Date(`${due}T23:59:00`).toISOString():null,estimate_minutes:Number(estimate),description,resume_point:resumePoint.trim()});}}><label className="form-field"><span>Task name</span><input autoFocus required value={title} onChange={e=>setTitle(e.target.value)} placeholder="What do you need to do?"/></label><div className="form-grid"><div className="form-field"><span>Subject</span><SelectField ariaLabel="Subject" value={subject} onChange={setSubject} options={[{value:"",label:"No subject"},...subjects.map(s=>({value:s.id,label:s.name}))]}/></div><div className="form-field"><span>Priority</span><SelectField ariaLabel="Priority" value={priority} onChange={value=>setPriority(value as Task["priority"])} options={[{value:"critical",label:"Critical"},{value:"high",label:"High"},{value:"medium",label:"Medium"},{value:"low",label:"Low"}]}/></div><div className="form-field"><span>Category</span><SelectField ariaLabel="Category" value={category} onChange={setCategory} options={["Study","Assignment","Revision","Project","Exam preparation","Personal"].map(name=>({value:name,label:name}))}/></div><label className="form-field"><span>Estimated time (minutes)</span><input type="number" min="5" step="5" required value={estimate} onChange={e=>setEstimate(e.target.value)}/></label><div className="form-field full-field"><span>Due date</span><DateField ariaLabel="Due date" placeholder="No due date" allowClear value={due} onChange={setDue}/></div></div><label className="form-field"><span>Notes (optional)</span><textarea value={description} onChange={e=>setDescription(e.target.value)} rows={3} placeholder="Add a little context..."/></label><label className="form-field"><span>Where did you stop? (optional)</span><textarea value={resumePoint} onChange={e=>setResumePoint(e.target.value)} rows={2} maxLength={1000} placeholder="e.g. Stopped at page 42 after EPON types..."/></label><FormActions onCancel={onCancel} submit={initialTask?"Save changes":"Create task"}/></form>;
 }
 function SubjectForm({onSave,onCancel}:{onSave:(d:Partial<Subject>&Pick<Subject,"name">)=>void;onCancel:()=>void}){
  const [name,setName]=useState("");const [code,setCode]=useState("");const [instructor,setInstructor]=useState("");const [semester,setSemester]=useState("Current semester");const [color,setColor]=useState("#72b6a2");
@@ -812,14 +1184,14 @@ function SubjectForm({onSave,onCancel}:{onSave:(d:Partial<Subject>&Pick<Subject,
 }
 function ExamForm({subjects,onSave,onCancel}:{subjects:Subject[];onSave:(d:Partial<Exam>&Pick<Exam,"title"|"starts_at">)=>void;onCancel:()=>void}){
  const [title,setTitle]=useState("");const [subject,setSubject]=useState("");const [date,setDate]=useState(localDateKey());const [time,setTime]=useState("09:00");const [difficulty,setDifficulty]=useState("3");const [prep,setPrep]=useState("300");
- return <form onSubmit={e=>{e.preventDefault();if(title.trim())onSave({title:title.trim(),subject_id:subject||null,starts_at:new Date(`${date}T${time}:00`).toISOString(),difficulty:Number(difficulty),importance:3,preparation_minutes:Number(prep)});}}><label className="form-field"><span>Exam name</span><input autoFocus required value={title} onChange={e=>setTitle(e.target.value)} placeholder="e.g. Computer Networks final"/></label><div className="form-grid"><label className="form-field"><span>Subject</span><select value={subject} onChange={e=>setSubject(e.target.value)}><option value="">General</option>{subjects.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label><label className="form-field"><span>Difficulty</span><select value={difficulty} onChange={e=>setDifficulty(e.target.value)}>{[1,2,3,4,5].map(n=><option key={n} value={n}>{n} / 5</option>)}</select></label><label className="form-field"><span>Exam date</span><input type="date" required value={date} onChange={e=>setDate(e.target.value)}/></label><label className="form-field"><span>Time</span><input type="time" value={time} onChange={e=>setTime(e.target.value)}/></label><label className="form-field full-field"><span>Estimated preparation (minutes)</span><input type="number" min="30" step="15" required value={prep} onChange={e=>setPrep(e.target.value)}/></label></div><FormActions onCancel={onCancel} submit="Add exam"/></form>;
+ return <form onSubmit={e=>{e.preventDefault();if(title.trim())onSave({title:title.trim(),subject_id:subject||null,starts_at:new Date(`${date}T${time}:00`).toISOString(),difficulty:Number(difficulty),importance:3,preparation_minutes:Number(prep)});}}><label className="form-field"><span>Exam name</span><input autoFocus required value={title} onChange={e=>setTitle(e.target.value)} placeholder="e.g. Computer Networks final"/></label><div className="form-grid"><div className="form-field"><span>Subject</span><SelectField ariaLabel="Subject" value={subject} onChange={setSubject} options={[{value:"",label:"General"},...subjects.map(s=>({value:s.id,label:s.name}))]}/></div><div className="form-field"><span>Difficulty</span><SelectField ariaLabel="Difficulty" value={difficulty} onChange={setDifficulty} options={[1,2,3,4,5].map(n=>({value:String(n),label:`${n} / 5`}))}/></div><div className="form-field"><span>Exam date</span><DateField ariaLabel="Exam date" value={date} onChange={value=>{if(value)setDate(value);}}/></div><label className="form-field"><span>Time</span><input type="time" value={time} onChange={e=>setTime(e.target.value)}/></label><label className="form-field full-field"><span>Estimated preparation (minutes)</span><input type="number" min="30" step="15" required value={prep} onChange={e=>setPrep(e.target.value)}/></label></div><FormActions onCancel={onCancel} submit="Add exam"/></form>;
 }
 function LectureForm({subjects,onSave,onCancel}:{subjects:Subject[];onSave:(d:Partial<Lecture>&Pick<Lecture,"subject_id"|"weekday"|"start_time"|"end_time">)=>void;onCancel:()=>void}){
  const [subject,setSubject]=useState(subjects[0]?.id||"");const [title,setTitle]=useState("Lecture");const [day,setDay]=useState("1");const [start,setStart]=useState("10:00");const [end,setEnd]=useState("11:30");const [location,setLocation]=useState("");
- return <form onSubmit={e=>{e.preventDefault();if(subject&&end>start)onSave({subject_id:subject,title,weekday:Number(day),start_time:start,end_time:end,location});}}><label className="form-field"><span>Subject</span><select value={subject} onChange={e=>setSubject(e.target.value)} required>{subjects.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label><div className="form-grid"><label className="form-field"><span>Lecture title</span><input value={title} onChange={e=>setTitle(e.target.value)}/></label><label className="form-field"><span>Day</span><select value={day} onChange={e=>setDay(e.target.value)}>{["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"].map((d,i)=><option key={d} value={i}>{d}</option>)}</select></label><label className="form-field"><span>Start</span><input type="time" value={start} onChange={e=>setStart(e.target.value)}/></label><label className="form-field"><span>End</span><input type="time" value={end} onChange={e=>setEnd(e.target.value)}/></label><label className="form-field full-field"><span>Location (optional)</span><input value={location} onChange={e=>setLocation(e.target.value)} placeholder="Room or campus"/></label></div>{!subjects.length&&<p className="form-warning">Create a subject before adding a lecture.</p>}<FormActions onCancel={onCancel} submit="Add lecture"/></form>;
+ return <form onSubmit={e=>{e.preventDefault();if(subject&&end>start)onSave({subject_id:subject,title,weekday:Number(day),start_time:start,end_time:end,location});}}><div className="form-field"><span>Subject</span><SelectField ariaLabel="Subject" placeholder="Choose a subject" required value={subject} onChange={setSubject} emptyText="Create a subject before adding a lecture." options={subjects.map(s=>({value:s.id,label:s.name}))}/></div><div className="form-grid"><label className="form-field"><span>Lecture title</span><input value={title} onChange={e=>setTitle(e.target.value)}/></label><div className="form-field"><span>Day</span><SelectField ariaLabel="Day" value={day} onChange={setDay} options={["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"].map((d,i)=>({value:String(i),label:d}))}/></div><label className="form-field"><span>Start</span><input type="time" value={start} onChange={e=>setStart(e.target.value)}/></label><label className="form-field"><span>End</span><input type="time" value={end} onChange={e=>setEnd(e.target.value)}/></label><label className="form-field full-field"><span>Location (optional)</span><input value={location} onChange={e=>setLocation(e.target.value)} placeholder="Room or campus"/></label></div>{!subjects.length&&<p className="form-warning">Create a subject before adding a lecture.</p>}<FormActions onCancel={onCancel} submit="Add lecture"/></form>;
 }
 
 function TopicForm({examId,onSave,onCancel}:{examId:string;onSave:(d:Partial<ExamTopic>&Pick<ExamTopic,"exam_id"|"title">)=>void;onCancel:()=>void}){
  const [title,setTitle]=useState("");const [estimate,setEstimate]=useState("45");const [difficulty,setDifficulty]=useState("3");const [importance,setImportance]=useState("3");
- return <form onSubmit={e=>{e.preventDefault();if(title.trim())onSave({exam_id:examId,title:title.trim(),estimate_minutes:Number(estimate),difficulty:Number(difficulty),importance:Number(importance)});}}><label className="form-field"><span>Chapter or topic</span><input autoFocus required value={title} onChange={e=>setTitle(e.target.value)} placeholder="e.g. Ethernet switching"/></label><div className="form-grid"><label className="form-field"><span>Estimated preparation (minutes)</span><input type="number" min="5" step="5" required value={estimate} onChange={e=>setEstimate(e.target.value)}/></label><label className="form-field"><span>Difficulty</span><select value={difficulty} onChange={e=>setDifficulty(e.target.value)}>{[1,2,3,4,5].map(n=><option key={n} value={n}>{n}/5</option>)}</select></label><label className="form-field full-field"><span>Importance</span><select value={importance} onChange={e=>setImportance(e.target.value)}>{[1,2,3,4,5].map(n=><option key={n} value={n}>{n}/5</option>)}</select></label></div><FormActions onCancel={onCancel} submit="Add topic"/></form>;
+ return <form onSubmit={e=>{e.preventDefault();if(title.trim())onSave({exam_id:examId,title:title.trim(),estimate_minutes:Number(estimate),difficulty:Number(difficulty),importance:Number(importance)});}}><label className="form-field"><span>Chapter or topic</span><input autoFocus required value={title} onChange={e=>setTitle(e.target.value)} placeholder="e.g. Ethernet switching"/></label><div className="form-grid"><label className="form-field"><span>Estimated preparation (minutes)</span><input type="number" min="5" step="5" required value={estimate} onChange={e=>setEstimate(e.target.value)}/></label><div className="form-field"><span>Difficulty</span><SelectField ariaLabel="Difficulty" value={difficulty} onChange={setDifficulty} options={[1,2,3,4,5].map(n=>({value:String(n),label:`${n}/5`}))}/></div><div className="form-field full-field"><span>Importance</span><SelectField ariaLabel="Importance" value={importance} onChange={setImportance} options={[1,2,3,4,5].map(n=>({value:String(n),label:`${n}/5`}))}/></div></div><FormActions onCancel={onCancel} submit="Add topic"/></form>;
 }

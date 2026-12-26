@@ -1,0 +1,27 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- Ambience / My-music playback controls while audio plays. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Focus timer is not a standard FGS type; specialUse covers the
+         user-started ongoing timer with shade Pause/Resume/Finish/Cancel. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
+    <application>
+        <service
+            android:name="com.studyflow.service.StudyFlowForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback|specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Ongoing user-started focus timer and ambience playback, controlled from the notification shade without opening the app" />
+        </service>
+
+        <!-- Shade action buttons: explicit broadcast PendingIntents only,
+             never exported, so no other app can drive the timer/player. -->
+        <receiver
+            android:name="com.studyflow.service.NotificationActionReceiver"
+            android:exported="false" />
+    </application>
+</manifest>

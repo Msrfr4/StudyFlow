@@ -1,10 +1,13 @@
 mod connections;
+mod focus_notification;
+mod media_notification;
 
 use rusqlite::{params_from_iter, types::Value as SqlValue, Connection};
 use serde::Deserialize;
 use serde_json::Value;
 use std::fs;
-use tauri::{AppHandle, Manager};
+use std::sync::Mutex;
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_sql::{Migration, MigrationKind};
 
 fn json_to_sql(value: &Value) -> Result<SqlValue, String> {
@@ -27,6 +30,21 @@ fn json_to_sql(value: &Value) -> Result<SqlValue, String> {
 }
 
 
+// Custom commands are reachable from every webview, so each one checks the
+// calling window's label. The main window owns the database, the plan, the
+// focus save, the mini-window toggle, and the Gemini session write; the
+// mini windows only get what they render with. Capabilities are also split
+// per window (capabilities/default.json = main, mini.json = minis, no SQL),
+// but label checks hold even if a capability is loosened later.
+pub(crate) fn main_window_only(label: &str) -> bool { label == "main" }
+fn mini_timer_read_allowed(label: &str) -> bool { matches!(label, "main" | "mini-timer") }
+fn close_mini_allowed(caller: &str, target: &str) -> bool {
+    matches!(target, "mini-timer" | "mini-translator") && (caller == "main" || caller == target)
+}
+fn require_main(window: &tauri::WebviewWindow) -> Result<(), String> {
+    if main_window_only(window.label()) { Ok(()) } else { Err("Not available in this window.".into()) }
+}
+
 #[derive(Deserialize)]
 struct PlanBlockInput {
     id: String,
@@ -34,6 +52,11 @@ struct PlanBlockInput {
     block_type: String,
     task_id: Option<String>,
     exam_topic_id: Option<String>,
+    // Identity of a virtual general-preparation topic (no database row).
+    // Accepted so the planner can track that work, never persisted: the
+    // saved block keeps exam_topic_id NULL.
+    #[serde(default)]
+    virtual_exam_topic_id: Option<String>,
     subject_id: Option<String>,
     starts_at: String,
     ends_at: String,
@@ -41,18 +64,30 @@ struct PlanBlockInput {
     source: String,
 }
 
-#[tauri::command]
-fn apply_generated_plan(app: AppHandle, start_date: String, end_date: String, proposals: Vec<PlanBlockInput>, replace_block_ids: Option<Vec<String>>) -> Result<(), String> {
+/// Applies a generated plan in one transaction.
+///
+/// Only unlocked, still-planned, not-currently-running generated blocks
+/// are ever deleted: completed/cancelled generated blocks are history,
+/// and a running block is a session in progress. When the caller names
+/// the blocks to replace (missed-work replan), a named block that still
+/// exists but is no longer deletable (locked, completed, or running
+/// since the preview) aborts the whole apply instead of inserting a
+/// duplicate next to it; a named block that is already gone is fine.
+fn apply_generated_plan_in(
+    connection: &mut Connection,
+    start_date: &str,
+    end_date: &str,
+    proposals: &[PlanBlockInput],
+    replace_block_ids: Option<&[String]>,
+    now_local: &str,
+) -> Result<(), String> {
     let valid_shape = |value: &str| value.len() == 10 && value.chars().all(|c| c.is_ascii_digit() || c == '-');
-    if !valid_shape(&start_date) || !valid_shape(&end_date) || start_date > end_date {
+    if !valid_shape(start_date) || !valid_shape(end_date) || start_date > end_date {
         return Err("The planning date range is invalid.".into());
     }
-
-    let data_dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
-    fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
-    let mut connection = Connection::open(data_dir.join("studyflow.db")).map_err(|e| e.to_string())?;
-    connection.pragma_update(None, "foreign_keys", "ON").map_err(|e| e.to_string())?;
-
+    if proposals.len() > 1000 {
+        return Err("The proposed plan contains too many blocks.".into());
+    }
     let dates_are_real: i64 = connection.query_row(
         "SELECT CASE WHEN date(?1)=?1 AND date(?2)=?2 THEN 1 ELSE 0 END",
         rusqlite::params![start_date, end_date],
@@ -68,29 +103,47 @@ fn apply_generated_plan(app: AppHandle, start_date: String, end_date: String, pr
             return Err("The replan contains too many existing blocks to replace.".into());
         }
         for block_id in ids {
-            transaction.execute(
-                "DELETE FROM planned_blocks WHERE id=?1 AND source='generated' AND locked=0 AND status='planned' AND NOT (datetime(starts_at,'localtime') <= datetime('now','localtime') AND datetime(ends_at,'localtime') > datetime('now','localtime')) AND date(starts_at,'localtime') BETWEEN date(?2) AND date(?3)",
-                rusqlite::params![block_id, start_date, end_date],
+            let exists: i64 = transaction.query_row(
+                "SELECT COUNT(*) FROM planned_blocks WHERE id=?1",
+                rusqlite::params![block_id],
+                |row| row.get(0),
             ).map_err(|e| e.to_string())?;
+            if exists == 0 { continue; }
+            let deleted = transaction.execute(
+                "DELETE FROM planned_blocks WHERE id=?1 AND source='generated' AND locked=0 AND status='planned' AND NOT (datetime(starts_at,'localtime') <= datetime(?4) AND datetime(ends_at,'localtime') > datetime(?4)) AND date(starts_at,'localtime') BETWEEN date(?2) AND date(?3)",
+                rusqlite::params![block_id, start_date, end_date, now_local],
+            ).map_err(|e| e.to_string())?;
+            if deleted == 0 {
+                return Err("A block in this plan changed since the preview was generated (it may be locked, completed, or running now). Generate a fresh preview before applying.".into());
+            }
         }
     } else {
         transaction.execute(
-            "DELETE FROM planned_blocks WHERE source='generated' AND locked=0 AND date(starts_at,'localtime') BETWEEN date(?1) AND date(?2)",
-            rusqlite::params![start_date, end_date],
+            "DELETE FROM planned_blocks WHERE source='generated' AND locked=0 AND status='planned' AND NOT (datetime(starts_at,'localtime') <= datetime(?3) AND datetime(ends_at,'localtime') > datetime(?3)) AND date(starts_at,'localtime') BETWEEN date(?1) AND date(?2)",
+            rusqlite::params![start_date, end_date, now_local],
         ).map_err(|e| e.to_string())?;
     }
 
     for block in proposals {
-        if block.ends_at <= block.starts_at {
-            return Err("A proposed study block has an invalid time range.".into());
+        if block.title.trim().is_empty()
+            || !matches!(block.block_type.as_str(), "study" | "break")
+            || block.source != "generated"
+            || !matches!(block.locked, 0 | 1)
+            || (block.exam_topic_id.is_some() && block.virtual_exam_topic_id.is_some())
+        {
+            return Err("A proposed study block is invalid.".into());
         }
-        let block_is_in_range: i64 = transaction.query_row(
-            "SELECT CASE WHEN date(?1,'localtime') BETWEEN date(?2) AND date(?3) AND date(?4,'localtime') BETWEEN date(?2) AND date(?3) THEN 1 ELSE 0 END",
+        // Compare as instants, not strings, so timezone offsets in a
+        // hand-built proposal cannot smuggle in a backwards range. An
+        // end exactly at local midnight after the last day still belongs
+        // to that last day.
+        let block_is_valid: i64 = transaction.query_row(
+            "SELECT CASE WHEN datetime(?1) IS NOT NULL AND datetime(?4) IS NOT NULL AND datetime(?4) > datetime(?1) AND date(?1,'localtime') BETWEEN date(?2) AND date(?3) AND (date(?4,'localtime') BETWEEN date(?2) AND date(?3) OR (date(?4,'localtime') = date(?3,'+1 day') AND time(?4,'localtime') = '00:00:00')) THEN 1 ELSE 0 END",
             rusqlite::params![block.starts_at, start_date, end_date, block.ends_at],
             |row| row.get(0),
         ).map_err(|e| e.to_string())?;
-        if block_is_in_range != 1 {
-            return Err("A proposed study block falls outside the selected planning range.".into());
+        if block_is_valid != 1 {
+            return Err("A proposed study block has an invalid time range or falls outside the selected planning range.".into());
         }
         transaction.execute(
             "INSERT INTO planned_blocks(id,title,block_type,task_id,exam_topic_id,subject_id,starts_at,ends_at,status,locked,source) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,'planned',?9,?10)",
@@ -100,6 +153,22 @@ fn apply_generated_plan(app: AppHandle, start_date: String, end_date: String, pr
 
     transaction.commit().map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[tauri::command]
+fn apply_generated_plan(app: AppHandle, window: tauri::WebviewWindow, start_date: String, end_date: String, proposals: Vec<PlanBlockInput>, replace_block_ids: Option<Vec<String>>) -> Result<(), String> {
+    require_main(&window)?;
+    let data_dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
+    let mut connection = Connection::open(data_dir.join("studyflow.db")).map_err(|e| e.to_string())?;
+    connection.pragma_update(None, "foreign_keys", "ON").map_err(|e| e.to_string())?;
+    connection.pragma_update(None, "busy_timeout", 5000).map_err(|e| e.to_string())?;
+    let now_local: String = connection.query_row(
+        "SELECT datetime('now','localtime')",
+        [],
+        |row| row.get(0),
+    ).map_err(|e| e.to_string())?;
+    apply_generated_plan_in(&mut connection, &start_date, &end_date, &proposals, replace_block_ids.as_deref(), &now_local)
 }
 
 struct FocusSessionInput {
@@ -129,6 +198,9 @@ fn save_focus_session_in(connection: &mut Connection, input: &FocusSessionInput)
     if input.elapsed_seconds < 0 {
         return Err("The focus session elapsed time cannot be negative.".into());
     }
+    if !(0..=7 * 24 * 60).contains(&input.target_minutes) {
+        return Err("The focus session target is out of range.".into());
+    }
     if !matches!(input.mode.as_str(), "pomodoro" | "deep" | "flowtime" | "short" | "long") {
         return Err(format!("Unknown focus session mode: {}.", input.mode));
     }
@@ -140,6 +212,18 @@ fn save_focus_session_in(connection: &mut Connection, input: &FocusSessionInput)
     let task_id = input.task_id.as_deref().map(str::trim).filter(|value| !value.is_empty());
     let subject_id = input.subject_id.as_deref().map(str::trim).filter(|value| !value.is_empty());
     let ended_at = input.ended_at.as_deref().map(str::trim).filter(|value| !value.is_empty());
+
+    // Timestamps must be real instants in order: statistics group by
+    // date(started_at), so a garbage start time would insert a session
+    // that is credited to the task but invisible to every total.
+    let timestamps_valid: i64 = connection.query_row(
+        "SELECT CASE WHEN datetime(?1) IS NOT NULL AND (?2 IS NULL OR (datetime(?2) IS NOT NULL AND datetime(?2) >= datetime(?1))) THEN 1 ELSE 0 END",
+        rusqlite::params![input.started_at, ended_at],
+        |row| row.get(0),
+    ).map_err(|e| e.to_string())?;
+    if timestamps_valid != 1 {
+        return Err("The focus session timestamps are invalid.".into());
+    }
 
     let transaction = connection.transaction().map_err(|e| e.to_string())?;
     // INSERT OR IGNORE makes retries idempotent on the session id. It does not
@@ -157,8 +241,9 @@ fn save_focus_session_in(connection: &mut Connection, input: &FocusSessionInput)
     {
         if let Some(task_id) = task_id {
             // Round half up to whole minutes, matching Math.round(elapsed/60)
-            // from the previous frontend implementation.
-            let minutes = (input.elapsed_seconds + 30) / 60;
+            // from the previous frontend implementation. Written without
+            // an addition that could overflow on an absurd elapsed value.
+            let minutes = input.elapsed_seconds / 60 + i64::from(input.elapsed_seconds % 60 >= 30);
             transaction.execute(
                 "UPDATE tasks SET actual_minutes=actual_minutes+?1, updated_at=CURRENT_TIMESTAMP WHERE id=?2",
                 rusqlite::params![minutes, task_id],
@@ -171,7 +256,8 @@ fn save_focus_session_in(connection: &mut Connection, input: &FocusSessionInput)
 }
 
 #[tauri::command]
-fn save_focus_session(app: AppHandle, id: String, task_id: Option<String>, subject_id: Option<String>, mode: String, target_minutes: i64, started_at: String, ended_at: Option<String>, elapsed_seconds: i64, status: String, notes: String) -> Result<bool, String> {
+fn save_focus_session(app: AppHandle, window: tauri::WebviewWindow, id: String, task_id: Option<String>, subject_id: Option<String>, mode: String, target_minutes: i64, started_at: String, ended_at: Option<String>, elapsed_seconds: i64, status: String, notes: String) -> Result<bool, String> {
+    require_main(&window)?;
     let data_dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
     fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
     let mut connection = Connection::open(data_dir.join("studyflow.db")).map_err(|e| e.to_string())?;
@@ -202,8 +288,80 @@ fn validated_restore_row<'a>(table: &str, allowed_columns: &[&'a str], record: &
     Ok(row)
 }
 
+/// Semantic settings validation, run before the database is opened so a
+/// corrupt backup can never commit and then brick the next boot
+/// (getSettings parses available_days, initializeDatabase requires
+/// onboarding_complete). The frontend sanitizes/defaults these values
+/// first; this is the defense-in-depth check for direct invokes.
+fn validate_backup_settings(tables: &serde_json::Map<String, Value>) -> Result<(), String> {
+    let rows = tables.get("settings").and_then(Value::as_array)
+        .ok_or("The backup is missing the settings table.")?;
+    let mut seen_onboarding = false;
+    let mut availability_start: Option<String> = None;
+    let mut availability_end: Option<String> = None;
+    for row in rows {
+        let object = row.as_object().ok_or("An invalid row was found in settings.")?;
+        let key = object.get("key").and_then(Value::as_str)
+            .filter(|key| !key.trim().is_empty())
+            .ok_or("A settings row in the backup is missing its key.")?;
+        let value = object.get("value").and_then(Value::as_str)
+            .ok_or_else(|| format!("The {key} setting in the backup is not a plain text value."))?;
+        match key {
+            "onboarding_complete" => {
+                seen_onboarding = true;
+                if !matches!(value, "true" | "false") {
+                    return Err("The onboarding_complete setting in the backup is invalid.".into());
+                }
+            }
+            "available_days" => {
+                let days: Vec<Value> = serde_json::from_str(value)
+                    .map_err(|_| "The available_days setting in the backup is not a valid day list.".to_string())?;
+                if !days.iter().all(|day| day.as_i64().is_some_and(|day| (0..=6).contains(&day))) {
+                    return Err("The available_days setting in the backup contains an invalid day.".into());
+                }
+            }
+            "daily_goal_minutes" | "preferred_session_minutes" | "short_break_minutes" | "long_break_minutes" => {
+                let number: f64 = value.parse()
+                    .map_err(|_| format!("The {key} setting in the backup is not a number."))?;
+                if !number.is_finite() || number.fract() != 0.0 || number <= 0.0 || number > 24.0 * 60.0 {
+                    return Err(format!("The {key} setting in the backup is out of range."));
+                }
+            }
+            "theme" => {
+                if !matches!(value, "dark" | "light") {
+                    return Err("The theme setting in the backup is invalid.".into());
+                }
+            }
+            "availability_start" | "availability_end" => {
+                let valid_clock = value.len() == 5
+                    && value.as_bytes().get(2) == Some(&b':')
+                    && value[..2].parse::<u32>().is_ok_and(|hour| hour <= 23)
+                    && value[3..].parse::<u32>().is_ok_and(|minute| minute <= 59);
+                if !valid_clock {
+                    return Err(format!("The {key} setting in the backup is not a valid time."));
+                }
+                if key == "availability_start" { availability_start = Some(value.to_string()); }
+                else { availability_end = Some(value.to_string()); }
+            }
+            _ => {}
+        }
+    }
+    if !seen_onboarding {
+        return Err("The backup is missing the onboarding_complete setting.".into());
+    }
+    // The window is a pair, judged against the defaults getSettings uses
+    // for a missing side: start >= end leaves the planner no usable time.
+    let start = availability_start.as_deref().unwrap_or("16:00");
+    let end = availability_end.as_deref().unwrap_or("22:00");
+    if start >= end {
+        return Err("The availability window in the backup is invalid (start must be before end).".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
-fn restore_backup(app: AppHandle, backup_json: String) -> Result<(), String> {
+fn restore_backup(app: AppHandle, window: tauri::WebviewWindow, backup_json: String) -> Result<(), String> {
+    require_main(&window)?;
     let backup: Value = serde_json::from_str(&backup_json).map_err(|_| "The selected file is not valid JSON.".to_string())?;
     if backup.get("application").and_then(Value::as_str) != Some("StudyFlow")
         || backup.get("formatVersion").and_then(Value::as_i64) != Some(1) {
@@ -239,11 +397,14 @@ fn restore_backup(app: AppHandle, backup_json: String) -> Result<(), String> {
         }
     }
 
+    validate_backup_settings(tables)?;
+
     let data_dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
     fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
     let db_path = data_dir.join("studyflow.db");
     let mut connection = Connection::open(db_path).map_err(|e| e.to_string())?;
     connection.pragma_update(None, "foreign_keys", "ON").map_err(|e| e.to_string())?;
+    connection.pragma_update(None, "busy_timeout", 5000).map_err(|e| e.to_string())?;
     let transaction = connection.transaction().map_err(|e| e.to_string())?;
 
     for table in ["study_day_markers","brain_dump_items","task_resume_points","habit_logs","habits","focus_sessions","planned_blocks","calendar_events","exam_topics","exams","lectures","subtasks","tasks","subjects","settings"] {
@@ -266,6 +427,186 @@ fn restore_backup(app: AppHandle, backup_json: String) -> Result<(), String> {
     }
 
     transaction.commit().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+
+// --- Native mini windows (desktop picture-in-picture) ----------------------
+// Two separate always-on-top windows (circular timer + translator) so they
+// stay visible when the main StudyFlow window is minimized. The Gemini key
+// lives only in this in-memory state for the app session: never written to
+// disk, localStorage, backups, or logs. Android has no equivalent without
+// a special overlay permission, so the frontend falls back to in-app
+// panels there (toggle returns an error on mobile).
+#[derive(Default)]
+struct MiniShared {
+    key: String,
+    model: String,
+    // Incremented on every accepted set_ai_session so the mini-translator
+    // can drop stale snapshots when its initial read races a change event.
+    ai_version: u64,
+    timer: String,
+}
+
+#[derive(Clone, serde::Serialize)]
+struct AiSession {
+    key: String,
+    model: String,
+    version: u64,
+}
+
+impl MiniShared {
+    fn ai_session(&self) -> AiSession {
+        AiSession { key: self.key.clone(), model: self.model.clone(), version: self.ai_version }
+    }
+
+    fn update_ai_session(&mut self, key: String, model: String) -> AiSession {
+        self.key = key;
+        self.model = model;
+        self.ai_version = self.ai_version.wrapping_add(1);
+        self.ai_session()
+    }
+}
+
+// The main window owns the Gemini settings, so it is the only window that
+// may write the session. The mini-translator is the only window that may
+// read it back (the main window already holds it in its own memory);
+// the mini-timer never receives the key at all.
+fn ai_session_write_allowed(label: &str) -> bool {
+    label == "main"
+}
+
+fn ai_session_read_allowed(label: &str) -> bool {
+    label == "mini-translator"
+}
+
+#[tauri::command]
+fn set_ai_session(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    state: State<'_, Mutex<MiniShared>>,
+    key: String,
+    model: String,
+) -> Result<(), String> {
+    if !ai_session_write_allowed(window.label()) {
+        return Err("Not available in this window.".into());
+    }
+    let session = {
+        let mut shared = state.lock().map_err(|_| "Session state unavailable.".to_string())?;
+        shared.update_ai_session(key, model)
+    };
+    // Targeted delivery to the mini-translator window only — the key is
+    // never broadcast to other windows. A missing window (not opened
+    // yet) is fine: it reads the stored snapshot when it starts. The
+    // payload is never logged.
+    let _ = app.emit_to(
+        tauri::EventTarget::window("mini-translator"),
+        "ai-session-changed",
+        session,
+    );
+    Ok(())
+}
+
+#[tauri::command]
+fn get_ai_session(
+    window: tauri::WebviewWindow,
+    state: State<'_, Mutex<MiniShared>>,
+) -> Result<AiSession, String> {
+    if !ai_session_read_allowed(window.label()) {
+        return Err("Not available in this window.".into());
+    }
+    let shared = state.lock().map_err(|_| "Session state unavailable.".to_string())?;
+    Ok(shared.ai_session())
+}
+
+#[tauri::command]
+fn set_mini_timer_state(app: AppHandle, window: tauri::WebviewWindow, state: State<'_, Mutex<MiniShared>>, payload: String) -> Result<(), String> {
+    require_main(&window)?;
+    if payload.len() > 4096 {
+        return Err("Timer state payload is too large.".into());
+    }
+    if let Ok(mut shared) = state.lock() {
+        shared.timer = payload.clone();
+    }
+    // Targeted at the mini-timer only, never broadcast to other windows.
+    let _ = app.emit_to(tauri::EventTarget::window("mini-timer"), "mini-timer-state", payload);
+    Ok(())
+}
+
+#[tauri::command]
+fn get_mini_timer_state(window: tauri::WebviewWindow, state: State<'_, Mutex<MiniShared>>) -> Result<String, String> {
+    if !mini_timer_read_allowed(window.label()) {
+        return Err("Not available in this window.".into());
+    }
+    Ok(state.lock().map(|shared| shared.timer.clone()).unwrap_or_default())
+}
+
+#[cfg(desktop)]
+fn build_mini_window(app: &AppHandle, label: &str) -> Result<(), String> {
+    let (route, title, width, height, x, y) = if label == "mini-timer" {
+        ("index.html?mini=timer", "StudyFlow timer", 204.0, 204.0, 24.0, 24.0)
+    } else {
+        ("index.html?mini=translator", "StudyFlow translator", 330.0, 320.0, 24.0, 244.0)
+    };
+    tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App(route.into()))
+        .title(title)
+        .inner_size(width, height)
+        .position(x, y)
+        .decorations(false)
+        // Transparent + no native shadow: the timer renders as a pure
+        // circle (and the translator keeps clean rounded corners) with
+        // no square window backdrop or square shadow outline on Windows.
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .focused(false)
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Opens both mini windows (reopening whichever was closed); pressing again
+/// while both are open closes both. Returns true when they are now open.
+/// Async because building a window from a synchronous command can deadlock
+/// on Windows.
+#[tauri::command]
+async fn toggle_mini_windows(app: AppHandle, window: tauri::WebviewWindow) -> Result<bool, String> {
+    require_main(&window)?;
+    #[cfg(mobile)]
+    {
+        let _ = app;
+        Err("Native mini windows are desktop-only.".into())
+    }
+    #[cfg(desktop)]
+    {
+        let timer = app.get_webview_window("mini-timer");
+        let translator = app.get_webview_window("mini-translator");
+        if timer.is_some() && translator.is_some() {
+            if let Some(window) = timer { let _ = window.close(); }
+            if let Some(window) = translator { let _ = window.close(); }
+            return Ok(false);
+        }
+        if timer.is_none() {
+            build_mini_window(&app, "mini-timer")?;
+        }
+        if translator.is_none() {
+            build_mini_window(&app, "mini-translator")?;
+        }
+        Ok(true)
+    }
+}
+
+#[tauri::command]
+fn close_mini_window(app: AppHandle, window: tauri::WebviewWindow, label: String) -> Result<(), String> {
+    // A mini window may close itself; only main may close the other one.
+    if !close_mini_allowed(window.label(), &label) {
+        return Err("Not available in this window.".into());
+    }
+    if let Some(window) = app.get_webview_window(&label) {
+        window.close().map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
@@ -298,19 +639,76 @@ pub fn run() {
         },
     ];
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(
             tauri_plugin_sql::Builder::default()
                 .add_migrations("sqlite:studyflow.db", migrations)
                 .build(),
         )
-        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_opener::init());
+    // Android only: foreground service owning the focus-timer + media
+    // shade notifications (background Pause/Resume/Finish/Cancel and
+    // media controls). The plugin is not linked on desktop, and no
+    // frontend capability is granted for it — Rust commands in
+    // focus_notification.rs / media_notification.rs drive it.
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_studyflow_service::init());
+    builder
+        .manage(Mutex::new(MiniShared::default()))
+        .manage(focus_notification::PendingFocusActions::default())
+        .manage(media_notification::PendingMediaActions::default())
+        .setup(|app| {
+            // Registers the single background-action listener routing
+            // focus + media shade actions to their pending queues.
+            focus_notification::setup(app.handle());
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing the main window must not leave always-on-top minis
+            // (or the in-memory Gemini key) behind. Destroyed is used so
+            // the cleanup also runs when the OS tears the window down.
+            if window.label() == "main"
+                && matches!(event, tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed)
+            {
+                if let Ok(mut shared) = window.state::<Mutex<MiniShared>>().lock() {
+                    shared.key.clear();
+                    shared.timer.clear();
+                    shared.ai_version = shared.ai_version.wrapping_add(1);
+                }
+                for label in ["mini-timer", "mini-translator"] {
+                    if let Some(mini) = window.app_handle().get_webview_window(label) {
+                        let _ = mini.close();
+                    }
+                }
+            }
+            // Keep the main window's toggle state honest when a mini is
+            // closed from its own close button.
+            if matches!(window.label(), "mini-timer" | "mini-translator")
+                && matches!(event, tauri::WindowEvent::Destroyed)
+            {
+                let _ = window.app_handle().emit_to(
+                    tauri::EventTarget::window("main"),
+                    "mini-window-closed",
+                    window.label().to_string(),
+                );
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             restore_backup,
             apply_generated_plan,
             save_focus_session,
             connections::open_external_url,
-            connections::check_connectivity
+            connections::check_connectivity,
+            set_ai_session,
+            get_ai_session,
+            set_mini_timer_state,
+            get_mini_timer_state,
+            toggle_mini_windows,
+            close_mini_window,
+            focus_notification::sync_focus_notification,
+            focus_notification::take_pending_focus_notification_actions,
+            media_notification::sync_media_notification,
+            media_notification::take_pending_media_notification_actions
         ])
         .run(tauri::generate_context!())
         .expect("error while running StudyFlow");
@@ -502,6 +900,233 @@ mod tests {
         }
         assert_eq!(session_count(&connection), 0);
         assert_eq!(task_actual_minutes(&connection), 10);
+    }
+
+    // --- apply_generated_plan core ---
+    const BLOCKS_SCHEMA: &str = "
+        CREATE TABLE planned_blocks (
+          id TEXT PRIMARY KEY NOT NULL,
+          title TEXT NOT NULL,
+          block_type TEXT NOT NULL DEFAULT 'study',
+          task_id TEXT,
+          exam_topic_id TEXT,
+          subject_id TEXT,
+          starts_at TEXT NOT NULL,
+          ends_at TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'planned',
+          locked INTEGER NOT NULL DEFAULT 0,
+          source TEXT NOT NULL DEFAULT 'manual'
+        );
+    ";
+
+    fn blocks_connection() -> Connection {
+        let connection = Connection::open_in_memory().unwrap();
+        connection.execute_batch(BLOCKS_SCHEMA).unwrap();
+        connection
+    }
+
+    fn insert_block(connection: &Connection, id: &str, status: &str, locked: i64, source: &str, starts: &str, ends: &str) {
+        connection.execute(
+            "INSERT INTO planned_blocks(id,title,block_type,starts_at,ends_at,status,locked,source) VALUES(?1,'Block','study',?2,?3,?4,?5,?6)",
+            rusqlite::params![id, starts, ends, status, locked, source],
+        ).unwrap();
+    }
+
+    fn proposal(id: &str, starts: &str, ends: &str) -> PlanBlockInput {
+        PlanBlockInput {
+            id: id.into(),
+            title: "Study".into(),
+            block_type: "study".into(),
+            task_id: None,
+            exam_topic_id: None,
+            virtual_exam_topic_id: None,
+            subject_id: None,
+            starts_at: starts.into(),
+            ends_at: ends.into(),
+            locked: 0,
+            source: "generated".into(),
+        }
+    }
+
+    fn block_ids(connection: &Connection) -> Vec<String> {
+        let mut statement = connection.prepare("SELECT id FROM planned_blocks ORDER BY id").unwrap();
+        statement.query_map([], |row| row.get(0)).unwrap().map(|row| row.unwrap()).collect()
+    }
+
+    #[test]
+    fn apply_plan_preserves_completed_and_running_generated_blocks() {
+        let mut connection = blocks_connection();
+        // now = 2026-12-24 17:00 local. Completed history and the running
+        // session survive; the plain planned generated block is replaced.
+        insert_block(&connection, "completed", "completed", 0, "generated", "2026-12-24T13:00:00", "2026-12-24T13:45:00");
+        insert_block(&connection, "running", "planned", 0, "generated", "2026-12-24T16:30:00", "2026-12-24T17:30:00");
+        insert_block(&connection, "planned", "planned", 0, "generated", "2026-12-24T19:00:00", "2026-12-24T19:45:00");
+        insert_block(&connection, "manual", "planned", 0, "manual", "2026-12-24T20:00:00", "2026-12-24T20:45:00");
+        let proposals = vec![proposal("new-1", "2026-12-24T18:00:00", "2026-12-24T18:45:00")];
+        apply_generated_plan_in(&mut connection, "2026-12-24", "2026-12-24", &proposals, None, "2026-12-24 17:00:00").unwrap();
+        assert_eq!(block_ids(&connection), vec!["completed", "manual", "new-1", "running"]);
+    }
+
+    #[test]
+    fn apply_replan_aborts_when_a_named_block_changed_since_preview() {
+        let mut connection = blocks_connection();
+        insert_block(&connection, "locked-now", "planned", 1, "generated", "2026-12-24T19:00:00", "2026-12-24T19:45:00");
+        let proposals = vec![proposal("new-1", "2026-12-24T18:00:00", "2026-12-24T18:45:00")];
+        let replace = vec!["locked-now".to_string(), "already-gone".to_string()];
+        let result = apply_generated_plan_in(&mut connection, "2026-12-24", "2026-12-24", &proposals, Some(&replace), "2026-12-24 17:00:00");
+        assert!(result.is_err());
+        // Rolled back: nothing inserted, the locked block untouched.
+        assert_eq!(block_ids(&connection), vec!["locked-now"]);
+    }
+
+    #[test]
+    fn apply_plan_rejects_invalid_proposals_and_allows_midnight_end() {
+        let mut connection = blocks_connection();
+        let backwards = vec![proposal("bad", "2026-12-24T18:45:00", "2026-12-24T18:00:00")];
+        assert!(apply_generated_plan_in(&mut connection, "2026-12-24", "2026-12-24", &backwards, None, "2026-12-24 17:00:00").is_err());
+        let mut manual = proposal("bad-2", "2026-12-24T18:00:00", "2026-12-24T18:45:00");
+        manual.source = "manual".into();
+        assert!(apply_generated_plan_in(&mut connection, "2026-12-24", "2026-12-24", &[manual], None, "2026-12-24 17:00:00").is_err());
+        assert!(block_ids(&connection).is_empty());
+        // Ending exactly at midnight after the last day belongs to that day.
+        let midnight = vec![proposal("late", "2026-12-24T23:15:00", "2026-12-25T00:00:00")];
+        apply_generated_plan_in(&mut connection, "2026-12-24", "2026-12-24", &midnight, None, "2026-12-24 17:00:00").unwrap();
+        assert_eq!(block_ids(&connection), vec!["late"]);
+    }
+
+    #[test]
+    fn focus_session_with_garbage_timestamps_is_rejected() {
+        let mut connection = test_connection();
+        let mut garbage = session_input();
+        garbage.started_at = "not-a-time".into();
+        assert!(save_focus_session_in(&mut connection, &garbage).is_err());
+        let mut backwards = session_input();
+        backwards.ended_at = Some("2026-12-25T09:00:00.000Z".into());
+        assert!(save_focus_session_in(&mut connection, &backwards).is_err());
+        let mut bad_target = session_input();
+        bad_target.target_minutes = -5;
+        assert!(save_focus_session_in(&mut connection, &bad_target).is_err());
+        assert_eq!(session_count(&connection), 0);
+        assert_eq!(task_actual_minutes(&connection), 10);
+    }
+
+    #[test]
+    fn ai_session_write_is_main_window_only() {
+        assert!(ai_session_write_allowed("main"));
+        assert!(!ai_session_write_allowed("mini-translator"));
+        assert!(!ai_session_write_allowed("mini-timer"));
+        assert!(!ai_session_write_allowed("anything-else"));
+    }
+
+    #[test]
+    fn ai_session_read_is_mini_translator_only() {
+        assert!(ai_session_read_allowed("mini-translator"));
+        assert!(!ai_session_read_allowed("main"));
+        assert!(!ai_session_read_allowed("mini-timer"));
+        assert!(!ai_session_read_allowed("anything-else"));
+    }
+
+    #[test]
+    fn ai_session_updates_bump_version_and_clearing_empties_key() {
+        let mut shared = MiniShared::default();
+        assert_eq!(shared.ai_session().version, 0);
+        assert!(shared.ai_session().key.is_empty());
+
+        let saved = shared.update_ai_session("key-one".into(), "model-a".into());
+        assert_eq!(saved.version, 1);
+        assert_eq!(saved.key, "key-one");
+        assert_eq!(saved.model, "model-a");
+
+        // A model-only change still bumps the version so the mini window
+        // can tell it apart from the previous snapshot.
+        let changed = shared.update_ai_session("key-one".into(), "model-b".into());
+        assert_eq!(changed.version, 2);
+        assert_eq!(changed.model, "model-b");
+
+        let cleared = shared.update_ai_session(String::new(), "model-b".into());
+        assert_eq!(cleared.version, 3);
+        assert!(cleared.key.is_empty());
+        assert!(shared.ai_session().key.is_empty());
+    }
+
+    #[test]
+    fn command_label_gates() {
+        assert!(main_window_only("main"));
+        assert!(!main_window_only("mini-timer"));
+        assert!(!main_window_only("mini-translator"));
+        assert!(mini_timer_read_allowed("mini-timer"));
+        assert!(mini_timer_read_allowed("main"));
+        assert!(!mini_timer_read_allowed("mini-translator"));
+        assert!(close_mini_allowed("mini-timer", "mini-timer"));
+        assert!(close_mini_allowed("main", "mini-translator"));
+        assert!(!close_mini_allowed("mini-timer", "mini-translator"));
+        assert!(!close_mini_allowed("mini-translator", "main"));
+        assert!(!close_mini_allowed("main", "main"));
+    }
+
+    fn settings_tables(rows: Value) -> serde_json::Map<String, Value> {
+        let mut tables = serde_json::Map::new();
+        tables.insert("settings".into(), rows);
+        tables
+    }
+
+    #[test]
+    fn backup_settings_validation() {
+        let good = json!([
+            {"key": "onboarding_complete", "value": "true"},
+            {"key": "available_days", "value": "[1,2,3]"},
+            {"key": "daily_goal_minutes", "value": "180"},
+            {"key": "future_setting", "value": "anything"}
+        ]);
+        assert!(validate_backup_settings(&settings_tables(good)).is_ok());
+        // Missing onboarding_complete would brick initializeDatabase.
+        assert!(validate_backup_settings(&settings_tables(json!([
+            {"key": "available_days", "value": "[1]"}
+        ]))).is_err());
+        assert!(validate_backup_settings(&settings_tables(json!([
+            {"key": "onboarding_complete", "value": "yes"}
+        ]))).is_err());
+        assert!(validate_backup_settings(&settings_tables(json!([
+            {"key": "onboarding_complete", "value": "false"},
+            {"key": "available_days", "value": "not-json"}
+        ]))).is_err());
+        assert!(validate_backup_settings(&settings_tables(json!([
+            {"key": "onboarding_complete", "value": "false"},
+            {"key": "available_days", "value": "[1,9]"}
+        ]))).is_err());
+        assert!(validate_backup_settings(&settings_tables(json!([
+            {"key": "onboarding_complete", "value": "false"},
+            {"key": "daily_goal_minutes", "value": "abc"}
+        ]))).is_err());
+        assert!(validate_backup_settings(&settings_tables(json!([
+            {"key": "onboarding_complete", "value": "false"},
+            {"key": "daily_goal_minutes", "value": "-5"}
+        ]))).is_err());
+        assert!(validate_backup_settings(&settings_tables(json!([
+            {"key": "onboarding_complete", "value": true}
+        ]))).is_err());
+        // Availability window must be a usable pair, judged against defaults.
+        assert!(validate_backup_settings(&settings_tables(json!([
+            {"key": "onboarding_complete", "value": "false"},
+            {"key": "availability_start", "value": "23:00"},
+            {"key": "availability_end", "value": "22:00"}
+        ]))).is_err());
+        assert!(validate_backup_settings(&settings_tables(json!([
+            {"key": "onboarding_complete", "value": "false"},
+            {"key": "availability_start", "value": "23:30"}
+        ]))).is_err());
+        assert!(validate_backup_settings(&settings_tables(json!([
+            {"key": "onboarding_complete", "value": "false"},
+            {"key": "availability_start", "value": "25:00"}
+        ]))).is_err());
+        assert!(validate_backup_settings(&settings_tables(json!([
+            {"key": "onboarding_complete", "value": "false"},
+            {"key": "theme", "value": "neon"}
+        ]))).is_err());
+        assert!(validate_backup_settings(&settings_tables(json!([
+            {"key": "onboarding_complete", "value": "false"},
+            {"key": "preferred_session_minutes", "value": "45.5"}
+        ]))).is_err());
     }
 
     #[test]

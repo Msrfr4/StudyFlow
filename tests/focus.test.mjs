@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildAutoRestartedFocusState, checkpointFocusState, elapsedFocusSeconds, ensureFocusSessionId, focusPrimaryAction, hasPausedFocusSession, isFocusSessionComplete, pausedFocusReplacementConfirmation, recoverFocusState, shouldAutoRestartFocus } from "../src/engine/focus.js";
+import { buildAutoRestartedFocusState, checkpointFocusState, elapsedFocusSeconds, ensureFocusSessionId, focusPrimaryAction, hasPausedFocusSession, isFocusSessionComplete, pausedFocusReplacementConfirmation, focusSessionUnchanged, recoverFocusState, shouldAutoRestartFocus } from "../src/engine/focus.js";
 
 const base = { taskId: "task-1", mode: "pomodoro", targetSeconds: 1500, elapsedSeconds: 120, running: true, startedAt: 100_000, firstStartedAt: 90_000, sessionId: "session-1" };
 
@@ -210,4 +210,45 @@ test("auto-restarted session keeps task/mode/duration, runs immediately, new id"
   assert.notEqual(next.sessionId, complete.sessionId);
   assert.equal(isFocusSessionComplete(next), false);
   assert.equal(focusPrimaryAction(next), "pause");
+});
+
+test("focusSessionUnchanged guards the confirm-then-replace race", () => {
+  const paused = { sessionId: "s1", mode: "pomodoro", running: false, elapsedSeconds: 300, firstStartedAt: 1000 };
+  assert.equal(focusSessionUnchanged(paused, { ...paused }), true);
+  // Finished/discarded/restarted while the dialog was open: different id.
+  assert.equal(focusSessionUnchanged(paused, { ...paused, sessionId: "s2" }), false);
+  assert.equal(focusSessionUnchanged(paused, { ...paused, sessionId: null, firstStartedAt: null }), false);
+  // Paused elapsed changed under the dialog.
+  assert.equal(focusSessionUnchanged(paused, { ...paused, elapsedSeconds: 60 }), false);
+  // Running elapsed naturally grows: same identity still counts unchanged.
+  const running = { ...paused, running: true };
+  assert.equal(focusSessionUnchanged(running, { ...running, elapsedSeconds: 999 }), true);
+  assert.equal(focusSessionUnchanged(null, paused), false);
+});
+
+test("corrupt persisted focus state is repaired instead of propagating NaN", async () => {
+  const { normalizeFocusState } = await import("../src/engine/focus.js");
+  const repaired = recoverFocusState(
+    { taskId: 42, mode: "bogus", targetSeconds: "x", elapsedSeconds: "abc", running: true, startedAt: null, firstStartedAt: "y", sessionId: 7 },
+    100_000,
+  );
+  assert.equal(repaired.mode, "pomodoro");
+  assert.equal(repaired.targetSeconds, 1500);
+  assert.equal(repaired.elapsedSeconds, 0);
+  assert.equal(repaired.running, false);
+  assert.equal(repaired.needsRecovery, true);
+  assert.equal(repaired.taskId, "");
+  assert.equal(repaired.sessionId, null);
+  assert.equal(normalizeFocusState([]), null);
+  assert.equal(recoverFocusState("nope", 100_000), null);
+  assert.equal(elapsedFocusSeconds({ mode: "pomodoro", targetSeconds: NaN, elapsedSeconds: "abc", running: false }, 100_000), 0);
+  assert.equal(pausedFocusReplacementConfirmation({ mode: "pomodoro", elapsedSeconds: NaN, running: false }, "Discard"), null);
+});
+
+test("normalization preserves a valid paused session, including elapsed beyond a shortened target", () => {
+  const paused = { taskId: "t", mode: "pomodoro", targetSeconds: 1500, elapsedSeconds: 2000, running: false, startedAt: null, firstStartedAt: 5000, sessionId: "s1" };
+  const recovered = recoverFocusState(paused, 100_000);
+  assert.equal(recovered.elapsedSeconds, 2000);
+  assert.equal(recovered.sessionId, "s1");
+  assert.equal(recovered.firstStartedAt, 5000);
 });

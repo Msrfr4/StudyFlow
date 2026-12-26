@@ -1,0 +1,200 @@
+/* Spotlight guided tour (features/AppTour.tsx).
+   Imported once in main.tsx, after mobile.css. Geometry (ring rect,
+   bubble position, tail offset) is computed in engine/app-tour.js and
+   applied inline; this file is only the look. Palette variables come
+   from app.css so both themes work. */
+
+.app-tour-overlay{
+  position:fixed;inset:0;z-index:140;
+  /* The overlay swallows taps so the highlighted element is shown,
+     not pressed, while the tour is running. */
+  touch-action:none;
+}
+.app-tour-dim{
+  position:absolute;
+  background:rgba(5,11,15,.66);
+  animation:app-tour-fade .22s ease both;
+}
+.app-tour-ring{
+  position:absolute;pointer-events:none;
+  border:2px solid var(--mint);
+  border-radius:18px;
+  box-shadow:0 0 0 4px var(--mint-soft),0 0 26px rgba(139,215,181,.45);
+  transition:left .28s cubic-bezier(.22,.9,.32,1),top .28s cubic-bezier(.22,.9,.32,1),
+    width .28s cubic-bezier(.22,.9,.32,1),height .28s cubic-bezier(.22,.9,.32,1);
+  animation:app-tour-ring-pulse 1.9s ease-in-out infinite;
+}
+@keyframes app-tour-fade{from{opacity:0}to{opacity:1}}
+@keyframes app-tour-ring-pulse{
+  0%,100%{box-shadow:0 0 0 4px var(--mint-soft),0 0 18px rgba(139,215,181,.35)}
+  50%{box-shadow:0 0 0 6px var(--mint-soft),0 0 30px rgba(139,215,181,.55)}
+}
+
+/* Thought bubble: rounded card + a tail and a small thought dot on
+   the side facing the highlighted element. --tour-tail-offset is set
+   inline by the layout engine so the tail aims at the element. */
+.app-tour-bubble{
+  position:fixed;
+  background:var(--surface);
+  color:var(--text);
+  border:1px solid var(--border-strong);
+  border-radius:24px;
+  box-shadow:var(--shadow),0 18px 44px rgba(0,0,0,.34);
+  outline:none;
+  transition:left .28s cubic-bezier(.22,.9,.32,1),top .28s cubic-bezier(.22,.9,.32,1);
+  animation:app-tour-pop .26s cubic-bezier(.22,.9,.32,1) both;
+}
+@keyframes app-tour-pop{from{opacity:0;transform:scale(.96) translateY(6px)}to{opacity:1;transform:none}}
+.app-tour-bubble-scroll{
+  overflow-y:auto;overscroll-behavior:contain;
+  max-height:inherit;border-radius:inherit;
+  padding:8px 20px 18px;
+}
+.app-tour-tail{
+  position:absolute;width:20px;height:20px;
+  background:var(--surface);
+  border-right:1px solid var(--border-strong);
+  border-bottom:1px solid var(--border-strong);
+  transform:rotate(45deg);
+  pointer-events:none;
+}
+.app-tour-thought-dot{
+  position:absolute;width:9px;height:9px;border-radius:999px;
+  background:var(--surface);
+  border:1px solid var(--border-strong);
+  pointer-events:none;
+}
+/* Bubble below the element: tail on top, pointing up. */
+.app-tour-bubble[data-placement="below"] .app-tour-tail{
+  top:-11px;left:calc(var(--tour-tail-offset) - 10px);
+  transform:rotate(225deg);
+}
+.app-tour-bubble[data-placement="below"] .app-tour-thought-dot{
+  top:-24px;left:calc(var(--tour-tail-offset) - 4px);
+}
+/* Bubble above the element: tail underneath, pointing down. */
+.app-tour-bubble[data-placement="above"] .app-tour-tail{
+  bottom:-11px;left:calc(var(--tour-tail-offset) - 10px);
+}
+.app-tour-bubble[data-placement="above"] .app-tour-thought-dot{
+  bottom:-24px;left:calc(var(--tour-tail-offset) - 4px);
+}
+/* Bubble right of the element: tail on the left, pointing left. */
+.app-tour-bubble[data-placement="right"] .app-tour-tail{
+  left:-11px;top:calc(var(--tour-tail-offset) - 10px);
+  transform:rotate(135deg);
+}
+.app-tour-bubble[data-placement="right"] .app-tour-thought-dot{
+  left:-24px;top:calc(var(--tour-tail-offset) - 4px);
+}
+/* Bubble left of the element: tail on the right, pointing right. */
+.app-tour-bubble[data-placement="left"] .app-tour-tail{
+  right:-11px;top:calc(var(--tour-tail-offset) - 10px);
+  transform:rotate(-45deg);
+}
+.app-tour-bubble[data-placement="left"] .app-tour-thought-dot{
+  right:-24px;top:calc(var(--tour-tail-offset) - 4px);
+}
+/* No element found: centered card, no tail. */
+.app-tour-bubble[data-placement="center"] .app-tour-tail,
+.app-tour-bubble[data-placement="center"] .app-tour-thought-dot{display:none}
+
+.app-tour-topbar{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  min-height:48px;
+}
+.app-tour-count{
+  font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--subtle);
+}
+.app-tour-skip{
+  min-height:48px;min-width:48px;padding:10px 4px 10px 14px;
+  background:none;border:none;color:var(--muted);
+  font-size:14px;font-weight:700;cursor:pointer;border-radius:12px;
+}
+.app-tour-skip:hover{color:var(--text)}
+.app-tour-skip:focus-visible,.app-tour-back:focus-visible,.app-tour-next:focus-visible{
+  outline:2px solid var(--mint);outline-offset:2px;
+}
+
+.app-tour-heading{display:flex;align-items:center;gap:14px;margin-top:2px}
+.app-tour-icon{
+  flex:0 0 auto;width:52px;height:52px;border-radius:17px;
+  display:grid;place-items:center;
+  color:var(--mint-2);
+  background:var(--mint-soft);
+  border:1px solid var(--border);
+}
+.app-tour-bubble[data-accent="violet"] .app-tour-icon{color:var(--violet)}
+.app-tour-bubble[data-accent="amber"] .app-tour-icon{color:var(--amber)}
+.app-tour-bubble[data-accent="blue"] .app-tour-icon{color:var(--blue)}
+.app-tour-eyebrow{
+  margin:0 0 3px;font-size:11px;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--mint);
+}
+.app-tour-title{
+  margin:0;font-family:var(--font-display);
+  font-size:21px;line-height:1.22;letter-spacing:-.4px;
+}
+.app-tour-body{
+  margin:13px 0 0;
+  font-size:15px;line-height:1.62;color:var(--muted);
+}
+.app-tour-hint{
+  margin:13px 0 0;padding:10px 13px;
+  font-size:13px;line-height:1.55;color:var(--text);
+  background:var(--surface-2);border:1px solid var(--border);
+  border-radius:var(--radius-sm);
+}
+
+.app-tour-progress{
+  height:5px;border-radius:999px;background:var(--surface-3);
+  margin-top:18px;overflow:hidden;
+}
+.app-tour-progress>span{
+  display:block;height:100%;border-radius:999px;background:var(--mint);
+  transition:width .3s cubic-bezier(.22,.9,.32,1);
+}
+.app-tour-dots{
+  display:flex;justify-content:center;gap:6px;margin-top:10px;
+}
+.app-tour-dots>span{
+  width:7px;height:7px;border-radius:999px;background:var(--surface-3);
+  transition:width .25s ease,background .25s ease;
+}
+.app-tour-dots>span.done{background:var(--mint-soft);box-shadow:inset 0 0 0 1px var(--mint)}
+.app-tour-dots>span.active{width:20px;background:var(--mint)}
+
+.app-tour-actions{
+  display:flex;align-items:center;gap:12px;margin-top:14px;
+}
+.app-tour-back,.app-tour-next{
+  min-height:52px;min-width:48px;border-radius:16px;
+  font-size:15px;font-weight:700;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  transition:transform .12s ease,background .16s ease,border-color .16s ease;
+}
+.app-tour-back{
+  flex:0 0 auto;padding:12px 20px;
+  background:transparent;color:var(--muted);
+  border:1px solid var(--border);
+}
+.app-tour-back:hover:not(:disabled){color:var(--text);border-color:var(--border-strong)}
+.app-tour-back:disabled{opacity:.35;cursor:not-allowed}
+.app-tour-next{
+  flex:1 1 auto;padding:12px 22px;
+  background:var(--mint);color:#10241c;border:1px solid transparent;
+  box-shadow:0 8px 22px rgba(100,188,145,.22);
+}
+.app-tour-next:active,.app-tour-back:active:not(:disabled){transform:scale(.98)}
+
+.app-tour-live{
+  position:absolute;width:1px;height:1px;margin:-1px;padding:0;
+  overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;
+}
+
+@media(prefers-reduced-motion:reduce){
+  .app-tour-dim,.app-tour-bubble,.app-tour-ring{animation:none}
+  .app-tour-ring,.app-tour-bubble,.app-tour-progress>span,
+  .app-tour-dots>span,.app-tour-back,.app-tour-next{transition:none}
+}
