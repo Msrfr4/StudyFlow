@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — AI Chat Redesign (Muse-chat style)
+
+- AI chat restyled like a modern chat app in StudyFlow's existing colors, on desktop and mobile: clean conversation column without heavy card boxes, right-aligned user bubbles in the mint accent tint, plain assistant text with a small persona/model label and Markdown preserved, centered greeting with suggestion chips, animated typing dots (reduced-motion respected), and a minimal header with settings/clear icon buttons.
+- Composer is now a sticky pill with a round send button that grows with the draft up to a cap; Enter sends and Shift+Enter adds a newline on desktop. Cancel remains while a request is in flight.
+- API key, model, and persona import stay in collapsed settings (bottom sheet on mobile); the key remains memory-only and all cost/offline warnings are unchanged. Persona import, history cap, timeout/cancel, error messages, and the Focus translator are untouched.
+
 ## Unreleased — Mobile UI Redesign & Persona Prompt Import
 
 - Fixed Gemini AI chat/translator returning 404 for new API keys/projects: the hardcoded `gemini-2.5-flash`/`gemini-2.5-pro` model IDs were deprecated ("no longer available to new users"). Model options are now `gemini-3.5-flash-lite` (fast, default) and `gemini-3.8-flash` (advanced). Gemini error responses now surface the API's own message (sanitized, key-redacted, truncated) with model-availability guidance on 404 instead of a bare status code.

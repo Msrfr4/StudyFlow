@@ -822,25 +822,57 @@ button{transition:transform .16s ease,background .18s ease,border-color .18s eas
 .rhythm-legend i.status-open{background:transparent;border:1px solid var(--mint);border-radius:50%}
 .rhythm-day.status-today_open{background:rgba(133,201,173,.07);border:1px dashed var(--mint);color:var(--mint)}
 
-/* AI study tools */
-.ai-page{display:grid;gap:16px;max-width:900px;margin:0 auto}
+/* AI study tools — Muse-chat-like conversation, StudyFlow colors.
+   Clean column, user bubbles, plain assistant text, pill composer. */
+.ai-page{display:flex;flex-direction:column;gap:12px;max-width:820px;margin:0 auto;height:calc(100dvh - 140px);min-height:420px}
+.ai-page-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:2px 4px}
+.ai-title-block h1{font-size:19px;margin:0;letter-spacing:-.3px}
+.ai-title-block p{margin:2px 0 0;color:var(--muted);font-size:12px}
+.ai-heading-actions{display:flex;gap:6px;flex:0 0 auto}
+.ai-icon-btn{width:40px;height:40px;border-radius:50%;border:0;background:transparent;color:var(--muted);display:grid;place-items:center;cursor:pointer}
+.ai-icon-btn:hover{background:var(--surface-2);color:var(--text)}
 .ai-panel{display:grid;gap:14px;padding:18px}
+.ai-settings-panel{display:none}
+.ai-settings-panel.open{display:block}
 .ai-settings{display:grid;grid-template-columns:2fr 1fr;gap:12px}
 .ai-settings small{grid-column:1/-1;color:var(--muted);line-height:1.5}
-.ai-chat-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.ai-chat-heading h2{display:flex;align-items:center;gap:8px}
-.ai-messages{display:grid;gap:12px;max-height:55vh;overflow:auto}
-.ai-message{padding:12px 16px;border-radius:14px;background:var(--surface-2);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
-.ai-message.user{border-inline-start:3px solid var(--mint)}
-.ai-message strong{display:block;margin-bottom:5px}
+.ai-chat-panel{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
+.ai-messages{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:22px;padding:18px 6px 8px}
+.ai-empty-state{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;margin:auto 0;padding:32px 12px}
+.ai-empty-icon{width:56px;height:56px;border-radius:18px;display:grid;place-items:center;background:var(--mint-soft);color:var(--mint)}
+.ai-empty-state strong{font-size:21px;letter-spacing:-.4px}
+.ai-empty-state p{margin:0;color:var(--muted);font-size:13.5px;line-height:1.55}
+.ai-suggestions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:12px;max-width:560px}
+.ai-suggestion-chip{min-height:40px;padding:9px 15px;border-radius:999px;cursor:pointer;border:1px solid var(--border-strong);background:var(--surface-2);color:var(--text);font-size:13px;font-weight:600;text-align:center}
+.ai-suggestion-chip:hover{background:var(--mint-soft);border-color:rgba(139,215,181,.4)}
+.ai-message{font-size:15px;line-height:1.65;overflow-wrap:anywhere}
+.ai-message.user{align-self:flex-end;max-width:78%;padding:11px 16px;border-radius:22px;border-end-end-radius:6px;background:var(--mint-soft);border:1px solid rgba(139,215,181,.28);white-space:pre-wrap}
+.ai-message.model{align-self:stretch;max-width:100%;padding:0 2px}
+.ai-message-label{display:block;margin-bottom:5px;font-size:11px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--mint-2)}
+.ai-thinking{display:flex;gap:5px;align-items:center;padding:8px 2px}
+.ai-thinking span{width:7px;height:7px;border-radius:50%;background:var(--muted);animation:ai-dot 1.2s infinite ease-in-out}
+.ai-thinking span:nth-child(2){animation-delay:.15s}
+.ai-thinking span:nth-child(3){animation-delay:.3s}
+@keyframes ai-dot{0%,60%,100%{opacity:.3;transform:translateY(0)}30%{opacity:1;transform:translateY(-3px)}}
+@media(prefers-reduced-motion:reduce){.ai-thinking span{animation:none;opacity:.6}}
+.ai-chat-panel .ai-compose{display:flex;align-items:flex-end;gap:8px;flex:0 0 auto;padding:7px 7px 7px 18px;border:1px solid var(--border-strong);border-radius:28px;background:var(--surface);box-shadow:var(--shadow)}
+.ai-chat-panel .ai-compose:focus-within{border-color:rgba(139,215,181,.5)}
+.ai-chat-panel .ai-compose textarea{flex:1;min-width:0;min-height:24px;max-height:160px;resize:none;border:0;background:transparent;padding:9px 0;font-size:15px;line-height:1.5;color:var(--text)}
+.ai-chat-panel .ai-compose textarea:focus{outline:none}
+.ai-send-button{flex:0 0 auto;width:42px;height:42px;border-radius:50%;border:0;background:var(--mint);color:#0e2019;display:grid;place-items:center;cursor:pointer}
+.ai-send-button:disabled{opacity:.35;cursor:not-allowed}
+.ai-cancel-button{background:var(--surface-3);color:var(--text)}
+.ai-error{margin:0 6px;font-size:12.5px}
 .ai-compose{display:grid;gap:10px}
 .ai-compose .button{justify-self:end}
 .ai-compose textarea{width:100%;resize:vertical}
 .focus-translator{border:1px solid var(--border);border-radius:14px;margin-top:14px}
+.focus-translator .ai-message.model{padding:12px 16px;border-radius:16px;background:var(--surface-2);white-space:pre-wrap}
 @media(max-width:720px){.ai-settings{grid-template-columns:1fr}}
-.ai-markdown p{margin:0 0 8px}.ai-markdown p:last-child{margin-bottom:0}
-.ai-markdown ul,.ai-markdown ol{margin:0 0 8px;padding-inline-start:20px}
-.ai-markdown pre{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px;overflow:auto;margin:0 0 8px}
+.ai-markdown p{margin:0 0 10px}.ai-markdown p:last-child{margin-bottom:0}
+.ai-markdown ul,.ai-markdown ol{margin:0 0 10px;padding-inline-start:22px}
+.ai-markdown li{margin-bottom:4px}
+.ai-markdown pre{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 14px;overflow:auto;margin:0 0 10px}
 .ai-markdown code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}
 .ai-message .ai-markdown strong{display:inline;margin:0}
 .focus-auto-restart{display:flex;align-items:center;justify-content:space-between;gap:16px;width:min(420px,100%);margin-top:16px;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2);cursor:pointer;position:relative;z-index:1;text-align:left}

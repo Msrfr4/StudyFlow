@@ -197,6 +197,14 @@ export function AIChatPage() {
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages, busy]);
 
+  // Composer grows with the draft, capped so the conversation stays visible.
+  useEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [draft]);
+
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || !draft.trim()) return;
@@ -213,40 +221,42 @@ export function AIChatPage() {
     finally {setBusy(false); abortRef.current = null;}
   }
   return <div className="ai-page">
-    <div className="page-heading ai-page-heading"><div><div className="eyebrow">STUDY ASSISTANT</div><h1>AI chat</h1><p>Ask questions, explain concepts, or review your notes.{persona && <> Active: <strong>{persona.name}</strong> · persona prompt.</>}</p></div>
+    <div className="ai-page-heading">
+      <div className="ai-title-block">
+        <h1>{persona ? persona.name : "AI chat"}</h1>
+        <p>{persona ? "Persona prompt · runs on Gemini" : "Study assistant · Gemini"}</p>
+      </div>
       <div className="ai-heading-actions">
-        <button type="button" className="button ghost small ai-settings-toggle" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(value => !value)}><Settings2 size={15}/> Settings</button>
-        <button type="button" className="button ghost small" disabled={busy || !messages.length} onClick={()=>{conversation=[];setMessages([]);setError("");}}><Trash2 size={14}/> Clear</button>
+        <button type="button" className="ai-icon-btn" aria-label="AI settings" title="AI settings" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(value => !value)}><Settings2 size={17}/></button>
+        <button type="button" className="ai-icon-btn" aria-label="Clear conversation" title="Clear conversation" disabled={busy || !messages.length} onClick={()=>{conversation=[];setMessages([]);setError("");}}><Trash2 size={16}/></button>
       </div>
     </div>
     <section className={`panel ai-panel ai-settings-panel ${settingsOpen ? "open" : ""}`} aria-label="AI settings"><AISettings/></section>
-    <section className="panel ai-panel ai-chat-panel">
-      <div className="ai-chat-heading"><h2><MessageSquare size={18}/> Conversation</h2>
-        <button className="button ghost small ai-clear-desktop" disabled={busy} onClick={()=>{conversation=[];setMessages([]);setError("");}}><Trash2 size={14}/> Clear</button>
-      </div>
+    <section className="ai-chat-panel" aria-label="Conversation">
       <div className="ai-messages" aria-live="polite" ref={messagesRef}>
-        {!messages.length && <>
-          <p className="muted ai-empty-copy">Start with a question about your studies.</p>
-          <div className="ai-empty-state">
-            <div className="ai-empty-icon"><MessageSquare size={22}/></div>
-            <strong>{persona ? `Chat with ${persona.name} (persona prompt)` : "Ask your study assistant"}</strong>
-            <p>Explanations, quizzes, summaries — in Arabic or English.</p>
-            <div className="ai-suggestions">
-              {SUGGESTIONS.map(suggestion => <button key={suggestion} type="button" className="ai-suggestion-chip"
-                onClick={() => { setDraft(suggestion); composerRef.current?.focus(); }}>{suggestion}</button>)}
-            </div>
+        {!messages.length && <div className="ai-empty-state">
+          <div className="ai-empty-icon"><MessageSquare size={22}/></div>
+          <strong>{persona ? `Hi Mohamed, I'm ${persona.name} (persona prompt)` : "How can I help you study?"}</strong>
+          <p>Explanations, quizzes, summaries — in Arabic or English.</p>
+          <div className="ai-suggestions">
+            {SUGGESTIONS.map(suggestion => <button key={suggestion} type="button" className="ai-suggestion-chip"
+              onClick={() => { setDraft(suggestion); composerRef.current?.focus(); }}>{suggestion}</button>)}
           </div>
-        </>}
-        {messages.map((m,i)=><div className={`ai-message ${m.role}`} key={i} dir="auto"><strong>{m.role==="user"?"You":persona?persona.name:"Gemini"}</strong>{m.role==="model" ? <MarkdownLite text={m.text}/> : <div>{m.text}</div>}</div>)}
-        {busy&&<p className="ai-thinking">Thinking…</p>}
+        </div>}
+        {messages.map((m,i)=> m.role==="user"
+          ? <div className="ai-message user" key={i} dir="auto"><div>{m.text}</div></div>
+          : <div className="ai-message model" key={i} dir="auto"><span className="ai-message-label">{persona?persona.name:"Gemini"}</span><MarkdownLite text={m.text}/></div>)}
+        {busy&&<div className="ai-thinking" role="status" aria-label="Thinking"><span/><span/><span/></div>}
       </div>
       <form onSubmit={send} className="ai-compose">
-        <textarea ref={composerRef} value={draft} onChange={e=>setDraft(e.target.value)} maxLength={12000} rows={3} placeholder="Ask a study question…" aria-label="Message"/>
+        <textarea ref={composerRef} value={draft} onChange={e=>setDraft(e.target.value)} maxLength={12000} rows={1}
+          placeholder="Ask a study question…" aria-label="Message"
+          onKeyDown={e=>{ if(e.key==="Enter" && !e.shiftKey && !e.nativeEvent.isComposing){ e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }}/>
         {busy
-          ? <button type="button" className="button secondary ai-send-button" onClick={()=>abortRef.current?.abort()}><X size={15}/><span className="ai-send-label"> Cancel</span></button>
-          : <button className="button primary ai-send-button" disabled={!draft.trim()} aria-label="Send message"><Send size={15}/><span className="ai-send-label"> Send</span></button>}
+          ? <button type="button" className="ai-send-button ai-cancel-button" aria-label="Cancel request" title="Cancel" onClick={()=>abortRef.current?.abort()}><X size={16}/></button>
+          : <button className="ai-send-button" disabled={!draft.trim()} aria-label="Send message" title="Send"><Send size={16}/></button>}
       </form>
-      {error&&<p role="alert" className="quick-capture-message error">{error}</p>}
+      {error&&<p role="alert" className="quick-capture-message error ai-error">{error}</p>}
     </section>
   </div>;
 }

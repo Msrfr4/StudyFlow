@@ -16,9 +16,6 @@
 .ai-persona-copy code{font-size:10px;background:var(--surface-3);border-radius:5px;padding:1px 5px}
 .ai-persona-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 
-/* Mobile-only chat chrome stays hidden on desktop. */
-.ai-heading-actions{display:none}
-.ai-empty-state{display:none}
 
 @media(max-width:720px){
   :root{--m-nav-clear:calc(94px + env(safe-area-inset-bottom))}
@@ -191,16 +188,9 @@
     height:calc(100dvh - 56px - env(safe-area-inset-top) - 16px - var(--m-nav-clear));
     min-height:0;
   }
-  .ai-page-heading{
-    flex-direction:row;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;
-  }
-  .ai-page-heading .eyebrow{display:none}
-  .ai-page-heading h1{font-size:24px;margin:0}
-  .ai-page-heading p{font-size:12px;margin-top:3px}
-  .ai-heading-actions{display:flex;gap:6px;flex:0 0 auto}
-  .ai-heading-actions .button{min-height:48px;padding:10px 12px}
-  .ai-clear-desktop{display:none}
-  .ai-chat-heading{display:none}
+  .ai-page-heading{margin-bottom:4px}
+  .ai-title-block h1{font-size:20px}
+  .ai-icon-btn{width:48px;height:48px}
 
   /* API key / model / persona: collapsed bottom sheet, not half the screen. */
   .ai-settings-panel{
@@ -215,60 +205,20 @@
   .ai-persona-copy{font-size:12px}
   .ai-persona-actions .button{min-height:48px}
 
-  .ai-chat-panel{
-    flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;
-    padding:14px;border-radius:22px;
-  }
-  .ai-messages{
-    flex:1;min-height:0;max-height:none;overflow-y:auto;
-    display:flex;flex-direction:column;gap:10px;padding:2px;
-  }
-  .ai-empty-copy{display:none}
-  .ai-empty-state{
-    display:flex;flex-direction:column;align-items:center;text-align:center;
-    gap:8px;margin:auto 0;padding:24px 8px;
-  }
-  .ai-empty-icon{
-    width:56px;height:56px;border-radius:18px;display:grid;place-items:center;
-    background:var(--mint-soft);color:var(--mint);
-  }
-  .ai-empty-state strong{font-size:17px}
-  .ai-empty-state p{margin:0;color:var(--muted);font-size:13px;line-height:1.55}
-  .ai-suggestions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:10px}
-  .ai-suggestion-chip{
-    min-height:48px;padding:11px 16px;border-radius:999px;cursor:pointer;
-    border:1px solid var(--border-strong);background:var(--surface-2);
-    color:var(--text);font-size:13px;font-weight:600;text-align:center;
-  }
+  .ai-chat-panel{gap:8px}
+  .ai-messages{gap:20px;padding:14px 2px 6px}
+  .ai-empty-state{padding:24px 6px}
+  .ai-empty-state strong{font-size:19px}
+  .ai-suggestion-chip{min-height:48px;padding:11px 16px}
   .ai-suggestion-chip:active{background:var(--mint-soft)}
 
-  .ai-message{max-width:88%;padding:12px 16px;font-size:15px;line-height:1.6}
-  .ai-message>strong{display:none}
-  .ai-message.user{
-    align-self:flex-end;border:0;border-radius:20px 20px 6px 20px;
-    background:var(--mint);color:#0e2019;
-  }
-  .ai-message.model{
-    align-self:flex-start;border-radius:20px 20px 20px 6px;background:var(--surface-2);
-  }
-  .ai-thinking{align-self:flex-start;color:var(--muted);font-size:14px;margin:0;padding:6px 4px}
+  .ai-message{font-size:15.5px}
+  .ai-message.user{max-width:86%}
 
-  /* Composer pinned to the bottom of the chat card, above the bottom nav. */
-  .ai-chat-panel .ai-compose{
-    display:flex;align-items:flex-end;gap:8px;flex:0 0 auto;
-    padding:6px;border:1px solid var(--border-strong);border-radius:26px;
-    background:var(--surface-2);
-  }
-  .ai-chat-panel .ai-compose textarea{
-    flex:1;min-width:0;min-height:48px;max-height:120px;resize:none;
-    border:0;background:transparent;padding:13px 12px;font-size:16px;line-height:1.45;
-  }
-  .ai-chat-panel .ai-compose textarea:focus{outline:none}
-  .ai-send-button{
-    flex:0 0 auto;width:48px;height:48px;min-height:48px;padding:0;border-radius:50%;
-  }
-  .ai-send-label{display:none}
-  .ai-chat-panel .quick-capture-message{font-size:12px;margin:0 4px}
+  /* Pill composer above the bottom nav; 16px text stops iOS-style zoom. */
+  .ai-chat-panel .ai-compose{padding:6px 6px 6px 16px;border-radius:28px}
+  .ai-chat-panel .ai-compose textarea{min-height:36px;max-height:132px;padding:8px 0;font-size:16px}
+  .ai-send-button{width:48px;height:48px}
 
   /* Translator composer keeps its stacked form inside the accordion. */
   .focus-translator .ai-compose{display:grid;gap:10px}
@@ -280,7 +230,7 @@
   .timer-stage{width:min(82vw,320px);height:min(82vw,320px)}
   .focus-mode-switch button{padding:10px 13px;font-size:12px}
   .soundscape-choice{flex-basis:106px}
-  .ai-message{max-width:92%}
+  .ai-message.user{max-width:90%}
   .bottom-nav-item{font-size:10px}
 }
 
@@ -288,11 +238,11 @@
 @media(max-width:720px){
   :root[data-theme="light"] .bottom-nav{box-shadow:0 14px 36px rgba(33,54,47,.16)}
   :root[data-theme="light"] .timer-actions{box-shadow:0 12px 32px rgba(33,54,47,.14)}
-  :root[data-theme="light"] .ai-message.user{color:#fff}
   :root[data-theme="light"] .ai-settings-panel{box-shadow:0 -18px 48px rgba(33,54,47,.22)}
 }
 
 @media(prefers-reduced-motion:reduce){
+  .ai-thinking span{animation:none!important;opacity:.6}
   .focus-console.sound-active:after{animation:none!important}
   .timer-progress{transition:none!important}
   .soundscape-grid,.focus-mode-switch,.focus-duration-picker{scroll-behavior:auto}
