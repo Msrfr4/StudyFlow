@@ -704,8 +704,56 @@ function Planner({tasks,settings,blocks,proposals,note,date,mode,dailySummaries,
  const planned=proposals.length?proposals:mode==="week"?rangeBlocks:dayBlocks;
  const dates=mode==="week"?Array.from({length:7},(_,i)=>dateAfter(date,i)):[date];
  const summaryByDay=new Map(dailySummaries.map(item=>[item.date,item]));
+ const generatedPanelRef=useRef<HTMLElement|null>(null);
+ const replanResultRef=useRef<HTMLDivElement|null>(null);
+ const pendingResultScrollRef=useRef<"plan"|"replan"|null>(null);
+ const planToastTimerRef=useRef<number|null>(null);
+ const [planToast,setPlanToast]=useState<string|null>(null);
+ const dismissPlanToast=useCallback(()=>{
+   if(planToastTimerRef.current!==null){window.clearTimeout(planToastTimerRef.current);planToastTimerRef.current=null;}
+   setPlanToast(null);
+ },[]);
+ const showPlanToast=useCallback((message:string)=>{
+   if(planToastTimerRef.current!==null)window.clearTimeout(planToastTimerRef.current);
+   setPlanToast(message);
+   planToastTimerRef.current=window.setTimeout(()=>{planToastTimerRef.current=null;setPlanToast(null);},6000);
+ },[]);
+ useEffect(()=>()=>{if(planToastTimerRef.current!==null)window.clearTimeout(planToastTimerRef.current);},[]);
+ const scrollToPlannerResult=useCallback((element:HTMLElement|null)=>{
+   if(!element)return;
+   const reduceMotion=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+   window.requestAnimationFrame(()=>element.scrollIntoView({behavior:reduceMotion?"auto":"smooth",block:"start"}));
+ },[]);
+ /* Only scroll/toast for a result the user just asked for: the pending flag
+    is set by the Build/Replan buttons, so mounting Planner with an existing
+    proposal, or discarding/applying one, never yanks the scroll position. */
+ useEffect(()=>{
+   if(pendingResultScrollRef.current!=="plan")return;
+   pendingResultScrollRef.current=null;
+   scrollToPlannerResult(generatedPanelRef.current);
+   if(proposals.length)showPlanToast(`Plan ready — review your ${mode==="week"?"week":"day"} and apply it when it looks right.`);
+   else dismissPlanToast();
+ },[proposals,note,mode,scrollToPlannerResult,showPlanToast,dismissPlanToast]);
+ useEffect(()=>{
+   if(pendingResultScrollRef.current!=="replan"||!replanPreview)return;
+   pendingResultScrollRef.current=null;
+   scrollToPlannerResult(replanResultRef.current);
+   if(replanPreview.status==="ready")showPlanToast("Plan ready — review the replan preview and apply it when it looks right.");
+   else dismissPlanToast();
+ },[replanPreview,scrollToPlannerResult,showPlanToast,dismissPlanToast]);
+ const handleGenerate=(nextDate?:string)=>{
+   pendingResultScrollRef.current="plan";
+   try{onGenerate(nextDate);}catch(error){pendingResultScrollRef.current=null;throw error;}
+ };
+ const handleGenerateReplan=(days:1|7)=>{
+   pendingResultScrollRef.current="replan";
+   try{onGenerateReplan(days);}catch(error){pendingResultScrollRef.current=null;throw error;}
+ };
  return <>
-  <PageHeading eyebrow="PLAN WITH INTENTION" title="Study planner" description="Turn your available time into a realistic plan, without crowding your day." action={<button className="button primary" onClick={()=>onGenerate(date)}><Sparkles size={16}/> Build {mode==="week"?"this week's":"this day's"} plan</button>}/>
+  <div className="plan-toast-region" aria-live="polite" aria-atomic="true">
+    {planToast&&<div className="plan-toast" role="status"><CheckCircle2 size={18}/><span>{planToast}</span><button type="button" className="plan-toast-dismiss" onClick={dismissPlanToast} aria-label="Dismiss plan ready message"><X size={16}/></button></div>}
+  </div>
+  <PageHeading eyebrow="PLAN WITH INTENTION" title="Study planner" description="Turn your available time into a realistic plan, without crowding your day." action={<button className="button primary" onClick={()=>handleGenerate(date)}><Sparkles size={16}/> Build {mode==="week"?"this week's":"this day's"} plan</button>}/>
   <div className="planner-command-bar">
     <div className="planning-mode-switch" role="group" aria-label="Planning horizon">
       <button className={mode==="day"?"selected":""} onClick={()=>onModeChange("day")}><Clock3 size={14}/> Day plan</button>
@@ -720,10 +768,10 @@ function Planner({tasks,settings,blocks,proposals,note,date,mode,dailySummaries,
   <section className="panel missed-replan-panel">
     <div className="missed-replan-top">
       <div className="missed-replan-copy"><div className="eyebrow">RECOVER YOUR SCHEDULE</div><h2>Replan missed work</h2><p>Move unfinished overdue work into the time that remains. Your manual and locked events stay where they are.</p></div>
-      <div className="missed-replan-buttons"><button className="button secondary" onClick={()=>onGenerateReplan(1)}>Today</button><button className="button secondary" onClick={()=>onGenerateReplan(7)}>Next 7 days</button></div>
+      <div className="missed-replan-buttons"><button className="button secondary" onClick={()=>handleGenerateReplan(1)}>Today</button><button className="button secondary" onClick={()=>handleGenerateReplan(7)}>Next 7 days</button></div>
     </div>
-    {replanPreview&&replanPreview.status==="nothing_to_replan"&&<div className="replan-empty"><CheckCircle2 size={16}/> No missed, unfinished work was found. Your existing schedule has not changed.</div>}
-    {replanPreview&&replanPreview.status==="ready"&&<>
+    {replanPreview&&replanPreview.status==="nothing_to_replan"&&<div className="replan-empty planner-scroll-target" ref={replanResultRef}><CheckCircle2 size={16}/> No missed, unfinished work was found. Your existing schedule has not changed.</div>}
+    {replanPreview&&replanPreview.status==="ready"&&<div className="replan-preview-result planner-scroll-target" ref={replanResultRef}>
       <div className="replan-summary">
         <div><strong>{replanPreview.missedWork.length}</strong><span>Missed items</span></div>
         <div><strong>{replanPreview.movedCount}</strong><span>Sessions moved</span></div>
@@ -741,11 +789,11 @@ function Planner({tasks,settings,blocks,proposals,note,date,mode,dailySummaries,
       </div>
       {replanPreview.unscheduledWork.length>0&&<div className="replan-unscheduled"><strong>Still needs time</strong>{replanPreview.unscheduledWork.map(item=><span key={item.kind+item.id}>{item.title} · {formatDuration(item.remainingMinutes)} remaining</span>)}</div>}
       <div className="proposal-actions"><button className="button secondary" onClick={onDiscardReplan}>Discard preview</button><button className="button primary" onClick={onApplyReplan} disabled={applying||!replanPreview.proposals.some(block=>block.block_type==="study")}><Check size={15}/> Apply replan</button></div>
-    </>}
+    </div>}
   </section>
   <div className="planner-intro"><div className="planner-intro-icon"><Sparkles size={19}/></div><div><strong>{mode==="week"?"A balanced week, built around your real capacity.":"Your schedule, based on your real capacity."}</strong><span>{mode==="week"?"StudyFlow carries unfinished task and exam-topic time forward across the week, so one session is not planned twice.":"StudyFlow ranks unfinished work by urgency and importance, then places sessions around your existing commitments."}</span></div></div>
-  <div className="planner-grid"><section className="panel planner-settings"><div className="panel-heading"><div><div className="eyebrow">YOUR CAPACITY</div><h2>Planning inputs</h2></div><div className="soft-icon"><Clock3 size={17}/></div></div><div className="capacity-stat"><span>Available window</span><strong>{settings.availability_start} – {settings.availability_end}</strong></div><div className="capacity-stat"><span>Daily study limit</span><strong>{formatDuration(settings.daily_goal_minutes)}</strong></div><div className="capacity-stat"><span>Focus session length</span><strong>{settings.preferred_session_minutes} minutes</strong></div><div className="capacity-stat"><span>Break between sessions</span><strong>{settings.short_break_minutes} minutes</strong></div><div className="capacity-note"><CheckCircle2 size={15}/> Locked and manually scheduled events are preserved.</div><button className="button secondary full" onClick={()=>onGenerate(date)}>Recalculate {mode==="week"?"week":"day"} <ArrowRight size={15}/></button></section>
-  <section className="panel generated-panel"><div className="panel-heading"><div><div className="eyebrow">{proposals.length?"PROPOSED SCHEDULE":mode==="week"?"WEEK AT A GLANCE":date===localDateKey()?"TODAY'S SCHEDULE":"SELECTED DAY"}</div><h2>{proposals.length?"Review your plan":mode==="week"?"Your seven-day rhythm":`${formatDate(date)} study blocks`}</h2></div><span className="toolbar-count">{planned.filter(b=>b.block_type==="study").length} study blocks</span></div>
+  <div className="planner-grid"><section className="panel planner-settings"><div className="panel-heading"><div><div className="eyebrow">YOUR CAPACITY</div><h2>Planning inputs</h2></div><div className="soft-icon"><Clock3 size={17}/></div></div><div className="capacity-stat"><span>Available window</span><strong>{settings.availability_start} – {settings.availability_end}</strong></div><div className="capacity-stat"><span>Daily study limit</span><strong>{formatDuration(settings.daily_goal_minutes)}</strong></div><div className="capacity-stat"><span>Focus session length</span><strong>{settings.preferred_session_minutes} minutes</strong></div><div className="capacity-stat"><span>Break between sessions</span><strong>{settings.short_break_minutes} minutes</strong></div><div className="capacity-note"><CheckCircle2 size={15}/> Locked and manually scheduled events are preserved.</div><button className="button secondary full" onClick={()=>handleGenerate(date)}>Recalculate {mode==="week"?"week":"day"} <ArrowRight size={15}/></button></section>
+  <section className="panel generated-panel planner-scroll-target" ref={generatedPanelRef}><div className="panel-heading"><div><div className="eyebrow">{proposals.length?"PROPOSED SCHEDULE":mode==="week"?"WEEK AT A GLANCE":date===localDateKey()?"TODAY'S SCHEDULE":"SELECTED DAY"}</div><h2>{proposals.length?"Review your plan":mode==="week"?"Your seven-day rhythm":`${formatDate(date)} study blocks`}</h2></div><span className="toolbar-count">{planned.filter(b=>b.block_type==="study").length} study blocks</span></div>
    {note&&<div className="planner-note"><Sparkles size={15}/>{note}</div>}
    {planned.length?<div className="timeline planner-timeline">{dates.map(day=>{
      const items=planned.filter(b=>localDateKey(new Date(b.starts_at))===day).sort((a,b)=>a.starts_at.localeCompare(b.starts_at));
@@ -754,7 +802,7 @@ function Planner({tasks,settings,blocks,proposals,note,date,mode,dailySummaries,
        <div className="planner-day-heading"><div><strong>{new Intl.DateTimeFormat("en-US",{weekday:"long"}).format(new Date(`${day}T12:00:00`))}</strong><span>{formatDate(day,{month:"short",day:"numeric"})}</span></div><small>{summary?`${formatDuration(summary.plannedMinutes)} · ${summary.sessionCount} sessions`:items.filter(b=>b.block_type==="study").length?`${items.filter(b=>b.block_type==="study").length} scheduled blocks`:"Open day"}</small></div>
        {items.length?items.map(b=>{const kind=plannerBlockKind(b,{proposed:proposals.length>0});return <div className="timeline-item" key={b.id}><div className="timeline-time">{formatTime(b.starts_at)}</div><div className={`timeline-rail ${b.block_type} kind-${kind}`}/><div className={`timeline-card ${b.block_type} kind-${kind}`}><div className="timeline-card-main"><strong>{b.title}</strong><span>{b.block_type==="break"?"Take a breath":tasks.find(t=>t.id===b.task_id)?.subject_name||"Study session"}</span></div><span className={`timeline-kind kind-${kind}`}>{PLANNER_KIND_LABELS[kind]}</span><span>{formatDuration((new Date(b.ends_at).getTime()-new Date(b.starts_at).getTime())/60000)}</span></div></div>;}):<div className="planner-day-empty">No study blocks planned for this day.</div>}
      </section>;
-   })}</div>:<EmptyState icon={CalendarDays} title="Your study plan is waiting" description={mode==="week"?"Build a seven-day plan to spread unfinished tasks and exam preparation across the week.":"Build a plan to place focused sessions inside your available hours. Fixed events will be respected."} action={<button className="button primary" onClick={()=>onGenerate(date)}><Sparkles size={15}/> Generate a plan</button>}/>}
+   })}</div>:<EmptyState icon={CalendarDays} title="Your study plan is waiting" description={mode==="week"?"Build a seven-day plan to spread unfinished tasks and exam preparation across the week.":"Build a plan to place focused sessions inside your available hours. Fixed events will be respected."} action={<button className="button primary" onClick={()=>handleGenerate(date)}><Sparkles size={15}/> Generate a plan</button>}/>}
    {proposals.length>0&&<div className="proposal-actions"><button className="button secondary" onClick={onClear}>Discard</button><button className="button primary" onClick={onApply} disabled={applying}><Check size={15}/> Apply this {mode==="week"?"week":"day"}'s plan</button></div>}
   </section></div>
   <section className="panel planner-workload"><div className="panel-heading"><div><div className="eyebrow">WORKLOAD</div><h2>Tasks waiting for attention</h2></div><span className="toolbar-count">{tasks.length} open</span></div>{tasks.length?tasks.slice(0,6).map(task=><div className="workload-row" key={task.id}><span className={`priority-dot ${task.priority}`}/><strong>{task.title}</strong><span>{task.subject_name||task.category}</span><small>{formatDuration(Math.max(0,task.estimate_minutes-task.actual_minutes))} left</small></div>):<div className="compact-empty">No unfinished tasks to schedule.</div>}</section>

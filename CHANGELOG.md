@@ -5,6 +5,7 @@
 - All 19 native selects replaced with an in-app picker (bottom sheet on phones, dropdown on desktop): Focus Room task, task subject/priority/category, exam/lecture/topic fields, settings, Gemini model, translate-to. Search for long lists, checkmark selected, keyboard/ARIA, >=48px rows.
 - AI chat composer anchored just above the bottom nav; suggestions scroll above it with no overlap and no large gap; keyboard lifts it only above the keyboard.
 - Task editor sheet header sticky and fully visible with safe-area padding.
+- Planner Build/Replan now auto-scrolls to the generated plan and shows a "Plan ready" toast (reduced-motion respected).
 
 ## Unreleased — PR #24 mobile UI v3 polish (design proposal)
 
