@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — PR #24 mobile UI v3 polish (design proposal)
+
+- Bottom nav is now Home / Planner / Tasks / Focus / AI Chat; Calendar, Exams, Statistics, Subjects, Profile, Settings and App tour live in the More sheet.
+- Dashboard (phone) is a daily command center: Up Next card (next study block or most urgent task) with Start focus, focus-today/tasks-done stats, today's priorities and upcoming exams; banner/metrics/energy/rescue depth hidden on phones.
+- Focus Room: timer stays dominant, calmer break/completion states, translator/Brain Dump/Resume Point/music as stacked expandable sections.
+- AI Chat: study prompt suggestions, copy response, visible Stop generating, keyboard-aware composer (visualViewport), Arabic/English dir=auto preserved.
+- Tasks: Today/Upcoming/All filters, grouped list (Overdue/Today/Upcoming/No date/Completed), priority flags, subtask progress bars, editor as a bottom sheet on phones. Quick Capture stays removed.
+- Planner: 7-day date strip centred on the selected day; timeline blocks colour-coded by meaning (study/break/lecture/exam prep/locked/proposed) with kind badges.
+- Design tokens: consistent radii/spacing, >=48px touch targets, 150-250ms transitions with reduced-motion off-switch, zero horizontal overflow at 360/390px. Desktop unchanged.
+
 ## Unreleased — PR #24 mobile UI v2 (phone-native redesign)
 
 - Mobile layout rebuilt phone-first: zero horizontal overflow at 360/390px (min-width:0 everywhere, single-column grids, headings wrap), Focus timer hero sized to viewport, mode/length chips wrap in grids, soundscapes 2-column grid fits, now-playing is a compact stacked player that no longer covers the bottom nav or timer actions, extra bottom padding so nothing hides behind the nav. Desktop unchanged.

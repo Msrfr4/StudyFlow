@@ -1216,3 +1216,15 @@ html[data-mini-window],html[data-mini-window] body,html[data-mini-window] #root{
 /* StudyFlow logo image (replaces the old "S" tile) */
 img.brand-mark{object-fit:cover;background:none;padding:0}
 img.focus-minimal-mark{object-fit:cover;background:none;padding:0}
+
+/* Mobile v3 elements: hidden on desktop, shown by mobile.css <=720px. */
+.mobile-up-next,.mobile-today-stats,.task-range-filter,.planner-date-strip{display:none}
+.ai-copy-button{display:inline-flex;align-items:center;gap:5px;margin-top:8px;min-height:32px;padding:5px 10px;border:1px solid var(--border);border-radius:999px;background:transparent;color:var(--muted);font-size:11px;cursor:pointer}
+.ai-copy-button:hover{color:var(--text);border-color:var(--border-strong)}
+.ai-stop-button{width:auto!important;padding:0 14px!important;gap:6px;font-size:12px;font-weight:700}
+.priority-flag{display:inline-flex;flex:0 0 auto}
+.priority-flag.high{color:#f0a35e}
+.priority-flag.medium{color:var(--muted)}
+.subtask-progress{height:4px;border-radius:999px;background:var(--surface-3);margin:0 14px 8px;overflow:hidden}
+.subtask-progress span{display:block;height:100%;background:var(--mint);border-radius:999px;transition:width .2s ease}
+.timeline-kind{display:none}

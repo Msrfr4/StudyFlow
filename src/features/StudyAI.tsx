@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ChangeEvent, FormEvent, ReactNode } from "react";
-import { ArrowLeftRight, Check, Eye, EyeOff, MessageSquare, Languages, Send, Settings2, Trash2, Upload, UserRound, X } from "lucide-react";
+import { ArrowLeftRight, Check, Copy, Eye, EyeOff, MessageSquare, Languages, Send, Settings2, Square, Trash2, Upload, UserRound, X } from "lucide-react";
 import { createRequestGate } from "../engine/ai-request.js";
 import {
   buildRequestBody, describeRequestError, extractReplyText, mapHttpError,
@@ -406,6 +406,7 @@ export function AIChatPage({onOpenSettings}:{onOpenSettings?:()=>void}={}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const persona = usePersona();
   const gate = useRequestGate();
   const messagesRef = useRef<HTMLDivElement | null>(null);
@@ -415,6 +416,31 @@ export function AIChatPage({onOpenSettings}:{onOpenSettings?:()=>void}={}) {
     const el = messagesRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages, busy]);
+
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () => {
+      const offset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      document.documentElement.style.setProperty("--ai-keyboard-offset", `${offset}px`);
+    };
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+      document.documentElement.style.removeProperty("--ai-keyboard-offset");
+    };
+  }, []);
+
+  async function copyMessage(index: number, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedIndex(index);
+      window.setTimeout(() => setCopiedIndex(current => current === index ? null : current), 1600);
+    } catch { setError("Copy is not available on this device."); }
+  }
 
   // Composer grows with the draft, capped so the conversation stays visible.
   useEffect(() => {
@@ -476,7 +502,7 @@ export function AIChatPage({onOpenSettings}:{onOpenSettings?:()=>void}={}) {
         </div>}
         {messages.map((m,i)=> m.role==="user"
           ? <div className="ai-message user" key={i} dir="auto"><div>{m.text}</div></div>
-          : <div className="ai-message model" key={i} dir="auto"><span className="ai-message-label">{persona?persona.name:"Gemini"}</span><MarkdownLite text={m.text}/></div>)}
+          : <div className="ai-message model" key={i} dir="auto"><span className="ai-message-label">{persona?persona.name:"Gemini"}</span><MarkdownLite text={m.text}/><button type="button" className="ai-copy-button" onClick={() => void copyMessage(i, m.text)} aria-label="Copy response">{copiedIndex===i?<Check size={14}/>:<Copy size={14}/>} {copiedIndex===i?"Copied":"Copy"}</button></div>)}
         {busy&&<div className="ai-thinking" role="status" aria-label="Thinking"><span/><span/><span/></div>}
       </div>
       <form onSubmit={send} className="ai-compose">
@@ -484,7 +510,7 @@ export function AIChatPage({onOpenSettings}:{onOpenSettings?:()=>void}={}) {
           placeholder="Ask a study question…" aria-label="Message"
           onKeyDown={e=>{ if(e.key==="Enter" && !e.shiftKey && !e.nativeEvent.isComposing){ e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }}/>
         {busy
-          ? <button type="button" className="ai-send-button ai-cancel-button" aria-label="Cancel request" title="Cancel" onClick={()=>gate.cancel()}><X size={16}/></button>
+          ? <button type="button" className="ai-send-button ai-cancel-button ai-stop-button" aria-label="Stop generating" title="Stop generating" onClick={()=>gate.cancel()}><Square size={14}/> Stop</button>
           : <button className="ai-send-button" disabled={!draft.trim()} aria-label="Send message" title="Send"><Send size={16}/></button>}
       </form>
       {error&&<p role="alert" className="quick-capture-message error ai-error">{error}</p>}
