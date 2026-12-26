@@ -1,0 +1,8 @@
+"$schema" = "schemas/schema.json"
+[default]
+description = """
+StudyFlow foreground-service plugin. Intentionally grants nothing to the
+webview: the service is driven from Rust only (sync_focus / sync_media),
+so no frontend capability should ever include this permission set.
+"""
+permissions = []

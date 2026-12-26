@@ -5,8 +5,9 @@
  * two coexist in the shade without replacing each other.
  *
  * The player in AmbiencePlayer.tsx is the single source of truth; this
- * module only translates its snapshot into the payload Rust renders,
- * and decides what a shade action may do to that snapshot.
+ * module only translates its snapshot into the payload the native
+ * foreground service renders, and decides what a background action
+ * (shade button or MediaSession callback) may do to that snapshot.
  */
 
 export const MEDIA_NOTIFICATION_ACTIONS = [
@@ -54,6 +55,9 @@ export function buildMediaNotificationPayload({
     kind: isMusic ? "music" : "soundscape",
     title: cleanTitle,
     body,
+    // Kept separately so the native service can rebuild the body when a
+    // background tap flips Playing/Paused before JS next syncs.
+    subtitle: cleanSubtitle,
     actions: canSkip
       ? ["media-prev", "media-toggle", "media-next", "media-stop"]
       : ["media-toggle", "media-stop"],

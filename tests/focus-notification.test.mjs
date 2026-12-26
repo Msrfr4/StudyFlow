@@ -7,8 +7,12 @@ import {
   buildFocusNotificationPayload,
   decideFocusNotificationAction,
   formatNotificationClock,
+  normalizeNotificationAction,
 } from "../src/engine/focus-notification.js";
-import { patchAndroidNotificationIcons } from "../scripts/patch-android-notification.mjs";
+import {
+  patchAndroidNotificationIcons,
+  verifyStudyFlowServicePlugin,
+} from "../scripts/patch-android-notification.mjs";
 
 const NOW = 1_800_000_000_000;
 const running = {
@@ -110,21 +114,111 @@ test("notification clock formats minutes and hours", () => {
   assert.equal(formatNotificationClock(3661), "1:01:01");
 });
 
-test("icon patch copies branded drawables into the generated tree, idempotently", () => {
-  const root = mkdtempSync(join(tmpdir(), "studyflow-notif-"));
-  mkdirSync(join(root, "android-res", "drawable"), { recursive: true });
-  mkdirSync(join(root, "src-tauri", "icons"), { recursive: true });
-  mkdirSync(join(root, "src-tauri", "gen", "android"), { recursive: true });
-  writeFileSync(join(root, "android-res", "drawable", "ic_stat_studyflow.xml"), "<vector/>");
-  writeFileSync(join(root, "src-tauri", "icons", "128x128.png"), "png");
-  const copied = patchAndroidNotificationIcons(root);
-  assert.equal(copied.length, 2);
-  for (const file of copied) assert.ok(existsSync(file), file);
-  // Second run (CI re-init / local re-run) must not fail.
-  assert.equal(patchAndroidNotificationIcons(root).length, 2);
+test("payload carries target/auto-restart/session for the native service", () => {
+  const payload = buildFocusNotificationPayload(running, { now: NOW, autoRestart: true });
+  assert.equal(payload.targetSeconds, 1500);
+  assert.equal(payload.autoRestart, true);
+  assert.equal(payload.sessionId, "session-1");
+  const plain = buildFocusNotificationPayload(running, { now: NOW });
+  assert.equal(plain.autoRestart, false);
 });
 
-test("icon patch fails loudly before android init", () => {
-  const root = mkdtempSync(join(tmpdir(), "studyflow-notif-"));
-  assert.throws(() => patchAndroidNotificationIcons(root), /tauri android init/);
+test("background actions are judged at tap time and reject other sessions", () => {
+  // Pause tapped 10s before the target, delivered long after it: the
+  // snapshot is judged as of the tap, so the pause still counts.
+  const nearEnd = { ...running, elapsedSeconds: 1400, startedAt: NOW };
+  assert.equal(
+    decideFocusNotificationAction("pause", nearEnd, NOW + 3_600_000, {
+      timestampMs: NOW + 90_000, sessionId: "session-1",
+    }),
+    "pause",
+  );
+  // Same tap without a timestamp looks complete by delivery time.
+  assert.equal(decideFocusNotificationAction("pause", nearEnd, NOW + 3_600_000), null);
+  // A tap from a previous (already auto-restarted) session is stale.
+  assert.equal(
+    decideFocusNotificationAction("cancel", running, NOW, { sessionId: "old-session" }),
+    null,
+  );
+  assert.equal(
+    decideFocusNotificationAction("complete", running, NOW, { sessionId: "old-session" }),
+    null,
+  );
+});
+
+test("service completion applies to a running timed session only", () => {
+  assert.equal(
+    decideFocusNotificationAction("complete", running, NOW, { sessionId: "session-1" }),
+    "complete",
+  );
+  const flowtime = { ...running, mode: "flowtime", targetSeconds: 0 };
+  assert.equal(decideFocusNotificationAction("complete", flowtime, NOW), null);
+  const paused = { ...running, running: false, startedAt: null };
+  assert.equal(decideFocusNotificationAction("complete", paused, NOW), null);
+});
+
+test("normalizeNotificationAction accepts objects and legacy strings", () => {
+  assert.deepEqual(normalizeNotificationAction("pause"), { action: "pause" });
+  assert.deepEqual(
+    normalizeNotificationAction({
+      id: "1-2", action: "finish", source: "notification",
+      timestampMs: NOW, sessionId: "session-1",
+    }),
+    {
+      id: "1-2", action: "finish", source: "notification",
+      timestampMs: NOW, sessionId: "session-1",
+    },
+  );
+  assert.equal(normalizeNotificationAction(null), null);
+  assert.equal(normalizeNotificationAction({ nope: true }), null);
+  assert.equal(normalizeNotificationAction(42), null);
+});
+
+function fakePluginRoot() {
+  const root = mkdtempSync(join(tmpdir(), "studyflow-service-"));
+  const plugin = join(root, "crates", "tauri-plugin-studyflow-service");
+  mkdirSync(join(plugin, "android", "src", "main", "res", "drawable"), { recursive: true });
+  mkdirSync(join(plugin, "src"), { recursive: true });
+  writeFileSync(
+    join(plugin, "android", "src", "main", "res", "drawable", "ic_stat_studyflow.xml"),
+    "<vector/>",
+  );
+  writeFileSync(join(plugin, "android", "build.gradle.kts"), "// gradle");
+  writeFileSync(join(plugin, "src", "lib.rs"), "// lib");
+  writeFileSync(join(plugin, "src", "mobile.rs"), "// mobile");
+  writeFileSync(
+    join(plugin, "android", "src", "main", "AndroidManifest.xml"),
+    [
+      "com.studyflow.service.StudyFlowForegroundService",
+      "com.studyflow.service.NotificationActionReceiver",
+      'android:foregroundServiceType="mediaPlayback|specialUse"',
+      "android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE",
+      "android.permission.POST_NOTIFICATIONS",
+      "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+      "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+      'android:exported="false"',
+    ].join("\n"),
+  );
+  return root;
+}
+
+test("service plugin verification passes on complete assets, idempotently", () => {
+  const root = fakePluginRoot();
+  const verified = verifyStudyFlowServicePlugin(root);
+  assert.equal(verified.length, 5);
+  for (const file of verified) assert.ok(existsSync(file), file);
+  // The legacy workflow/generate-icons entry point verifies, not copies.
+  assert.equal(patchAndroidNotificationIcons(root).length, 5);
+  assert.ok(!existsSync(join(root, "src-tauri", "gen")));
+});
+
+test("service plugin verification fails loudly on missing assets", () => {
+  const root = mkdtempSync(join(tmpdir(), "studyflow-service-"));
+  assert.throws(() => verifyStudyFlowServicePlugin(root), /asset is missing/);
+  const broken = fakePluginRoot();
+  writeFileSync(
+    join(broken, "crates", "tauri-plugin-studyflow-service", "android", "src", "main", "AndroidManifest.xml"),
+    "<manifest/>",
+  );
+  assert.throws(() => verifyStudyFlowServicePlugin(broken), /lost a required declaration/);
 });

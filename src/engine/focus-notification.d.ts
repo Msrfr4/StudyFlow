@@ -11,18 +11,34 @@ export interface FocusNotificationPayload {
   mode: string;
   elapsedSeconds: number;
   remainingSeconds: number;
+  targetSeconds: number;
   chronometerWhenMs: number | null;
   countDown: boolean;
   actions: string[];
+  autoRestart: boolean;
+  sessionId: string | null;
 }
+
+export interface NotificationAction {
+  id?: string;
+  action: string;
+  source?: string;
+  timestampMs?: number;
+  sessionId?: string;
+}
+
+export declare function normalizeNotificationAction(
+  input: unknown,
+): NotificationAction | null;
 
 export declare function buildFocusNotificationPayload(
   focus: FocusSnapshot | null | undefined,
-  options?: { taskTitle?: string; now?: number },
+  options?: { taskTitle?: string; now?: number; autoRestart?: boolean },
 ): FocusNotificationPayload | null;
 
 export declare function decideFocusNotificationAction(
   action: string,
   focus: FocusSnapshot | null | undefined,
   now?: number,
-): "pause" | "resume" | "finish" | "cancel" | "open" | null;
+  meta?: NotificationAction,
+): "pause" | "resume" | "finish" | "cancel" | "complete" | "open" | null;

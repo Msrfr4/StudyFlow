@@ -1,52 +1,45 @@
 //! Android media notification for ambience soundscapes / My music.
 //!
-//! Same CI-surviving route as the focus-timer notification (official
-//! `tauri-plugin-notification` driven from Rust; see
-//! focus_notification.rs and docs/ANDROID_FOCUS_NOTIFICATION.md), but a
-//! **separate notification id and channel**, so timer and media entries
-//! coexist in the shade and never replace each other. Permission
-//! handling and the branded poster are shared with the timer module, so
-//! the user is only ever asked for POST_NOTIFICATIONS once.
+//! Rendered by the same local foreground-service plugin as the focus
+//! timer (`tauri-plugin-studyflow-service`, see focus_notification.rs
+//! and docs/ANDROID_FOCUS_NOTIFICATION.md), but a **separate
+//! notification id (7102) and channel (`ambience`)**, so timer and
+//! media entries coexist in the shade and never replace each other.
+//! Permission handling is shared with the timer module, so the user is
+//! only ever asked for POST_NOTIFICATIONS once.
 //!
-//! Honest scope: the plugin renders a standard ongoing notification
-//! with action buttons — it cannot attach an Android MediaSession token
-//! or MediaStyle, so this is "media-style" (track/soundscape title,
-//! branding, Prev / Play-Pause / Next / Stop), not a system media
-//! session. The webview additionally feeds the Web MediaSession API
-//! (src/lib/media-notification.ts), which some Android WebViews surface
-//! as lock-screen media controls. A true native MediaSession would need
-//! a custom Kotlin plugin plus a media foreground service; that is
-//! documented as future work rather than faked here.
-//!
-//! Tap on the notification body is handled by the focus-timer module's
-//! listener (both receive it; it opens the Focus Room, which is also
-//! where the player lives), so this module deliberately ignores `tap`.
+//! Prev / Play-Pause / Next / Stop are broadcast actions: they apply
+//! to the persisted media snapshot and queue for JS **without opening
+//! the app**. The service also owns a platform MediaSession (no
+//! Media3) for lock-screen/system controls. Playback itself is still
+//! the webview player; the foreground service keeps the process alive
+//! for it, but aggressive OEM battery killing can still stall WebAudio
+//! on some devices (documented, not faked).
 //!
 //! Desktop: no-ops, plugin not linked, behaviour unchanged.
 
+use crate::focus_notification::PendingAction;
 use serde::Deserialize;
 use std::collections::VecDeque;
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
 
-/// Distinct from the focus-timer notification id (7101).
-#[cfg(target_os = "android")]
-const NOTIFICATION_ID: i32 = 7102;
-#[cfg(target_os = "android")]
-const CHANNEL_ID: &str = "media-playback";
-
+#[allow(dead_code)] // used by the Android routing only
 pub const ACTION_EVENT: &str = "media-notification-action";
+#[allow(dead_code)]
 const KNOWN_ACTIONS: [&str; 4] = ["media-prev", "media-toggle", "media-next", "media-stop"];
 
 /// Payload built by the pure JS logic in src/engine/media-notification.js.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[allow(dead_code)] // kind is read only on Android
 pub struct MediaNotificationPayload {
     pub state: String,
-    #[allow(dead_code)]
     pub kind: String,
     pub title: String,
     pub body: String,
+    #[serde(default)]
+    pub subtitle: String,
     pub actions: Vec<String>,
 }
 
@@ -58,12 +51,15 @@ impl MediaNotificationPayload {
         if self.title.trim().is_empty() || self.title.chars().count() > 120 {
             return Err("Media notification title is missing or too long.".into());
         }
-        if self.body.chars().count() > 200 {
+        if self.body.chars().count() > 200 || self.subtitle.chars().count() > 120 {
             return Err("Media notification body is too long.".into());
         }
         if self.actions.is_empty()
             || self.actions.len() > 4
-            || self.actions.iter().any(|a| !KNOWN_ACTIONS.contains(&a.as_str()))
+            || self
+                .actions
+                .iter()
+                .any(|a| !KNOWN_ACTIONS.contains(&a.as_str()))
             || !self.actions.iter().any(|a| a == "media-toggle")
             || !self.actions.iter().any(|a| a == "media-stop")
         {
@@ -71,51 +67,42 @@ impl MediaNotificationPayload {
         }
         Ok(())
     }
-
-    /// Registered action-type id: play/pause label and skip buttons
-    /// depend on state and queue size, encoded by the JS payload.
-    fn action_type_id(&self) -> &'static str {
-        let can_skip = self.actions.iter().any(|a| a == "media-next");
-        match (self.state.as_str(), can_skip) {
-            ("playing", true) => "media-playing-skip",
-            ("playing", false) => "media-playing",
-            (_, true) => "media-paused-skip",
-            (_, false) => "media-paused",
-        }
-    }
 }
 
 /// Shade actions received before/without a live webview listener,
 /// drained by JS on player mount (same pattern as the timer module).
+/// Routing into this queue happens in focus_notification::android::setup,
+/// the single plugin-listener registration.
 #[derive(Default)]
-pub struct PendingMediaActions(pub Mutex<VecDeque<String>>);
+pub struct PendingMediaActions(pub Mutex<VecDeque<PendingAction>>);
 
 impl PendingMediaActions {
-    fn push(&self, action: &str) {
-        if !KNOWN_ACTIONS.contains(&action) {
+    #[allow(dead_code)] // Android routing + tests
+    pub(crate) fn push(&self, action: PendingAction) {
+        if !KNOWN_ACTIONS.contains(&action.action.as_str()) {
             return;
         }
         if let Ok(mut queue) = self.0.lock() {
-            while queue.len() >= 4 {
+            if queue.iter().any(|queued| queued.id == action.id) {
+                return;
+            }
+            while queue.len() >= 8 {
                 queue.pop_front();
             }
-            queue.push_back(action.to_string());
+            queue.push_back(action);
         }
     }
 
-    fn drain(&self) -> Vec<String> {
+    fn is_empty(&self) -> bool {
+        self.0.lock().map(|queue| queue.is_empty()).unwrap_or(true)
+    }
+
+    fn drain(&self) -> Vec<PendingAction> {
         match self.0.lock() {
             Ok(mut queue) => queue.drain(..).collect(),
             Err(_) => Vec::new(),
         }
     }
-}
-
-pub fn setup(app: &AppHandle) {
-    #[cfg(target_os = "android")]
-    android::setup(app);
-    #[cfg(not(target_os = "android"))]
-    let _ = app;
 }
 
 /// Mirror playback into the shade (`None` removes the notification).
@@ -130,6 +117,11 @@ pub fn sync_media_notification(
     }
     if let Some(payload) = &payload {
         payload.validate()?;
+        // Same stale-sync guard as the timer: never overwrite a
+        // background-applied media snapshot before JS drains the tap.
+        if !app.state::<PendingMediaActions>().is_empty() {
+            return Ok("pending-actions".into());
+        }
     }
     #[cfg(target_os = "android")]
     {
@@ -146,97 +138,43 @@ pub fn sync_media_notification(
 pub fn take_pending_media_notification_actions(
     app: AppHandle,
     window: tauri::WebviewWindow,
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<PendingAction>, String> {
     if !crate::main_window_only(window.label()) {
         return Err("Not available in this window.".into());
     }
-    Ok(app.state::<PendingMediaActions>().drain())
+    let actions = app.state::<PendingMediaActions>().drain();
+    #[cfg(target_os = "android")]
+    crate::focus_notification::android::acknowledge(&app, &actions);
+    Ok(actions)
 }
 
 #[cfg(target_os = "android")]
 mod android {
     use super::*;
     use crate::focus_notification::android as shared;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use tauri::Emitter;
-    use tauri_plugin_notification::{Action, ActionType, NotificationExt};
-
-    static ACTION_TYPES_REGISTERED: AtomicBool = AtomicBool::new(false);
-
-    fn action_types() -> Vec<ActionType> {
-        let button = |id: &str, title: &str| Action::builder(id, title).build();
-        let set = |id: &str, toggle_label: &str, skip: bool| {
-            let mut actions = Vec::new();
-            if skip {
-                actions.push(button("media-prev", "Previous"));
-            }
-            actions.push(button("media-toggle", toggle_label));
-            if skip {
-                actions.push(button("media-next", "Next"));
-            }
-            actions.push(button("media-stop", "Stop"));
-            ActionType::builder(id).actions(actions).build()
-        };
-        vec![
-            set("media-playing-skip", "Pause", true),
-            set("media-playing", "Pause", false),
-            set("media-paused-skip", "Play", true),
-            set("media-paused", "Play", false),
-        ]
-    }
-
-    fn ensure_action_types(app: &AppHandle) {
-        if ACTION_TYPES_REGISTERED.load(Ordering::Relaxed) {
-            return;
-        }
-        if app.notification().register_action_types(action_types()).is_ok() {
-            ACTION_TYPES_REGISTERED.store(true, Ordering::Relaxed);
-        }
-    }
-
-    pub fn setup(app: &AppHandle) {
-        ensure_action_types(app);
-        let handle = app.clone();
-        let _ = app.notification().on_action(move |performed| {
-            let action = performed.action_id().to_string();
-            // Timer actions and body taps belong to the focus module.
-            if !KNOWN_ACTIONS.contains(&action.as_str()) {
-                return;
-            }
-            handle.state::<PendingMediaActions>().push(&action);
-            let _ = handle.emit_to(tauri::EventTarget::window("main"), ACTION_EVENT, action);
-        });
-    }
+    use tauri_plugin_studyflow_service::{MediaSnapshot, StudyFlowServiceExt};
 
     pub fn sync(
         app: &AppHandle,
         payload: Option<&MediaNotificationPayload>,
     ) -> Result<String, String> {
         let Some(payload) = payload else {
-            shared::remove(app, NOTIFICATION_ID);
-            return Ok("removed".into());
+            return app.studyflow_service().sync_media(None);
         };
-        // Shared with the timer notification: one permission prompt max.
+        // Shared with the timer notification: one permission prompt max,
+        // requested on first play if no session asked yet.
         if !shared::ensure_permission(app) {
             return Ok("permission-denied".into());
         }
-        ensure_action_types(app);
-        shared::ensure_channel(
-            app,
-            CHANNEL_ID,
-            "Ambience & music",
-            "StudyFlow soundscape and music playback controls",
-        );
-        shared::post_ongoing(
-            app,
-            NOTIFICATION_ID,
-            CHANNEL_ID,
-            &payload.title,
-            &payload.body,
-            payload.action_type_id(),
-            None,
-        )?;
-        Ok("shown".into())
+        let snapshot = MediaSnapshot {
+            state: payload.state.clone(),
+            kind: payload.kind.clone(),
+            title: payload.title.clone(),
+            body: payload.body.clone(),
+            subtitle: payload.subtitle.clone(),
+            actions: payload.actions.clone(),
+        };
+        app.studyflow_service().sync_media(Some(&snapshot))
     }
 }
 
@@ -250,39 +188,57 @@ mod tests {
             kind: "music".into(),
             title: "Track".into(),
             body: "My music · Playing".into(),
+            subtitle: String::new(),
             actions: actions.into_iter().map(str::to_string).collect(),
         }
     }
 
-    #[test]
-    fn action_type_reflects_state_and_skip_availability() {
-        assert_eq!(
-            payload("playing", vec!["media-prev", "media-toggle", "media-next", "media-stop"])
-                .action_type_id(),
-            "media-playing-skip"
-        );
-        assert_eq!(
-            payload("paused", vec!["media-toggle", "media-stop"]).action_type_id(),
-            "media-paused"
-        );
+    fn pending(id: &str, action: &str) -> PendingAction {
+        PendingAction {
+            id: id.into(),
+            action: action.into(),
+            source: "notification".into(),
+            timestamp_ms: 1_800_000_000_000,
+            session_id: None,
+        }
     }
 
     #[test]
     fn invalid_payloads_are_rejected() {
-        assert!(payload("buffering", vec!["media-toggle", "media-stop"]).validate().is_err());
+        assert!(payload("buffering", vec!["media-toggle", "media-stop"])
+            .validate()
+            .is_err());
         // Toggle and stop are mandatory; foreign (timer) actions are not ours.
         assert!(payload("playing", vec!["media-next"]).validate().is_err());
-        assert!(payload("playing", vec!["pause", "media-stop"]).validate().is_err());
-        assert!(payload("playing", vec!["media-toggle", "media-stop"]).validate().is_ok());
+        assert!(payload("playing", vec!["pause", "media-stop"])
+            .validate()
+            .is_err());
+        assert!(payload("playing", vec!["media-toggle", "media-stop"])
+            .validate()
+            .is_ok());
+        assert!(payload(
+            "playing",
+            vec!["media-prev", "media-toggle", "media-next", "media-stop"]
+        )
+        .validate()
+        .is_ok());
     }
 
     #[test]
-    fn pending_queue_keeps_only_media_actions() {
+    fn pending_queue_keeps_only_media_actions_and_dedupes_by_id() {
         let queue = PendingMediaActions::default();
-        queue.push("media-next");
-        queue.push("pause");
-        queue.push("tap");
-        queue.push("media-stop");
-        assert_eq!(queue.drain(), vec!["media-next", "media-stop"]);
+        queue.push(pending("1", "media-next"));
+        queue.push(pending("1", "media-next"));
+        queue.push(pending("2", "pause"));
+        queue.push(pending("3", "tap"));
+        queue.push(pending("4", "media-stop"));
+        let drained = queue.drain();
+        assert_eq!(
+            drained
+                .iter()
+                .map(|a| a.action.as_str())
+                .collect::<Vec<_>>(),
+            vec!["media-next", "media-stop"]
+        );
     }
 }

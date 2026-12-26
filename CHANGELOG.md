@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — PR #24 Android background notification controls
+
+- Timer Pause/Resume/Finish/Cancel and media Play/Pause/Next/Previous/Stop now work from the notification shade **without opening the app**, via a new local foreground-service plugin (`crates/tauri-plugin-studyflow-service`): broadcast action receiver, persisted Kotlin snapshots, durable timestamped action queue, platform MediaSession, completion handling in the background (auto-restart rolls the shade into the next session). Shade Cancel discards directly without saving/confirmation (in-app discard keeps its confirmation). `tauri-plugin-notification` removed; desktop unchanged. Design/limits/Play notes: docs/ANDROID_FOCUS_NOTIFICATION.md.
+
 ## Unreleased — PR #24 Android media notification
 
 - Playing an ambience soundscape or My-music track on Android now posts a separate ongoing media notification (own id/channel, coexists with the timer notification; shared branding and one-time permission prompt): track/soundscape name, Playing/Paused state, Previous / Play-Pause / Next / Stop actions running the same in-app handlers; tap opens the Focus Room; Stop or leaving the Focus Room dismisses it. The player also feeds the Web MediaSession API (metadata/position/handlers) for lock-screen controls where the WebView supports it. Honest limit: media-style, not a true native MediaSession (that needs a custom Kotlin plugin + media foreground service) — see docs/ANDROID_FOCUS_NOTIFICATION.md.

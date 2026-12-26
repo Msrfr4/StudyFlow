@@ -36,6 +36,9 @@ test("soundscape shows profile name/subtitle and always can skip", () => {
   });
   assert.equal(payload.title, "Rain on glass");
   assert.match(payload.body, /Soft, steady rainfall · Playing/);
+  // Subtitle travels separately so the native service can rebuild the
+  // body when a background tap flips Playing/Paused.
+  assert.equal(payload.subtitle, "Soft, steady rainfall");
   assert.deepEqual(payload.actions, ["media-prev", "media-toggle", "media-next", "media-stop"]);
 });
 

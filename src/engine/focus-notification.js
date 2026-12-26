@@ -2,15 +2,32 @@
  * Pure logic for the Android ongoing focus-timer notification.
  *
  * The React timer stays the single source of truth; this module only
- * translates a focus snapshot into the payload the Rust/Android side
- * renders (title/body/chronometer/action set), and decides what a
- * notification action (Pause/Resume/Finish/Cancel/tap) is allowed to do
+ * translates a focus snapshot into the payload the native foreground
+ * service renders (title/body/chronometer/action set), and decides what
+ * a background action (Pause/Resume/Finish/Cancel/complete/tap) may do
  * to the current snapshot. Keeping both decisions pure makes the shade
  * behaviour testable without a device.
  */
 import { elapsedFocusSeconds, isFocusSessionComplete } from "./focus.js";
 
-export const FOCUS_NOTIFICATION_ACTIONS = ["pause", "resume", "finish", "cancel", "tap"];
+export const FOCUS_NOTIFICATION_ACTIONS = ["pause", "resume", "finish", "cancel", "complete", "tap"];
+
+/**
+ * Normalise a background action arriving from Rust. Current payloads
+ * are objects {id, action, source, timestampMs, sessionId}; plain
+ * strings (older builds) still work, with no timestamp/session.
+ */
+export function normalizeNotificationAction(input) {
+  if (typeof input === "string") return { action: input };
+  if (!input || typeof input !== "object" || typeof input.action !== "string") return null;
+  return {
+    id: typeof input.id === "string" ? input.id : undefined,
+    action: input.action,
+    source: typeof input.source === "string" ? input.source : undefined,
+    timestampMs: Number.isFinite(input.timestampMs) ? input.timestampMs : undefined,
+    sessionId: typeof input.sessionId === "string" ? input.sessionId : undefined,
+  };
+}
 
 const MODE_LABELS = {
   pomodoro: "Pomodoro",
@@ -58,7 +75,7 @@ function cleanTitle(value) {
  * The instants are derived from startedAt + recorded elapsed, so they
  * are stable across UI ticks and only change on start/pause/resume.
  */
-export function buildFocusNotificationPayload(focus, { taskTitle = "", now = Date.now() } = {}) {
+export function buildFocusNotificationPayload(focus, { taskTitle = "", now = Date.now(), autoRestart = false } = {}) {
   if (!focus || typeof focus !== "object") return null;
   const elapsed = elapsedFocusSeconds(focus, now);
   const begun = focus.running === true || elapsed > 0;
@@ -106,11 +123,17 @@ export function buildFocusNotificationPayload(focus, { taskTitle = "", now = Dat
     mode,
     elapsedSeconds: elapsed,
     remainingSeconds: remaining,
+    targetSeconds: target,
+    // Lets the native service roll the shade into the next session at
+    // zero while JS is backgrounded; JS still saves the completed one.
+    autoRestart: autoRestart === true,
+    sessionId: typeof focus.sessionId === "string" && focus.sessionId ? focus.sessionId : null,
     chronometerWhenMs,
     countDown,
     // Shade buttons per state. Cancel is always present while a session
-    // exists; it discards without saving (after the in-app confirmation
-    // the existing discard flow already requires for recorded time).
+    // exists; from the shade it discards directly without saving and
+    // without confirmation (Mohamed's decision for shade cancel; the
+    // in-app discard keeps its recorded-time confirmation).
     actions: state === "running"
       ? ["pause", "finish", "cancel"]
       : state === "paused"
@@ -120,17 +143,24 @@ export function buildFocusNotificationPayload(focus, { taskTitle = "", now = Dat
 }
 
 /**
- * Decide what a notification action may do to the current snapshot.
+ * Decide what a background action may do to the current snapshot.
  * Returns the handler name to run ("pause" | "resume" | "finish" |
- * "cancel" | "open") or null when the action no longer applies (stale
- * shade button after the session already changed in the app), so a late
- * tap can never pause/finish/discard the wrong session state.
+ * "cancel" | "complete" | "open") or null when the action no longer
+ * applies (stale shade button after the session already changed in the
+ * app), so a late tap can never pause/finish/discard the wrong state.
+ *
+ * `meta` is the normalised action object: when it carries the tap
+ * timestamp, the snapshot is judged as of the tap (a pause tapped
+ * before the target was reached still counts even if JS only wakes up
+ * after it), and a sessionId from a previous session is rejected.
  */
-export function decideFocusNotificationAction(action, focus, now = Date.now()) {
+export function decideFocusNotificationAction(action, focus, now = Date.now(), meta = {}) {
   if (action === "tap") return "open";
   if (!FOCUS_NOTIFICATION_ACTIONS.includes(action)) return null;
   if (!focus || typeof focus !== "object") return null;
-  const elapsed = elapsedFocusSeconds(focus, now);
+  if (meta.sessionId && focus.sessionId && meta.sessionId !== focus.sessionId) return null;
+  const at = Number.isFinite(meta.timestampMs) ? meta.timestampMs : now;
+  const elapsed = elapsedFocusSeconds(focus, at);
   const begun = focus.running === true || elapsed > 0;
   if (!begun) return null;
   const complete = isFocusSessionComplete({ ...focus, elapsedSeconds: elapsed });
@@ -143,6 +173,12 @@ export function decideFocusNotificationAction(action, focus, now = Date.now()) {
       return "finish";
     case "cancel":
       return "cancel";
+    case "complete":
+      // The service only enqueues this at the countdown end; accept it
+      // for a running (or just-completed) timed session of this id.
+      return focus.mode !== "flowtime" && (focus.running === true || complete)
+        ? "complete"
+        : null;
     default:
       return null;
   }

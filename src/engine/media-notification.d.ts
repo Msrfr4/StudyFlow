@@ -5,6 +5,7 @@ export interface MediaNotificationPayload {
   kind: "music" | "soundscape";
   title: string;
   body: string;
+  subtitle: string;
   actions: string[];
 }
 

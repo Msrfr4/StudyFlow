@@ -646,18 +646,21 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_opener::init());
-    // Android only: ongoing focus-timer shade notification. The plugin
-    // is not linked on desktop, and no frontend capability is granted
-    // for it — Rust commands in focus_notification.rs drive it.
+    // Android only: foreground service owning the focus-timer + media
+    // shade notifications (background Pause/Resume/Finish/Cancel and
+    // media controls). The plugin is not linked on desktop, and no
+    // frontend capability is granted for it — Rust commands in
+    // focus_notification.rs / media_notification.rs drive it.
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(tauri_plugin_notification::init());
+    let builder = builder.plugin(tauri_plugin_studyflow_service::init());
     builder
         .manage(Mutex::new(MiniShared::default()))
         .manage(focus_notification::PendingFocusActions::default())
         .manage(media_notification::PendingMediaActions::default())
         .setup(|app| {
+            // Registers the single background-action listener routing
+            // focus + media shade actions to their pending queues.
             focus_notification::setup(app.handle());
-            media_notification::setup(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {

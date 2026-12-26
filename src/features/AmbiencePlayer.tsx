@@ -541,18 +541,26 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
       next: () => undefined, prev: () => undefined,
     });
   }, []);
-  // Shade actions run the same handlers as the in-app controls.
+  // Background actions (shade buttons / MediaSession) run the same
+  // handlers as the in-app controls, without opening the app; the
+  // native snapshot already flipped Playing/Paused at tap time.
   useEffect(() => {
     let cancelled = false;
     let unlisten: (() => void) | undefined;
+    const seenIds = new Set<string>();
     let lastAction = "";
     let lastActionAt = 0;
-    const handle = (action: string) => {
-      const at = Date.now();
-      if (action === lastAction && at - lastActionAt < 1500) return;
-      lastAction = action;
-      lastActionAt = at;
-      const decision = decideMediaNotificationAction(action, { active: mediaActiveRef.current });
+    const handle = (meta: { id?: string; action: string }) => {
+      if (meta.id) {
+        if (seenIds.has(meta.id)) return;
+        seenIds.add(meta.id);
+      } else {
+        const at = Date.now();
+        if (meta.action === lastAction && at - lastActionAt < 1500) return;
+        lastAction = meta.action;
+        lastActionAt = at;
+      }
+      const decision = decideMediaNotificationAction(meta.action, { active: mediaActiveRef.current });
       const handlers = mediaHandlersRef.current;
       if (decision === "toggle") handlers.toggleNowPlaying();
       else if (decision === "stop") handlers.stopPlayback();

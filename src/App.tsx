@@ -24,7 +24,7 @@ import {
   saveSubject, saveTask, saveExamTopic, saveSubtask, setSetting, setTaskStatus, toggleExamTopic, toggleSubtask, saveStudyDayMarker, deleteStudyDayMarker,
 } from "./lib/db";
 import { buildAvailability, generateStudyPlan, generateStudyWeek } from "./engine/scheduler.js";
-import { buildAutoRestartedFocusState, checkpointFocusState, ensureFocusSessionId, focusPrimaryAction, isFocusSessionComplete, pausedFocusReplacementConfirmation, focusSessionUnchanged, recoverFocusState, shouldAutoRestartFocus, FOCUS_DURATION_PRESETS, isPresetDurationMinutes, validateCustomDurationMinutes } from "./engine/focus.js";
+import { buildAutoRestartedFocusState, checkpointFocusState, elapsedFocusSeconds, ensureFocusSessionId, focusPrimaryAction, isFocusSessionComplete, pausedFocusReplacementConfirmation, focusSessionUnchanged, recoverFocusState, shouldAutoRestartFocus, FOCUS_DURATION_PRESETS, isPresetDurationMinutes, validateCustomDurationMinutes } from "./engine/focus.js";
 import { flowtimeBreakSuggestionMinutes } from "./engine/flowtime.js";
 import { buildFocusNotificationPayload, decideFocusNotificationAction } from "./engine/focus-notification.js";
 import { listenFocusNotificationActions, syncFocusNotification, takePendingFocusNotificationActions } from "./lib/focus-notification";
@@ -382,16 +382,20 @@ export default function App() {
     if(enabled)enableTimerAudio();
   }
   function startFocus(){enableTimerAudio();setBreakSuggestion(null);setFocus(current=>({...current,running:true,startedAt:Date.now(),firstStartedAt:current.firstStartedAt||Date.now(),sessionId:current.sessionId||crypto.randomUUID(),needsRecovery:false}));}
-  function pauseFocus(){setFocus(current=>({...current,elapsedSeconds:focusElapsed,running:false,startedAt:null}));}
-  function resumeFocus(){enableTimerAudio();setBreakSuggestion(null);setFocus(current=>({...current,running:true,startedAt:Date.now(),firstStartedAt:current.firstStartedAt||Date.now(),sessionId:current.sessionId||crypto.randomUUID(),needsRecovery:false}));}
-  async function finishFocus(options:{autoRestart?:boolean}={}){
+  // atMs is the shade-tap timestamp for background actions: pause
+  // freezes elapsed at the tap, resume anchors startedAt at the tap,
+  // so time between tap and JS delivery is never credited/lost.
+  function pauseFocus(atMs?:number){const at=typeof atMs==="number"&&Number.isFinite(atMs)?atMs:Date.now();setFocus(current=>({...current,elapsedSeconds:elapsedFocusSeconds(current,at),running:false,startedAt:null}));}
+  function resumeFocus(atMs?:number){const at=typeof atMs==="number"&&Number.isFinite(atMs)?atMs:Date.now();enableTimerAudio();setBreakSuggestion(null);setFocus(current=>({...current,running:true,startedAt:at,firstStartedAt:current.firstStartedAt||at,sessionId:current.sessionId||crypto.randomUUID(),needsRecovery:false}));}
+  async function finishFocus(options:{autoRestart?:boolean;atMs?:number}={}){
     // Synchronous guard, set before any await: a double-click (or a second
     // Finish button) can never start a second save of the same session.
     if(finishInFlightRef.current)return;
     finishInFlightRef.current=true;
     setFinishingFocus(true);
     try{
-      const elapsed=focusElapsed;
+      const atMs=typeof options.atMs==="number"&&Number.isFinite(options.atMs)?options.atMs:Date.now();
+      const elapsed=elapsedFocusSeconds(focus,atMs);
       if(elapsed<10){setBreakSuggestion(null);setFocus({...focus,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null,sessionId:null,needsRecovery:false});return;}
       // Stable id for this logical session; minted+stored first if somehow
       // missing so a retry after a save failure reuses the same id and the
@@ -400,7 +404,7 @@ export default function App() {
       if(!focus.sessionId)setFocus(current=>current.sessionId?current:{...current,sessionId});
       const task=tasks.find(t=>t.id===focus.taskId);
       const suggestedBreak=focus.mode==="flowtime"?flowtimeBreakSuggestionMinutes(elapsed):0;
-      const session:Partial<FocusSession> & Pick<FocusSession,"started_at"|"elapsed_seconds">={id:sessionId,task_id:focus.taskId||null,subject_id:task?.subject_id||null,mode:focus.mode,target_minutes:focus.mode==="flowtime"?0:Math.round(focus.targetSeconds/60),started_at:new Date(focus.firstStartedAt||Date.now()-elapsed*1000).toISOString(),ended_at:new Date().toISOString(),elapsed_seconds:elapsed,status:"completed"};
+      const session:Partial<FocusSession> & Pick<FocusSession,"started_at"|"elapsed_seconds">={id:sessionId,task_id:focus.taskId||null,subject_id:task?.subject_id||null,mode:focus.mode,target_minutes:focus.mode==="flowtime"?0:Math.round(focus.targetSeconds/60),started_at:new Date(focus.firstStartedAt||atMs-elapsed*1000).toISOString(),ended_at:new Date(atMs).toISOString(),elapsed_seconds:elapsed,status:"completed"};
       try{
         await saveFocusSession(session);
       }catch(e){
@@ -412,7 +416,7 @@ export default function App() {
         // Completed session saved exactly once above; begin the next one
         // immediately with the same task/mode/duration and a NEW session id.
         setBreakSuggestion(null);
-        setFocus(buildAutoRestartedFocusState(focus,{now:Date.now(),sessionId:crypto.randomUUID()}));
+        setFocus(buildAutoRestartedFocusState(focus,{now:atMs,sessionId:crypto.randomUUID()}));
       }else{
         setBreakSuggestion(suggestedBreak?{minutes:suggestedBreak,elapsedSeconds:elapsed}:null);
         setFocus({taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null,sessionId:null});
@@ -432,7 +436,10 @@ export default function App() {
     setBreakSuggestion(null);
     setFocus({taskId:"",mode:"short",targetSeconds:Math.max(1,minutes)*60,elapsedSeconds:0,running:true,startedAt,firstStartedAt:startedAt,sessionId:crypto.randomUUID()});
   }
-  async function discardFocus(){if(finishInFlightRef.current)return;if(!await confirmReplaceFocusSession("Discarding this session"))return;setBreakSuggestion(null);setFocus({taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null,sessionId:null});}
+  // Shade Cancel passes skipConfirmation: it discards directly without
+  // saving (Mohamed's explicit decision for the shade). The in-app
+  // discard button keeps the recorded-time confirmation.
+  async function discardFocus(options?:{skipConfirmation?:boolean}){if(finishInFlightRef.current)return;if(options?.skipConfirmation!==true&&!await confirmReplaceFocusSession("Discarding this session"))return;setBreakSuggestion(null);setFocus({taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null,sessionId:null});}
 
   // Android ongoing shade notification mirrors the focus session
   // (start/pause/resume/complete/auto-restart/finish/discard all flow
@@ -442,34 +449,52 @@ export default function App() {
   // not re-post it.
   const focusTaskTitle=tasks.find(t=>t.id===focus.taskId)?.title||"";
   useEffect(()=>{
-    void syncFocusNotification(buildFocusNotificationPayload(focus,{taskTitle:focusTaskTitle}));
-  },[focus,focusTaskTitle]);
-  // Shade actions (Pause/Resume/Finish/Cancel/tap) bring the app to the
-  // foreground and land here. They run the exact same handlers as the
-  // Focus Room buttons — Cancel goes through discardFocus(), so the
-  // recorded-time confirmation rule is preserved and nothing is saved.
-  // Latest handlers via ref so the listener subscribes only once.
-  const focusNotificationHandlersRef=useRef({pauseFocus,resumeFocus,finishFocus,discardFocus});
-  focusNotificationHandlersRef.current={pauseFocus,resumeFocus,finishFocus,discardFocus};
+    void syncFocusNotification(buildFocusNotificationPayload(focus,{taskTitle:focusTaskTitle,autoRestart:autoRestartFocus}));
+  },[focus,focusTaskTitle,autoRestartFocus]);
+  // Background actions (Pause/Resume/Finish/Cancel/complete/tap) are
+  // applied natively to the shade snapshot the moment they are tapped,
+  // without opening the app; they land here (live event or startup
+  // drain) with their tap timestamp and are applied to the real timer
+  // as of that instant. Shade Cancel discards directly, no save, no
+  // confirmation; in-app discard keeps its confirmation. Latest
+  // handlers via ref so the listener subscribes only once.
+  function completeFocusFromNotification(atMs?:number){
+    const at=typeof atMs==="number"&&Number.isFinite(atMs)?atMs:Date.now();
+    const alertKey=focusRef.current.sessionId||focusRef.current.firstStartedAt||focusRef.current.startedAt;
+    if(alertedFocusSessionRef.current!==alertKey){alertedFocusSessionRef.current=alertKey;ringTimerAlert();}
+    if(shouldAutoRestartFocus({...focusRef.current,elapsedSeconds:focusRef.current.targetSeconds},autoRestartFocusRef.current)){
+      if(autoRestartHandledRef.current===alertKey)return;
+      autoRestartHandledRef.current=alertKey;
+      // Save the completed session exactly once, then start the next
+      // one anchored at the completion instant the service reported.
+      void finishFocus({autoRestart:true,atMs:at});
+    }else{
+      setFocus(current=>({...current,elapsedSeconds:current.targetSeconds,running:false,startedAt:null}));
+    }
+  }
+  const autoRestartFocusRef=useRef(autoRestartFocus);
+  autoRestartFocusRef.current=autoRestartFocus;
+  const focusNotificationHandlersRef=useRef({pauseFocus,resumeFocus,finishFocus,discardFocus,completeFocusFromNotification});
+  focusNotificationHandlersRef.current={pauseFocus,resumeFocus,finishFocus,discardFocus,completeFocusFromNotification};
   useEffect(()=>{
     let cancelled=false;
     let unlisten:(()=>void)|undefined;
+    const seenIds=new Set<string>();
     let lastAction="";let lastActionAt=0;
-    const handle=(action:string)=>{
-      // The same tap can arrive twice (live event + startup queue
-      // drain); identical actions inside 1.5s are one tap. The pure
-      // decider also rejects actions that no longer fit the snapshot.
-      const at=Date.now();
-      if(action===lastAction&&at-lastActionAt<1500)return;
-      lastAction=action;lastActionAt=at;
+    const handle=(meta:{id?:string;action:string;timestampMs?:number;sessionId?:string;source?:string})=>{
+      // The same tap can arrive twice (live event + queue flush/drain);
+      // ids dedupe exactly, the 1.5s window covers legacy string taps.
+      if(meta.id){if(seenIds.has(meta.id))return;seenIds.add(meta.id);}
+      else{const at=Date.now();if(meta.action===lastAction&&at-lastActionAt<1500)return;lastAction=meta.action;lastActionAt=at;}
       const snapshot={...focusRef.current,elapsedSeconds:focusElapsedRef.current};
-      const decision=decideFocusNotificationAction(action,snapshot);
+      const decision=decideFocusNotificationAction(meta.action,snapshot,Date.now(),meta);
       const handlers=focusNotificationHandlersRef.current;
-      if(decision==="open"||decision==="cancel")setPage("focus");
-      if(decision==="pause")handlers.pauseFocus();
-      else if(decision==="resume")handlers.resumeFocus();
-      else if(decision==="finish")void handlers.finishFocus();
-      else if(decision==="cancel")void handlers.discardFocus();
+      if(decision==="open")setPage("focus");
+      else if(decision==="pause")handlers.pauseFocus(meta.timestampMs);
+      else if(decision==="resume")handlers.resumeFocus(meta.timestampMs);
+      else if(decision==="finish")void handlers.finishFocus({atMs:meta.timestampMs});
+      else if(decision==="cancel")void handlers.discardFocus({skipConfirmation:true});
+      else if(decision==="complete")handlers.completeFocusFromNotification(meta.timestampMs);
     };
     void (async()=>{
       unlisten=await listenFocusNotificationActions(action=>{

@@ -1,21 +1,22 @@
 import type { MediaNotificationPayload } from "../engine/media-notification.js";
-import { isAndroidApp } from "./focus-notification";
+import { normalizeNotificationAction } from "../engine/focus-notification.js";
+import { isAndroidApp, type NotificationAction } from "./focus-notification";
 
 /**
  * Bridge to the Android media notification for ambience/music.
  *
  * Two layers, both Android-only (desktop is a no-op):
- * 1. A native ongoing shade notification via Rust
- *    (src-tauri/src/media_notification.rs, separate id/channel from the
- *    focus-timer notification) with Prev / Play-Pause / Next / Stop.
- *    This is the guaranteed shade presence.
+ * 1. A native ongoing shade notification via the local foreground
+ *    service (crates/tauri-plugin-studyflow-service, separate id/channel
+ *    from the focus-timer notification) with Prev / Play-Pause / Next /
+ *    Stop buttons that work WITHOUT opening the app, plus a platform
+ *    MediaSession for lock-screen/system controls. This is the
+ *    guaranteed shade presence.
  * 2. The Web MediaSession API (navigator.mediaSession) with metadata
  *    and the same handlers, so IF the Android WebView surfaces a system
- *    media session for web audio, the lock-screen/media controls show
- *    the track/soundscape with working controls too. WebView support
- *    for this varies; layer 1 does not depend on it. A true Android
- *    MediaSession/MediaStyle notification would need a custom native
- *    plugin + foreground service — see docs/ANDROID_FOCUS_NOTIFICATION.md.
+ *    media session for web audio, those controls work too. WebView
+ *    support varies; layer 1 does not depend on it.
+ *    See docs/ANDROID_FOCUS_NOTIFICATION.md.
  */
 
 let lastSignature: string | null = null;
@@ -35,25 +36,29 @@ export async function syncMediaNotification(
   }
 }
 
-export async function takePendingMediaNotificationActions(): Promise<string[]> {
+export async function takePendingMediaNotificationActions(): Promise<NotificationAction[]> {
   if (!isAndroidApp()) return [];
   try {
     const { invoke } = await import("@tauri-apps/api/core");
-    const actions = await invoke<string[]>("take_pending_media_notification_actions");
-    return Array.isArray(actions) ? actions.filter(a => typeof a === "string") : [];
+    const actions = await invoke<unknown[]>("take_pending_media_notification_actions");
+    if (!Array.isArray(actions)) return [];
+    return actions
+      .map(normalizeNotificationAction)
+      .filter((action): action is NotificationAction => action !== null);
   } catch {
     return [];
   }
 }
 
 export async function listenMediaNotificationActions(
-  handler: (action: string) => void,
+  handler: (action: NotificationAction) => void,
 ): Promise<() => void> {
   if (!isAndroidApp()) return () => undefined;
   try {
     const { listen } = await import("@tauri-apps/api/event");
-    return await listen<string>("media-notification-action", event => {
-      if (typeof event.payload === "string") handler(event.payload);
+    return await listen<unknown>("media-notification-action", event => {
+      const action = normalizeNotificationAction(event.payload);
+      if (action) handler(action);
     });
   } catch {
     return () => undefined;
