@@ -1123,9 +1123,13 @@ button{transition:transform .16s ease,background .18s ease,border-color .18s eas
 @media(prefers-reduced-motion:reduce){.date-picker-popover{animation:none}}
 
 /* Native mini windows (desktop picture-in-picture) */
-html[data-mini-window] body{margin:0;background:transparent;overflow:hidden}
-.mini-window{width:100vw;height:100vh;box-sizing:border-box;background:var(--surface);color:var(--text);font-family:var(--font-body,system-ui,sans-serif)}
-.mini-window-timer{border-radius:50%;border:1px solid var(--border-strong,var(--border));display:grid;place-items:center;position:relative;cursor:grab;user-select:none}
+html[data-mini-window],html[data-mini-window] body,html[data-mini-window] #root{margin:0;min-width:0;background:transparent;overflow:hidden}
+.mini-window{width:100vw;height:100vh;box-sizing:border-box;background:transparent;color:var(--text);font-family:var(--font-body,system-ui,sans-serif)}
+.mini-window-timer{display:grid;place-items:center;position:relative;cursor:grab;user-select:none;background:transparent;border:0;box-shadow:none}
+.mini-window-timer:before{content:"";position:absolute;inset:6px;border-radius:50%;background:var(--surface);border:1px solid var(--border-strong,var(--border));box-shadow:0 18px 45px rgba(0,0,0,.35)}
+.mini-window-timer .mini-timer-stage{position:relative;z-index:1}
+.mini-window-timer .mini-widget-close{top:16px;right:16px;z-index:2}
+.mini-window-translator{background:var(--surface)}
 .mini-window-timer:active{cursor:grabbing}
 .mini-window-translator{border-radius:18px;border:1px solid var(--border-strong,var(--border));padding:0 14px 14px;overflow:auto}
 .mini-window-translator .focus-translator{border:0;margin:0;padding:0}

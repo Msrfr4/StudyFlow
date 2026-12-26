@@ -340,6 +340,11 @@ fn build_mini_window(app: &AppHandle, label: &str) -> Result<(), String> {
         .inner_size(width, height)
         .position(x, y)
         .decorations(false)
+        // Transparent + no native shadow: the timer renders as a pure
+        // circle (and the translator keeps clean rounded corners) with
+        // no square window backdrop or square shadow outline on Windows.
+        .transparent(true)
+        .shadow(false)
         .always_on_top(true)
         .skip_taskbar(true)
         .resizable(false)
