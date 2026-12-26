@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ElementType, FormEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import DateField from "./features/DateField";
+import { STUDYFLOW_LOGO } from "./assets/logo";
 import { ConfirmHost, alertDialog, confirmDialog } from "./features/ConfirmDialog";
 import { defaultDueDateKey } from "./engine/date-picker.js";
 import { AIChatPage, FocusTranslator, GeminiSettings } from "./features/StudyAI";
@@ -388,13 +389,13 @@ export default function App() {
     catch(e){void alertDialog(e instanceof Error?e.message:String(e));}
   }
 
-  if(loading)return <div className="boot-screen"><div className="brand-mark large">S</div><div className="boot-title">StudyFlow</div><div className="boot-subtitle">Preparing your workspace</div><div className="loader-line"><span/></div></div>;
-  if(error)return <div className="fatal-screen"><div className="brand-mark large">S</div><h1>StudyFlow couldn't open its workspace</h1><p>{error}</p><p className="muted">The local database could not be initialized. Check the application installation and restart.</p><button className="button primary" onClick={()=>window.location.reload()}>Try again</button></div>;
+  if(loading)return <div className="boot-screen"><img className="brand-mark large" src={STUDYFLOW_LOGO} alt="StudyFlow logo"/><div className="boot-title">StudyFlow</div><div className="boot-subtitle">Preparing your workspace</div><div className="loader-line"><span/></div></div>;
+  if(error)return <div className="fatal-screen"><img className="brand-mark large" src={STUDYFLOW_LOGO} alt="StudyFlow logo"/><h1>StudyFlow couldn't open its workspace</h1><p>{error}</p><p className="muted">The local database could not be initialized. Check the application installation and restart.</p><button className="button primary" onClick={()=>window.location.reload()}>Try again</button></div>;
 
   return <div className={`app-shell ${focusMinimal?"minimal-focus-shell":""} ${sidebarCollapsed?"sidebar-collapsed":""}`}>
     <ConfirmHost/>
     <aside className="sidebar">
-      <div className="brand"><div className="brand-mark">S</div><div><strong>StudyFlow</strong><span>YOUR STUDY SPACE</span></div></div>
+      <div className="brand"><img className="brand-mark" src={STUDYFLOW_LOGO} alt="StudyFlow logo"/><div><strong>StudyFlow</strong><span>YOUR STUDY SPACE</span></div></div>
       <div className="workspace-switch" aria-label="Local workspace"><div className="workspace-avatar">S</div><div className="workspace-copy"><strong>My workspace</strong><span>Stored on this device</span></div><ChevronDown size={15}/></div>
       { ["Workspace","Academic","Productivity"].map(group=><div className="nav-group" key={group}><div className="nav-label">{group}</div>{NAV.filter(item=>item.group===group).map(item=>{const Icon=item.icon;return <button key={item.id} title={item.label} aria-label={item.label} className={`nav-item ${page===item.id?"active":""}`} onClick={()=>setPage(item.id as Page)}><Icon size={17}/><span>{item.label}</span>{item.id==="tasks"&&currentTasks.length>0&&<small>{currentTasks.length}</small>}</button>;})}</div>) }
       <div className="sidebar-spacer"/>
@@ -704,7 +705,7 @@ function FocusPage({focus,remaining,tasks,sessions,todaySeconds,todaySessionCoun
    catch(error){setResumeError(error instanceof Error?error.message:"Could not save this stopping point.");}
    finally{setResumeSaving(false);}
  }
- return <>{minimalMode?<div className="focus-minimal-heading"><div className="focus-minimal-brand"><span className="focus-minimal-mark">S</span><div><strong>StudyFlow</strong><span>MINIMAL FOCUS</span></div></div><span className="focus-heading-actions"><button type="button" className="button secondary small" onClick={toggleMini} aria-pressed={nativeMiniOpen||miniTimerOpen||miniTranslatorOpen}><PictureInPicture2 size={15}/> Mini timer</button><button type="button" className="button secondary small" onClick={onToggleMinimal} aria-label="Exit minimal focus mode"><Minimize2 size={15}/> Exit focus <kbd>Esc</kbd></button></span></div>:<PageHeading eyebrow="MAKE SPACE TO THINK" title="Focus room" description="A calmer place to do meaningful work. Choose your rhythm, set the atmosphere, and begin." action={<span className="focus-heading-actions"><button type="button" className="button secondary small" onClick={toggleMini} aria-pressed={nativeMiniOpen||miniTimerOpen||miniTranslatorOpen}><PictureInPicture2 size={15}/> Mini timer</button><button type="button" className="button secondary small" onClick={onToggleMinimal} aria-pressed={minimalMode}><Maximize2 size={15}/> Minimal focus</button></span>}/>}
+ return <>{minimalMode?<div className="focus-minimal-heading"><div className="focus-minimal-brand"><img className="focus-minimal-mark" src={STUDYFLOW_LOGO} alt="StudyFlow logo"/><div><strong>StudyFlow</strong><span>MINIMAL FOCUS</span></div></div><span className="focus-heading-actions"><button type="button" className="button secondary small" onClick={toggleMini} aria-pressed={nativeMiniOpen||miniTimerOpen||miniTranslatorOpen}><PictureInPicture2 size={15}/> Mini timer</button><button type="button" className="button secondary small" onClick={onToggleMinimal} aria-label="Exit minimal focus mode"><Minimize2 size={15}/> Exit focus <kbd>Esc</kbd></button></span></div>:<PageHeading eyebrow="MAKE SPACE TO THINK" title="Focus room" description="A calmer place to do meaningful work. Choose your rhythm, set the atmosphere, and begin." action={<span className="focus-heading-actions"><button type="button" className="button secondary small" onClick={toggleMini} aria-pressed={nativeMiniOpen||miniTimerOpen||miniTranslatorOpen}><PictureInPicture2 size={15}/> Mini timer</button><button type="button" className="button secondary small" onClick={onToggleMinimal} aria-pressed={minimalMode}><Maximize2 size={15}/> Minimal focus</button></span>}/>}
   <div className="focus-layout"><section className={`focus-console ${focus.running?"focus-active":""} ${soundOn?"sound-active":""}`}>
    {!minimalMode&&<div className="focus-room-topline"><span><span className={`focus-live-dot ${focus.running?"live":""}`}/>{focus.running?"SESSION IN PROGRESS":"YOUR PERSONAL FOCUS SPACE"}</span><span>{soundOn?"AMBIENCE ON":"QUIET MODE"}</span></div>}
    {!minimalMode&&<div className="focus-mode-switch" role="group" aria-label="Session mode">{[{id:"pomodoro",label:"Pomodoro"},{id:"deep",label:"Deep work"},{id:"flowtime",label:"Flowtime"},{id:"short",label:"Short break"},{id:"long",label:"Long break"}].map(m=><button key={m.id} className={focus.mode===m.id?"selected":""} onClick={()=>onMode(m.id)} disabled={focus.running||focus.elapsedSeconds>0}>{m.label}</button>)}</div>}

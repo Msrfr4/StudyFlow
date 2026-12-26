@@ -4,6 +4,13 @@ import App from "./App";
 import { MiniTimerWindow, MiniTranslatorWindow } from "./features/MiniWindows";
 import "./styles/app.css";
 import "./styles/mobile.css";
+import { STUDYFLOW_LOGO } from "./assets/logo";
+
+const favicon = document.createElement("link");
+favicon.rel = "icon";
+favicon.type = "image/png";
+favicon.href = STUDYFLOW_LOGO;
+document.head.appendChild(favicon);
 
 // Native mini windows load the same bundle with ?mini=timer|translator and
 // render only that widget, so they stay floating when the main window is

@@ -1177,3 +1177,7 @@ html[data-mini-window],html[data-mini-window] body,html[data-mini-window] #root{
 @keyframes confirm-pop{from{opacity:0;transform:translateY(8px) scale(.98)}}
 @media(max-width:720px){.confirm-backdrop{align-items:end;padding:0}.confirm-card{width:100%;border-radius:22px 22px 0 0;padding:24px 20px calc(20px + env(safe-area-inset-bottom))}.confirm-actions .button{flex:1;min-height:48px}}
 @media(prefers-reduced-motion:reduce){.confirm-backdrop,.confirm-card{animation:none}}
+
+/* StudyFlow logo image (replaces the old "S" tile) */
+img.brand-mark{object-fit:cover;background:none;padding:0}
+img.focus-minimal-mark{object-fit:cover;background:none;padding:0}
