@@ -28,6 +28,21 @@ fn json_to_sql(value: &Value) -> Result<SqlValue, String> {
 }
 
 
+// Custom commands are reachable from every webview, so each one checks the
+// calling window's label. The main window owns the database, the plan, the
+// focus save, the mini-window toggle, and the Gemini session write; the
+// mini windows only get what they render with. Capabilities are also split
+// per window (capabilities/default.json = main, mini.json = minis, no SQL),
+// but label checks hold even if a capability is loosened later.
+fn main_window_only(label: &str) -> bool { label == "main" }
+fn mini_timer_read_allowed(label: &str) -> bool { matches!(label, "main" | "mini-timer") }
+fn close_mini_allowed(caller: &str, target: &str) -> bool {
+    matches!(target, "mini-timer" | "mini-translator") && (caller == "main" || caller == target)
+}
+fn require_main(window: &tauri::WebviewWindow) -> Result<(), String> {
+    if main_window_only(window.label()) { Ok(()) } else { Err("Not available in this window.".into()) }
+}
+
 #[derive(Deserialize)]
 struct PlanBlockInput {
     id: String,
@@ -43,7 +58,8 @@ struct PlanBlockInput {
 }
 
 #[tauri::command]
-fn apply_generated_plan(app: AppHandle, start_date: String, end_date: String, proposals: Vec<PlanBlockInput>, replace_block_ids: Option<Vec<String>>) -> Result<(), String> {
+fn apply_generated_plan(app: AppHandle, window: tauri::WebviewWindow, start_date: String, end_date: String, proposals: Vec<PlanBlockInput>, replace_block_ids: Option<Vec<String>>) -> Result<(), String> {
+    require_main(&window)?;
     let valid_shape = |value: &str| value.len() == 10 && value.chars().all(|c| c.is_ascii_digit() || c == '-');
     if !valid_shape(&start_date) || !valid_shape(&end_date) || start_date > end_date {
         return Err("The planning date range is invalid.".into());
@@ -53,6 +69,7 @@ fn apply_generated_plan(app: AppHandle, start_date: String, end_date: String, pr
     fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
     let mut connection = Connection::open(data_dir.join("studyflow.db")).map_err(|e| e.to_string())?;
     connection.pragma_update(None, "foreign_keys", "ON").map_err(|e| e.to_string())?;
+    connection.pragma_update(None, "busy_timeout", 5000).map_err(|e| e.to_string())?;
 
     let dates_are_real: i64 = connection.query_row(
         "SELECT CASE WHEN date(?1)=?1 AND date(?2)=?2 THEN 1 ELSE 0 END",
@@ -172,7 +189,8 @@ fn save_focus_session_in(connection: &mut Connection, input: &FocusSessionInput)
 }
 
 #[tauri::command]
-fn save_focus_session(app: AppHandle, id: String, task_id: Option<String>, subject_id: Option<String>, mode: String, target_minutes: i64, started_at: String, ended_at: Option<String>, elapsed_seconds: i64, status: String, notes: String) -> Result<bool, String> {
+fn save_focus_session(app: AppHandle, window: tauri::WebviewWindow, id: String, task_id: Option<String>, subject_id: Option<String>, mode: String, target_minutes: i64, started_at: String, ended_at: Option<String>, elapsed_seconds: i64, status: String, notes: String) -> Result<bool, String> {
+    require_main(&window)?;
     let data_dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
     fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
     let mut connection = Connection::open(data_dir.join("studyflow.db")).map_err(|e| e.to_string())?;
@@ -203,8 +221,55 @@ fn validated_restore_row<'a>(table: &str, allowed_columns: &[&'a str], record: &
     Ok(row)
 }
 
+/// Semantic settings validation, run before the database is opened so a
+/// corrupt backup can never commit and then brick the next boot
+/// (getSettings parses available_days, initializeDatabase requires
+/// onboarding_complete). The frontend sanitizes/defaults these values
+/// first; this is the defense-in-depth check for direct invokes.
+fn validate_backup_settings(tables: &serde_json::Map<String, Value>) -> Result<(), String> {
+    let rows = tables.get("settings").and_then(Value::as_array)
+        .ok_or("The backup is missing the settings table.")?;
+    let mut seen_onboarding = false;
+    for row in rows {
+        let object = row.as_object().ok_or("An invalid row was found in settings.")?;
+        let key = object.get("key").and_then(Value::as_str)
+            .filter(|key| !key.trim().is_empty())
+            .ok_or("A settings row in the backup is missing its key.")?;
+        let value = object.get("value").and_then(Value::as_str)
+            .ok_or_else(|| format!("The {key} setting in the backup is not a plain text value."))?;
+        match key {
+            "onboarding_complete" => {
+                seen_onboarding = true;
+                if !matches!(value, "true" | "false") {
+                    return Err("The onboarding_complete setting in the backup is invalid.".into());
+                }
+            }
+            "available_days" => {
+                let days: Vec<Value> = serde_json::from_str(value)
+                    .map_err(|_| "The available_days setting in the backup is not a valid day list.".to_string())?;
+                if !days.iter().all(|day| day.as_i64().is_some_and(|day| (0..=6).contains(&day))) {
+                    return Err("The available_days setting in the backup contains an invalid day.".into());
+                }
+            }
+            "daily_goal_minutes" | "preferred_session_minutes" | "short_break_minutes" | "long_break_minutes" => {
+                let number: f64 = value.parse()
+                    .map_err(|_| format!("The {key} setting in the backup is not a number."))?;
+                if !number.is_finite() || number <= 0.0 || number > 24.0 * 60.0 {
+                    return Err(format!("The {key} setting in the backup is out of range."));
+                }
+            }
+            _ => {}
+        }
+    }
+    if !seen_onboarding {
+        return Err("The backup is missing the onboarding_complete setting.".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
-fn restore_backup(app: AppHandle, backup_json: String) -> Result<(), String> {
+fn restore_backup(app: AppHandle, window: tauri::WebviewWindow, backup_json: String) -> Result<(), String> {
+    require_main(&window)?;
     let backup: Value = serde_json::from_str(&backup_json).map_err(|_| "The selected file is not valid JSON.".to_string())?;
     if backup.get("application").and_then(Value::as_str) != Some("StudyFlow")
         || backup.get("formatVersion").and_then(Value::as_i64) != Some(1) {
@@ -240,11 +305,14 @@ fn restore_backup(app: AppHandle, backup_json: String) -> Result<(), String> {
         }
     }
 
+    validate_backup_settings(tables)?;
+
     let data_dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
     fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
     let db_path = data_dir.join("studyflow.db");
     let mut connection = Connection::open(db_path).map_err(|e| e.to_string())?;
     connection.pragma_update(None, "foreign_keys", "ON").map_err(|e| e.to_string())?;
+    connection.pragma_update(None, "busy_timeout", 5000).map_err(|e| e.to_string())?;
     let transaction = connection.transaction().map_err(|e| e.to_string())?;
 
     for table in ["study_day_markers","brain_dump_items","task_resume_points","habit_logs","habits","focus_sessions","planned_blocks","calendar_events","exam_topics","exams","lectures","subtasks","tasks","subjects","settings"] {
@@ -360,19 +428,25 @@ fn get_ai_session(
 }
 
 #[tauri::command]
-fn set_mini_timer_state(app: AppHandle, state: State<'_, Mutex<MiniShared>>, payload: String) {
+fn set_mini_timer_state(app: AppHandle, window: tauri::WebviewWindow, state: State<'_, Mutex<MiniShared>>, payload: String) -> Result<(), String> {
+    require_main(&window)?;
     if payload.len() > 4096 {
-        return;
+        return Err("Timer state payload is too large.".into());
     }
     if let Ok(mut shared) = state.lock() {
         shared.timer = payload.clone();
     }
-    let _ = app.emit("mini-timer-state", payload);
+    // Targeted at the mini-timer only, never broadcast to other windows.
+    let _ = app.emit_to(tauri::EventTarget::window("mini-timer"), "mini-timer-state", payload);
+    Ok(())
 }
 
 #[tauri::command]
-fn get_mini_timer_state(state: State<'_, Mutex<MiniShared>>) -> String {
-    state.lock().map(|shared| shared.timer.clone()).unwrap_or_default()
+fn get_mini_timer_state(window: tauri::WebviewWindow, state: State<'_, Mutex<MiniShared>>) -> Result<String, String> {
+    if !mini_timer_read_allowed(window.label()) {
+        return Err("Not available in this window.".into());
+    }
+    Ok(state.lock().map(|shared| shared.timer.clone()).unwrap_or_default())
 }
 
 #[cfg(desktop)]
@@ -406,7 +480,8 @@ fn build_mini_window(app: &AppHandle, label: &str) -> Result<(), String> {
 /// Async because building a window from a synchronous command can deadlock
 /// on Windows.
 #[tauri::command]
-async fn toggle_mini_windows(app: AppHandle) -> Result<bool, String> {
+async fn toggle_mini_windows(app: AppHandle, window: tauri::WebviewWindow) -> Result<bool, String> {
+    require_main(&window)?;
     #[cfg(mobile)]
     {
         let _ = app;
@@ -432,9 +507,10 @@ async fn toggle_mini_windows(app: AppHandle) -> Result<bool, String> {
 }
 
 #[tauri::command]
-fn close_mini_window(app: AppHandle, label: String) -> Result<(), String> {
-    if !matches!(label.as_str(), "mini-timer" | "mini-translator") {
-        return Err("Unknown mini window.".into());
+fn close_mini_window(app: AppHandle, window: tauri::WebviewWindow, label: String) -> Result<(), String> {
+    // A mini window may close itself; only main may close the other one.
+    if !close_mini_allowed(window.label(), &label) {
+        return Err("Not available in this window.".into());
     }
     if let Some(window) = app.get_webview_window(&label) {
         window.close().map_err(|e| e.to_string())?;
@@ -479,6 +555,36 @@ pub fn run() {
         )
         .plugin(tauri_plugin_opener::init())
         .manage(Mutex::new(MiniShared::default()))
+        .on_window_event(|window, event| {
+            // Closing the main window must not leave always-on-top minis
+            // (or the in-memory Gemini key) behind. Destroyed is used so
+            // the cleanup also runs when the OS tears the window down.
+            if window.label() == "main"
+                && matches!(event, tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed)
+            {
+                if let Ok(mut shared) = window.state::<Mutex<MiniShared>>().lock() {
+                    shared.key.clear();
+                    shared.timer.clear();
+                    shared.ai_version = shared.ai_version.wrapping_add(1);
+                }
+                for label in ["mini-timer", "mini-translator"] {
+                    if let Some(mini) = window.app_handle().get_webview_window(label) {
+                        let _ = mini.close();
+                    }
+                }
+            }
+            // Keep the main window's toggle state honest when a mini is
+            // closed from its own close button.
+            if matches!(window.label(), "mini-timer" | "mini-translator")
+                && matches!(event, tauri::WindowEvent::Destroyed)
+            {
+                let _ = window.app_handle().emit_to(
+                    tauri::EventTarget::window("main"),
+                    "mini-window-closed",
+                    window.label().to_string(),
+                );
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             restore_backup,
             apply_generated_plan,
@@ -721,6 +827,64 @@ mod tests {
         assert_eq!(cleared.version, 3);
         assert!(cleared.key.is_empty());
         assert!(shared.ai_session().key.is_empty());
+    }
+
+    #[test]
+    fn command_label_gates() {
+        assert!(main_window_only("main"));
+        assert!(!main_window_only("mini-timer"));
+        assert!(!main_window_only("mini-translator"));
+        assert!(mini_timer_read_allowed("mini-timer"));
+        assert!(mini_timer_read_allowed("main"));
+        assert!(!mini_timer_read_allowed("mini-translator"));
+        assert!(close_mini_allowed("mini-timer", "mini-timer"));
+        assert!(close_mini_allowed("main", "mini-translator"));
+        assert!(!close_mini_allowed("mini-timer", "mini-translator"));
+        assert!(!close_mini_allowed("mini-translator", "main"));
+        assert!(!close_mini_allowed("main", "main"));
+    }
+
+    fn settings_tables(rows: Value) -> serde_json::Map<String, Value> {
+        let mut tables = serde_json::Map::new();
+        tables.insert("settings".into(), rows);
+        tables
+    }
+
+    #[test]
+    fn backup_settings_validation() {
+        let good = json!([
+            {"key": "onboarding_complete", "value": "true"},
+            {"key": "available_days", "value": "[1,2,3]"},
+            {"key": "daily_goal_minutes", "value": "180"},
+            {"key": "future_setting", "value": "anything"}
+        ]);
+        assert!(validate_backup_settings(&settings_tables(good)).is_ok());
+        // Missing onboarding_complete would brick initializeDatabase.
+        assert!(validate_backup_settings(&settings_tables(json!([
+            {"key": "available_days", "value": "[1]"}
+        ]))).is_err());
+        assert!(validate_backup_settings(&settings_tables(json!([
+            {"key": "onboarding_complete", "value": "yes"}
+        ]))).is_err());
+        assert!(validate_backup_settings(&settings_tables(json!([
+            {"key": "onboarding_complete", "value": "false"},
+            {"key": "available_days", "value": "not-json"}
+        ]))).is_err());
+        assert!(validate_backup_settings(&settings_tables(json!([
+            {"key": "onboarding_complete", "value": "false"},
+            {"key": "available_days", "value": "[1,9]"}
+        ]))).is_err());
+        assert!(validate_backup_settings(&settings_tables(json!([
+            {"key": "onboarding_complete", "value": "false"},
+            {"key": "daily_goal_minutes", "value": "abc"}
+        ]))).is_err());
+        assert!(validate_backup_settings(&settings_tables(json!([
+            {"key": "onboarding_complete", "value": "false"},
+            {"key": "daily_goal_minutes", "value": "-5"}
+        ]))).is_err());
+        assert!(validate_backup_settings(&settings_tables(json!([
+            {"key": "onboarding_complete", "value": true}
+        ]))).is_err());
     }
 
     #[test]

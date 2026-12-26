@@ -97,6 +97,28 @@ export function pausedFocusReplacementConfirmation(state, action) {
 }
 
 /**
+ * Identity check for the confirm-then-replace race: the session the user
+ * confirmed replacing must still be the current one when the dialog
+ * resolves. A running session's elapsed grows while the dialog is open,
+ * so elapsed is only compared for paused sessions; identity is the
+ * session id (falling back to firstStartedAt for legacy state). Any
+ * change — finished, discarded, restarted, or a different session —
+ * aborts the replace instead of discarding a session the user never
+ * agreed to lose.
+ */
+export function focusSessionUnchanged(before, after) {
+  if (!before || !after) return false;
+  const beforeId = before.sessionId || before.firstStartedAt || null;
+  const afterId = after.sessionId || after.firstStartedAt || null;
+  if (!beforeId || beforeId !== afterId) return false;
+  if (before.mode !== after.mode) return false;
+  if (!before.running && !after.running) {
+    return Math.floor(Number(before.elapsedSeconds || 0)) === Math.floor(Number(after.elapsedSeconds || 0));
+  }
+  return true;
+}
+
+/**
  * A timed session is complete once its recorded elapsed time reaches the
  * target. Flowtime has no target, so it is never "complete" — it only ends
  * when the user finishes it. In the complete state Finish is the primary

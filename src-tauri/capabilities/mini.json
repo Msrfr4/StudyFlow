@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "mini",
+  "description": "Mini timer/translator windows: no SQL, no database access",
+  "windows": [
+    "mini-timer",
+    "mini-translator"
+  ],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-close",
+    "core:event:allow-listen"
+  ]
+}

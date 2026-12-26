@@ -143,13 +143,26 @@ export function probeDuration(blob: Blob): Promise<number | null> {
 }
 
 export async function listTracks(): Promise<MusicTrackMeta[]> {
-  const records = await withStore("readonly", (store) =>
-    requestToPromise(store.getAll() as IDBRequest<MusicTrackRecord[]>),
-  );
-  return records
-    .slice()
-    .sort((a, b) => a.addedAt - b.addedAt || a.title.localeCompare(b.title))
-    .map(toMeta);
+  // Cursor walk, collecting metadata only: getAll() would materialize every
+  // audio Blob in the library at once just to render titles. The cursor
+  // still deserializes one record at a time, but each Blob is dropped
+  // immediately instead of the whole library living in memory.
+  const db = await openDatabase();
+  const metas = await new Promise<MusicTrackMeta[]>((resolve, reject) => {
+    const collected: MusicTrackMeta[] = [];
+    const transaction = db.transaction(STORE, "readonly");
+    transaction.onerror = () => reject(transaction.error ?? new Error("Music storage transaction failed."));
+    transaction.onabort = () => reject(transaction.error ?? new Error("Music storage transaction was aborted."));
+    const request = transaction.objectStore(STORE).openCursor();
+    request.onerror = () => reject(request.error ?? new Error("Music storage request failed."));
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) { resolve(collected); return; }
+      collected.push(toMeta(cursor.value as MusicTrackRecord));
+      cursor.continue();
+    };
+  });
+  return metas.sort((a, b) => a.addedAt - b.addedAt || a.title.localeCompare(b.title));
 }
 
 export async function getTrack(id: string): Promise<MusicTrackRecord | null> {

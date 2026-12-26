@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — PR #24 audit fixes (data safety, mini-window security, mobile UI)
+
+- Database close→Rust→reopen operations (focus save, plan apply, backup restore) and backup export now run on one serialized queue, so concurrent calls wait instead of closing the connection under each other; Rust restore/apply connections set a busy timeout. Restoring a backup clears any locally persisted in-progress focus session instead of resurrecting it against the restored data, and a post-restore refresh/reopen hiccup is no longer reported as a failed restore.
+- Backup settings are semantically validated before anything commits: a missing `onboarding_complete` is defaulted, corrupt `available_days`/numeric/theme/time values fall back to migration defaults (frontend), and Rust re-validates before opening the database. Settings parsing at boot is defensive too, so a corrupt value can no longer brick the app.
+- Planner apply and missed-work replan: in-flight guard with disabled buttons, user-facing error on failure (preview kept for retry), and expired-proposal staleness check for the planner too. Confirm-then-replace re-checks the session identity after the dialog and aborts if it changed. Confirm dialogs can't double-settle and resolve their queue on unmount.
+- Tauri capabilities are split per window (mini windows have no SQL access) and every custom command is label-gated (database/plan/save/toggle/key-write main-only; a mini may only close itself). Closing the main window closes the minis and clears the in-memory key; the mini toggle state syncs when a mini is closed from its own button. CSP gains `object-src 'none'`, `base-uri 'self'`, `form-action 'self'` and drops unused `asset:`/`frame-src`.
+- Mini timer receives an absolute deadline + monotonic version, subscribes before reading, and interpolates locally, so it keeps ticking while the main window is minimized. Gemini key save/clear now await the Rust sync and warn honestly if the mini widgets could not be reached (especially on clear).
+- Mobile: the floating now-playing bar no longer covers the sticky timer actions (they stick above it); More sheet and generic modals trap focus, close on Escape, restore focus, and carry dialog labels; confirm/settings traps recapture escaped focus. The 500ms UI tick only runs while the timer runs (1s + visibility otherwise), chat markdown is memoized, music metadata loads via cursor without materializing every blob, music reloads are generation-guarded, saved mini-widget positions are upper-clamped to the viewport, and Recent sessions exclude breaks.
+
 ## Unreleased — PR #24 quality hardening (independent review)
 
 - Gemini key/model changes in Settings now sync live to the open native mini translator (targeted, versioned event; clearing the key clears it there immediately). Key read/write commands are restricted to the intended windows; the key stays memory-only.

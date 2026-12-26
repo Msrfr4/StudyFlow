@@ -19,7 +19,7 @@ import {
   saveSubject, saveTask, saveExamTopic, saveSubtask, setSetting, setTaskStatus, toggleExamTopic, toggleSubtask, saveStudyDayMarker, deleteStudyDayMarker,
 } from "./lib/db";
 import { buildAvailability, generateStudyPlan, generateStudyWeek } from "./engine/scheduler.js";
-import { buildAutoRestartedFocusState, checkpointFocusState, ensureFocusSessionId, focusPrimaryAction, isFocusSessionComplete, pausedFocusReplacementConfirmation, recoverFocusState, shouldAutoRestartFocus, FOCUS_DURATION_PRESETS, isPresetDurationMinutes, validateCustomDurationMinutes } from "./engine/focus.js";
+import { buildAutoRestartedFocusState, checkpointFocusState, ensureFocusSessionId, focusPrimaryAction, isFocusSessionComplete, pausedFocusReplacementConfirmation, focusSessionUnchanged, recoverFocusState, shouldAutoRestartFocus, FOCUS_DURATION_PRESETS, isPresetDurationMinutes, validateCustomDurationMinutes } from "./engine/focus.js";
 import { flowtimeBreakSuggestionMinutes } from "./engine/flowtime.js";
 import { recommendEnergyTasks } from "./engine/energy.js";
 import type { EnergyLevel, EnergyRecommendation } from "./engine/energy.js";
@@ -77,6 +77,44 @@ function readFocus(): FocusState | null {
 function dateAfter(date:string,days:number):string{const value=new Date(`${date}T12:00:00`);value.setDate(value.getDate()+days);return localDateKey(value);}
 function titleFor(page: Page): string { return page === "settings" ? "Settings" : page === "profile" ? "Profile & connections" : NAV.find(item=>item.id===page)?.label || "Dashboard"; }
 
+// Focus management for modal surfaces (More sheet, generic Modal):
+// focus moves inside on open, Tab is trapped (including recapturing focus
+// that escaped), Escape closes, and focus returns to the opener on close
+// when it is still in the document.
+function useDialogFocus(open:boolean,onClose:()=>void){
+  const containerRef=useRef<HTMLDivElement|null>(null);
+  const onCloseRef=useRef(onClose);onCloseRef.current=onClose;
+  useEffect(()=>{
+    if(!open)return;
+    const container=containerRef.current;
+    const returnFocus=container&&!container.contains(document.activeElement)?document.activeElement as HTMLElement|null:null;
+    const focusable=()=>container?Array.from(container.querySelectorAll<HTMLElement>('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href],[tabindex]:not([tabindex="-1"])')).filter(el=>el.offsetParent!==null):[];
+    const items=focusable();
+    (items.find(el=>/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName))||items[0]||container)?.focus();
+    const onKey=(event:KeyboardEvent)=>{
+      if(event.key==="Escape"){event.preventDefault();onCloseRef.current();return;}
+      if(event.key!=="Tab"||!container)return;
+      const items=focusable();
+      if(!items.length){event.preventDefault();container.focus();return;}
+      const first=items[0],last=items[items.length-1];
+      if(!container.contains(document.activeElement)){event.preventDefault();(event.shiftKey?last:first).focus();}
+      else if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
+      else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
+    };
+    const onFocusIn=(event:FocusEvent)=>{
+      if(container&&!container.contains(event.target as Node))(focusable()[0]||container).focus();
+    };
+    document.addEventListener("keydown",onKey,true);
+    document.addEventListener("focusin",onFocusIn,true);
+    return()=>{
+      document.removeEventListener("keydown",onKey,true);
+      document.removeEventListener("focusin",onFocusIn,true);
+      if(returnFocus&&returnFocus.isConnected&&typeof returnFocus.focus==="function")returnFocus.focus();
+    };
+  },[open]);
+  return containerRef;
+}
+
 export default function App() {
   const [page,setPage]=useState<Page>("dashboard");
   const [sidebarCollapsed,setSidebarCollapsed]=useState(()=>{try{return localStorage.getItem("studyflow-sidebar-collapsed")==="1";}catch{return false;}});
@@ -113,6 +151,11 @@ export default function App() {
   const timerAudioRef=useRef<AudioContext|null>(null);
   const alertedFocusSessionRef=useRef<string|number|null>(null);
   const finishInFlightRef=useRef(false);
+  const applyInFlightRef=useRef(false);
+  const [applyingPlan,setApplyingPlan]=useState(false);
+  const focusRef=useRef(focus); focusRef.current=focus;
+  const focusElapsedRef=useRef(0);
+  const miniTimerVersionRef=useRef(0);
   const autoRestartHandledRef=useRef<string|number|null>(null);
   const [autoRestartFocus,setAutoRestartFocus]=useState(()=>{try{return localStorage.getItem("studyflow-focus-auto-restart")==="1";}catch{return false;}});
   const [finishingFocus,setFinishingFocus]=useState(false);
@@ -122,6 +165,7 @@ export default function App() {
   const [dailySummaries,setDailySummaries]=useState<{date:string;plannedMinutes:number;sessionCount:number;unscheduledMinutes:number}[]>([]);
   const [connectivity,setConnectivity]=useState<ConnectivityState>("checking");
   const [moreOpen,setMoreOpen]=useState(false);
+  const moreSheetRef=useDialogFocus(moreOpen,()=>setMoreOpen(false));
   const navigateMobile=(next:Page)=>{setPage(next);setMoreOpen(false);document.querySelector(".page-scroll")?.scrollTo({top:0});};
 
   const refresh=useCallback(async()=>{
@@ -138,10 +182,22 @@ export default function App() {
     ? focus.elapsedSeconds+(focus.running&&focus.startedAt?Math.max(0,Math.floor((now-focus.startedAt)/1000)):0)
     : Math.min(focus.targetSeconds,focus.elapsedSeconds+(focus.running&&focus.startedAt?Math.max(0,Math.floor((now-focus.startedAt)/1000)):0));
   const focusRemaining=focus.mode==="flowtime"?focusElapsed:Math.max(0,focus.targetSeconds-focusElapsed);
+  focusElapsedRef.current=focusElapsed;
 
   useEffect(()=>{(async()=>{try{await initializeDatabase();await refresh();}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setLoading(false);}})();},[refresh]);
   useEffect(()=>{if(energyDate!==todayKey){setEnergyDate(todayKey);setEnergyLevel(readDailyEnergyLevel(todayKey));}},[todayKey,energyDate]);
-  useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),500);return()=>window.clearInterval(timer);},[]);
+  useEffect(()=>{
+    // 500ms ticks only while the timer runs (smooth ring/completion);
+    // otherwise 1s is plenty for date/energy rollover, and hidden tabs
+    // skip entirely. A running timer keeps ticking hidden so the
+    // completion alert/auto-restart still fire on time.
+    const timer=window.setInterval(()=>{
+      if(focus.running||document.visibilityState==="visible")setNow(Date.now());
+    },focus.running?500:1000);
+    const onVisible=()=>{if(document.visibilityState==="visible")setNow(Date.now());};
+    document.addEventListener("visibilitychange",onVisible);
+    return()=>{window.clearInterval(timer);document.removeEventListener("visibilitychange",onVisible);};
+  },[focus.running]);
   useEffect(()=>{if(page!=="focus"&&focusMinimal)setFocusMinimal(false);},[page,focusMinimal]);
   useEffect(()=>{if(!focusMinimal)return;const onKeyDown=(event:KeyboardEvent)=>{if(event.key==="Escape")setFocusMinimal(false);};window.addEventListener("keydown",onKeyDown);return()=>window.removeEventListener("keydown",onKeyDown);},[focusMinimal]);
   useEffect(()=>{if(focus.mode!=="flowtime"&&focus.running&&focus.startedAt&&focusElapsed>=focus.targetSeconds){
@@ -166,7 +222,12 @@ export default function App() {
   // Mirror the timer into Rust so the native mini-timer window shows the
   // same clock (single source of truth here; no second drifting timer).
   useEffect(()=>{
-    const payload=JSON.stringify({remaining:focusRemaining,elapsed:focusElapsed,target:focus.targetSeconds,mode:focus.mode,running:focus.running,complete:focus.mode!=="flowtime"&&focusElapsed>=focus.targetSeconds&&focusElapsed>0});
+    const sentAt=Date.now();
+    // Monotonic version (epoch-based so it survives main-window reloads):
+    // the mini window drops stale snapshots and interpolates locally from
+    // endsAt between pushes.
+    miniTimerVersionRef.current=Math.max(sentAt,miniTimerVersionRef.current+1);
+    const payload=JSON.stringify({remaining:focusRemaining,elapsed:focusElapsed,target:focus.targetSeconds,mode:focus.mode,running:focus.running,complete:focus.mode!=="flowtime"&&focusElapsed>=focus.targetSeconds&&focusElapsed>0,endsAt:focus.running&&focus.mode!=="flowtime"?sentAt+focusRemaining*1000:null,sentAt,version:miniTimerVersionRef.current});
     void import("@tauri-apps/api/core").then(({invoke})=>invoke("set_mini_timer_state",{payload})).catch(()=>undefined);
   },[focusRemaining,focusElapsed,focus.targetSeconds,focus.mode,focus.running]);
   useEffect(()=>{
@@ -209,8 +270,19 @@ export default function App() {
   // session; cancelling leaves it completely untouched. No session with
   // recorded time => no dialog, existing behavior unchanged.
   async function confirmReplaceFocusSession(action:string){
-    const message=pausedFocusReplacementConfirmation({...focus,elapsedSeconds:focusElapsed},action);
-    return !message||await confirmDialog({title:"Replace current session?",message,confirmLabel:"Replace session",danger:true});
+    const before={...focusRef.current,elapsedSeconds:focusElapsedRef.current};
+    const message=pausedFocusReplacementConfirmation(before,action);
+    if(!message)return true;
+    if(!await confirmDialog({title:"Replace current session?",message,confirmLabel:"Replace session",danger:true}))return false;
+    // Re-check after the dialog: if the session finished, was discarded,
+    // or otherwise changed while it was open, the user never agreed to
+    // lose THIS session — abort instead of replacing it.
+    const after={...focusRef.current,elapsedSeconds:focusElapsedRef.current};
+    if(finishInFlightRef.current||!focusSessionUnchanged(before,after)){
+      void alertDialog("Your focus session changed while that confirmation was open, so nothing was replaced.");
+      return false;
+    }
+    return true;
   }
   async function handleUseRescue(action:RescueAction){
     if(finishInFlightRef.current)return;
@@ -238,15 +310,22 @@ export default function App() {
     setReplanPreview(result);
   }
   async function handleApplyMissedReplan(){
+    if(applyInFlightRef.current)return;
     if(!replanPreview||replanPreview.status!=="ready"||!replanPreview.proposals.some(block=>block.block_type==="study"))return;
     if(replanPreview.proposals.some(block=>new Date(block.starts_at).getTime()<Date.now())){
       setReplanPreview(null);
       void alertDialog("This preview has expired because a proposed time has passed. Generate a fresh preview before applying it.");
       return;
     }
-    await applyGeneratedBlocks(replanPreview.startDate,replanPreview.endDate,replanPreview.proposals,replanPreview.replaceBlockIds);
-    setReplanPreview(null);
-    await refresh();
+    applyInFlightRef.current=true;setApplyingPlan(true);
+    try{
+      await applyGeneratedBlocks(replanPreview.startDate,replanPreview.endDate,replanPreview.proposals,replanPreview.replaceBlockIds);
+      setReplanPreview(null);
+      await refresh();
+    }catch(e){
+      // Keep the preview so the user can retry; nothing was applied.
+      void alertDialog(`The replan could not be applied, so your calendar is unchanged. ${e instanceof Error?e.message:String(e)}`);
+    }finally{applyInFlightRef.current=false;setApplyingPlan(false);}
   }
   async function handleSaveStudyDayMarker(date:string,dayType:"rest"|"exception",note:string){
     try{await saveStudyDayMarker(date,dayType,note);await refresh();}
@@ -372,11 +451,22 @@ export default function App() {
       : "No sessions could be placed. Review your available days and unfinished work.");
   }
   async function applyPlan(){
-    const endDate=planningMode==="week"?dateAfter(planningDate,6):planningDate;
-    await applyGeneratedBlocks(planningDate,endDate,proposal);
-    setProposal([]);setDailySummaries([]);
-    setProposalNote(planningMode==="week"?"Your weekly study plan has been saved to the calendar.":"Your study plan has been saved to the calendar.");
-    await refresh();
+    if(applyInFlightRef.current||!proposal.length)return;
+    if(proposal.some(block=>new Date(block.starts_at).getTime()<Date.now())){
+      setProposal([]);setDailySummaries([]);
+      setProposalNote("This proposal has expired because a proposed time has passed. Generate a fresh plan before applying it.");
+      return;
+    }
+    applyInFlightRef.current=true;setApplyingPlan(true);
+    try{
+      const endDate=planningMode==="week"?dateAfter(planningDate,6):planningDate;
+      await applyGeneratedBlocks(planningDate,endDate,proposal);
+      setProposal([]);setDailySummaries([]);
+      setProposalNote(planningMode==="week"?"Your weekly study plan has been saved to the calendar.":"Your study plan has been saved to the calendar.");
+      await refresh();
+    }catch(e){
+      void alertDialog(`The plan could not be applied, so your calendar is unchanged. ${e instanceof Error?e.message:String(e)}`);
+    }finally{applyInFlightRef.current=false;setApplyingPlan(false);}
   }
   async function updateSettings(key:string,value:string){await setSetting(key,value);setSettings(await getSettings());}
   async function handleOpenMusic(url?:string){await openExternalUrl(url?validateYouTubeUrl(url):"https://music.youtube.com/");}
@@ -385,7 +475,20 @@ export default function App() {
     const backup=await exportWorkspace();const blob=new Blob([JSON.stringify(backup,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const anchor=document.createElement("a");anchor.href=url;anchor.download=`StudyFlow-backup-${localDateKey()}.json`;anchor.click();URL.revokeObjectURL(url);
   }
   async function handleImport(file:File){
-    try{if(!await confirmDialog({title:"Restore backup?",message:"Restoring a backup replaces the current StudyFlow workspace. Export your current data first if you want to keep it. Continue?",confirmLabel:"Restore",danger:true}))return;const parsed=JSON.parse(await file.text());await restoreWorkspace(parsed);await refresh();void alertDialog("Your StudyFlow backup was restored successfully.");}
+    try{
+      if(!await confirmDialog({title:"Restore backup?",message:"Restoring a backup replaces the current StudyFlow workspace. Export your current data first if you want to keep it. Continue?",confirmLabel:"Restore",danger:true}))return;
+      const parsed=JSON.parse(await file.text());
+      await restoreWorkspace(parsed);
+      // The restored workspace knows nothing about a locally persisted
+      // in-progress session (it may reference a task that no longer
+      // exists): clear it instead of resurrecting it against new data.
+      setBreakSuggestion(null);
+      setFocus({taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null,sessionId:null});
+      try{localStorage.removeItem("studyflow-focus");}catch{/* persistence effect rewrites the cleared state */}
+      setProposal([]);setDailySummaries([]);setReplanPreview(null);setRescueRecommendation(null);
+      try{await refresh();void alertDialog("Your StudyFlow backup was restored successfully.");}
+      catch(e){void alertDialog(`Your backup was restored, but the workspace could not be refreshed. Restart StudyFlow to see it. ${e instanceof Error?e.message:String(e)}`);}
+    }
     catch(e){void alertDialog(e instanceof Error?e.message:String(e));}
   }
 
@@ -413,7 +516,7 @@ export default function App() {
       </header>
       <div className="page-scroll">
         {page==="dashboard"&&<Dashboard tasks={tasks} subtasks={subtasks} subjects={subjects} exams={exams} todaySeconds={analytics?.todaySeconds??0} settings={settings} energyLevel={energyLevel} energyRecommendations={energyRecommendations} onEnergyLevelChange={handleEnergyLevelChange} rescueRecommendation={rescueRecommendation} onGenerateRescue={handleGenerateRescue} onDismissRescue={()=>setRescueRecommendation(null)} onUseRescue={handleUseRescue} brainDumpItems={brainDumpItems} onResolveBrainDump={handleResolveBrainDump} onConvertBrainDump={handleConvertBrainDump} onNavigate={setPage} onAddTask={openNewTask} onEditTask={openEditTask} onDeleteSubtask={handleDeleteSubtask} onAddSubject={()=>setModal("subject")} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDemo={handleCreateDemo} onFocus={()=>setPage("focus")}/>}
-        {page==="planner"&&<Planner tasks={currentTasks} settings={settings} blocks={blocks} proposals={proposal} note={proposalNote} date={planningDate} mode={planningMode} dailySummaries={dailySummaries} replanPreview={replanPreview} onGenerateReplan={handleGenerateMissedReplan} onApplyReplan={handleApplyMissedReplan} onDiscardReplan={()=>setReplanPreview(null)} onModeChange={mode=>{setPlanningMode(mode);setProposal([]);setDailySummaries([]);setProposalNote("");}} onDateChange={date=>{setPlanningDate(date);setProposal([]);setDailySummaries([]);setProposalNote("");}} onGenerate={date=>planningMode==="week"?generateWeekPlan(date||planningDate):generatePlan(date)} onApply={applyPlan} onClear={()=>{setProposal([]);setDailySummaries([]);setProposalNote("");}}/>}
+        {page==="planner"&&<Planner tasks={currentTasks} settings={settings} blocks={blocks} proposals={proposal} note={proposalNote} date={planningDate} mode={planningMode} dailySummaries={dailySummaries} replanPreview={replanPreview} onGenerateReplan={handleGenerateMissedReplan} onApplyReplan={handleApplyMissedReplan} onDiscardReplan={()=>setReplanPreview(null)} onModeChange={mode=>{setPlanningMode(mode);setProposal([]);setDailySummaries([]);setProposalNote("");}} onDateChange={date=>{setPlanningDate(date);setProposal([]);setDailySummaries([]);setProposalNote("");}} onGenerate={date=>planningMode==="week"?generateWeekPlan(date||planningDate):generatePlan(date)} applying={applyingPlan} onApply={applyPlan} onClear={()=>{setProposal([]);setDailySummaries([]);setProposalNote("");}}/>}
         {page==="calendar"&&<CalendarPage blocks={blocks} lectures={lectures} onAddLecture={()=>setModal("lecture")}/>}
         {page==="tasks"&&<TasksPage tasks={tasks} subtasks={subtasks} subjects={subjects} search={search} onSearch={setSearch} onAdd={openNewTask} onEdit={openEditTask} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDeleteSubtask={handleDeleteSubtask} onDelete={async id=>{if(await confirmDialog({title:"Delete task?",message:"Delete this task and all of its steps?",confirmLabel:"Delete",danger:true})){await deleteTask(id);await refresh();}}}/>}
         {page==="subjects"&&<SubjectsPage subjects={subjects} tasks={tasks} onAdd={()=>setModal("subject")} onDelete={async id=>{if(await confirmDialog({title:"Delete subject?",message:"Delete this subject? Related tasks will remain but become unassigned.",confirmLabel:"Delete",danger:true})){await deleteSubject(id);await refresh();}}}/>}
@@ -432,7 +535,7 @@ export default function App() {
       <button className={`bottom-nav-item ${moreOpen||(!MOBILE_PRIMARY_IDS.includes(page))?"active":""}`} aria-haspopup="dialog" aria-expanded={moreOpen} onClick={()=>setMoreOpen(true)}><MoreHorizontal size={21}/><span>More</span></button>
     </nav>
     {moreOpen&&<div className="more-sheet-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setMoreOpen(false);}}>
-      <div className="more-sheet" role="dialog" aria-modal="true" aria-label="More destinations">
+      <div ref={moreSheetRef} tabIndex={-1} className="more-sheet" role="dialog" aria-modal="true" aria-label="More destinations">
         <div className="more-sheet-handle"/>
         <div className="more-sheet-heading"><strong>More</strong><button className="icon-button" aria-label="Close menu" onClick={()=>setMoreOpen(false)}><X size={18}/></button></div>
         <div className="more-sheet-grid">
@@ -563,7 +666,7 @@ function SubjectsPage({subjects,tasks,onAdd,onDelete}:{subjects:Subject[];tasks:
  </>;
 }
 
-function Planner({tasks,settings,blocks,proposals,note,date,mode,dailySummaries,replanPreview,onGenerateReplan,onApplyReplan,onDiscardReplan,onModeChange,onDateChange,onGenerate,onApply,onClear}:{tasks:Task[];settings:Settings;blocks:PlannedBlock[];proposals:ScheduleProposal[];note:string;date:string;mode:"day"|"week";dailySummaries:{date:string;plannedMinutes:number;sessionCount:number;unscheduledMinutes:number}[];replanPreview:MissedWorkReplan|null;onGenerateReplan:(days:1|7)=>void;onApplyReplan:()=>void;onDiscardReplan:()=>void;onModeChange:(mode:"day"|"week")=>void;onDateChange:(date:string)=>void;onGenerate:(date?:string)=>void;onApply:()=>void;onClear:()=>void}){
+function Planner({tasks,settings,blocks,proposals,note,date,mode,dailySummaries,replanPreview,onGenerateReplan,onApplyReplan,applying,onDiscardReplan,onModeChange,onDateChange,onGenerate,onApply,onClear}:{tasks:Task[];settings:Settings;blocks:PlannedBlock[];proposals:ScheduleProposal[];note:string;date:string;mode:"day"|"week";dailySummaries:{date:string;plannedMinutes:number;sessionCount:number;unscheduledMinutes:number}[];replanPreview:MissedWorkReplan|null;onGenerateReplan:(days:1|7)=>void;onApplyReplan:()=>void;applying?:boolean;onDiscardReplan:()=>void;onModeChange:(mode:"day"|"week")=>void;onDateChange:(date:string)=>void;onGenerate:(date?:string)=>void;onApply:()=>void;onClear:()=>void}){
  const endDate=mode==="week"?dateAfter(date,6):date;
  const rangeBlocks=blocks.filter(b=>localDateKey(new Date(b.starts_at))>=date&&localDateKey(new Date(b.starts_at))<=endDate);
  const dayBlocks=rangeBlocks.filter(b=>localDateKey(new Date(b.starts_at))===date).sort((a,b)=>a.starts_at.localeCompare(b.starts_at));
@@ -603,7 +706,7 @@ function Planner({tasks,settings,blocks,proposals,note,date,mode,dailySummaries,
         </div>
       </div>
       {replanPreview.unscheduledWork.length>0&&<div className="replan-unscheduled"><strong>Still needs time</strong>{replanPreview.unscheduledWork.map(item=><span key={item.kind+item.id}>{item.title} · {formatDuration(item.remainingMinutes)} remaining</span>)}</div>}
-      <div className="proposal-actions"><button className="button secondary" onClick={onDiscardReplan}>Discard preview</button><button className="button primary" onClick={onApplyReplan} disabled={!replanPreview.proposals.some(block=>block.block_type==="study")}><Check size={15}/> Apply replan</button></div>
+      <div className="proposal-actions"><button className="button secondary" onClick={onDiscardReplan}>Discard preview</button><button className="button primary" onClick={onApplyReplan} disabled={applying||!replanPreview.proposals.some(block=>block.block_type==="study")}><Check size={15}/> Apply replan</button></div>
     </>}
   </section>
   <div className="planner-intro"><div className="planner-intro-icon"><Sparkles size={19}/></div><div><strong>{mode==="week"?"A balanced week, built around your real capacity.":"Your schedule, based on your real capacity."}</strong><span>{mode==="week"?"StudyFlow carries unfinished task and exam-topic time forward across the week, so one session is not planned twice.":"StudyFlow ranks unfinished work by urgency and importance, then places sessions around your existing commitments."}</span></div></div>
@@ -618,7 +721,7 @@ function Planner({tasks,settings,blocks,proposals,note,date,mode,dailySummaries,
        {items.length?items.map(b=><div className="timeline-item" key={b.id}><div className="timeline-time">{formatTime(b.starts_at)}</div><div className={`timeline-rail ${b.block_type}`}/><div className={`timeline-card ${b.block_type}`}><div className="timeline-card-main"><strong>{b.title}</strong><span>{b.block_type==="break"?"Take a breath":tasks.find(t=>t.id===b.task_id)?.subject_name||"Study session"}</span></div><span>{formatDuration((new Date(b.ends_at).getTime()-new Date(b.starts_at).getTime())/60000)}</span></div></div>):<div className="planner-day-empty">No study blocks planned for this day.</div>}
      </section>;
    })}</div>:<EmptyState icon={CalendarDays} title="Your study plan is waiting" description={mode==="week"?"Build a seven-day plan to spread unfinished tasks and exam preparation across the week.":"Build a plan to place focused sessions inside your available hours. Fixed events will be respected."} action={<button className="button primary" onClick={()=>onGenerate(date)}><Sparkles size={15}/> Generate a plan</button>}/>}
-   {proposals.length>0&&<div className="proposal-actions"><button className="button secondary" onClick={onClear}>Discard</button><button className="button primary" onClick={onApply}><Check size={15}/> Apply this {mode==="week"?"week":"day"}'s plan</button></div>}
+   {proposals.length>0&&<div className="proposal-actions"><button className="button secondary" onClick={onClear}>Discard</button><button className="button primary" onClick={onApply} disabled={applying}><Check size={15}/> Apply this {mode==="week"?"week":"day"}'s plan</button></div>}
   </section></div>
   <section className="panel planner-workload"><div className="panel-heading"><div><div className="eyebrow">WORKLOAD</div><h2>Tasks waiting for attention</h2></div><span className="toolbar-count">{tasks.length} open</span></div>{tasks.length?tasks.slice(0,6).map(task=><div className="workload-row" key={task.id}><span className={`priority-dot ${task.priority}`}/><strong>{task.title}</strong><span>{task.subject_name||task.category}</span><small>{formatDuration(Math.max(0,task.estimate_minutes-task.actual_minutes))} left</small></div>):<div className="compact-empty">No unfinished tasks to schedule.</div>}</section>
  </>;
@@ -647,7 +750,7 @@ function FocusPage({focus,remaining,tasks,sessions,todaySeconds,todaySessionCoun
  const primaryAction=focusPrimaryAction(focus);
  const pct=isFlowtime?(elapsed%3600)/3600*100:Math.min(100,elapsed/focus.targetSeconds*100);
  const task=tasks.find(t=>t.id===focus.taskId);
- const recent=sessions.slice(0,4);
+ const recent=sessions.filter(s=>["pomodoro","deep","flowtime"].includes(s.mode)).slice(0,4);
  const [soundOn,setSoundOn]=useState(false);
  const [brainDumpOpen,setBrainDumpOpen]=useState(false);
  const [brainDraft,setBrainDraft]=useState("");
@@ -666,10 +769,20 @@ function FocusPage({focus,remaining,tasks,sessions,todaySeconds,todaySessionCoun
  function openCustomDuration(){setCustomDurationValue(isPresetDurationMinutes(focusMinutes)?"":String(focusMinutes));setCustomDurationError("");setCustomDurationOpen(true);}
  function applyCustomDuration(){const result=validateCustomDurationMinutes(customDurationValue);if(!result.ok){setCustomDurationError(result.error);return;}setCustomDurationError("");onDuration(result.minutes);}
  const [miniTranslatorOpen,setMiniTranslatorOpen]=useState(false);
- const [miniTimerPos,setMiniTimerPos]=useState<{x:number;y:number}>(()=>parseWidgetPos(localStorage.getItem("studyflow-mini-timer-pos"),{x:16,y:16}));
- const [miniTranslatorPos,setMiniTranslatorPos]=useState<{x:number;y:number}>(()=>parseWidgetPos(localStorage.getItem("studyflow-mini-translator-pos"),{x:16,y:216}));
+ const [miniTimerPos,setMiniTimerPos]=useState<{x:number;y:number}>(()=>parseWidgetPos(localStorage.getItem("studyflow-mini-timer-pos"),{x:16,y:16},{width:window.innerWidth,height:window.innerHeight,widgetWidth:190,widgetHeight:190}));
+ const [miniTranslatorPos,setMiniTranslatorPos]=useState<{x:number;y:number}>(()=>parseWidgetPos(localStorage.getItem("studyflow-mini-translator-pos"),{x:16,y:216},{width:window.innerWidth,height:window.innerHeight,widgetWidth:330,widgetHeight:320}));
  const miniDragRef=useRef<{kind:"timer"|"translator";dx:number;dy:number}|null>(null);
  const [nativeMiniOpen,setNativeMiniOpen]=useState(false);
+ useEffect(()=>{
+   // A mini closed from its own button tells Rust, which tells us: keep
+   // the toggle's pressed state honest instead of waiting for next click.
+   let unlisten:(()=>void)|undefined;let cancelled=false;
+   void import("@tauri-apps/api/event").then(async({listen})=>{
+     const un=await listen("mini-window-closed",()=>setNativeMiniOpen(false));
+     if(cancelled)un();else unlisten=un;
+   }).catch(()=>undefined);
+   return()=>{cancelled=true;unlisten?.();};
+ },[]);
  async function toggleMini(){
    // Desktop: native always-on-top windows that survive minimizing the app.
    // Android/web: native windows are unavailable, fall back to in-app panels.
@@ -896,7 +1009,10 @@ function ProfilePage({connectivity,onOpenMusic,onOpenCalendar}:{connectivity:Con
  </>;
 }
 
-function Modal({title,onClose,children}:{title:string;onClose:()=>void;children:ReactNode}){return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><div className="modal"><div className="modal-heading"><div><div className="eyebrow">STUDYFLOW WORKSPACE</div><h2>{title}</h2></div><button className="icon-button" onClick={onClose}><X size={18}/></button></div>{children}</div></div>;}
+function Modal({title,onClose,children}:{title:string;onClose:()=>void;children:ReactNode}){
+  const modalRef=useDialogFocus(true,onClose);
+  return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><div ref={modalRef} tabIndex={-1} className="modal" role="dialog" aria-modal="true" aria-label={title}><div className="modal-heading"><div><div className="eyebrow">STUDYFLOW WORKSPACE</div><h2>{title}</h2></div><button className="icon-button" aria-label={`Close ${title}`} onClick={onClose}><X size={18}/></button></div>{children}</div></div>;
+}
 function FormActions({onCancel,submit="Save"}:{onCancel:()=>void;submit?:string}){return <div className="form-actions"><button type="button" className="button ghost" onClick={onCancel}>Cancel</button><button type="submit" className="button primary">{submit}</button></div>;}
 function TaskForm({subjects,initialTask,onSave,onCancel}:{subjects:Subject[];initialTask?:Task;onSave:(d:Partial<Task>&Pick<Task,"title">)=>void;onCancel:()=>void}){
  const [title,setTitle]=useState(initialTask?.title||"");const [subject,setSubject]=useState(initialTask?.subject_id||"");const [priority,setPriority]=useState<Task["priority"]>(initialTask?.priority||"medium");const [category,setCategory]=useState(initialTask?.category||"Study");const [due,setDue]=useState(initialTask?initialTask.due_at?localDateKey(new Date(initialTask.due_at)):"":defaultDueDateKey());const [estimate,setEstimate]=useState(String(initialTask?.estimate_minutes||45));const [description,setDescription]=useState(initialTask?.description||"");const [resumePoint,setResumePoint]=useState(initialTask?.resume_point||"");

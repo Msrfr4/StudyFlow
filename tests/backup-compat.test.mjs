@@ -124,3 +124,61 @@ test("unknown columns and extra tables are preserved for format compatibility", 
   assert.equal(prepared.tables.tasks[0].future_column, "kept");
   assert.deepEqual(prepared.tables.future_table, [{ id: "x" }]);
 });
+
+test("restore defaults a missing onboarding_complete instead of bricking boot", () => {
+  const backup = legacyBackup();
+  backup.tables.settings = [{ key: "theme", value: "light" }];
+  const prepared = prepareWorkspaceBackupForRestore(backup);
+  const settings = Object.fromEntries(prepared.tables.settings.map(row => [row.key, row.value]));
+  assert.equal(settings.onboarding_complete, "false");
+  assert.equal(settings.theme, "light");
+});
+
+test("restore sanitizes corrupt settings values to migration defaults", () => {
+  const backup = legacyBackup();
+  backup.tables.settings = [
+    { key: "onboarding_complete", value: "yes" },
+    { key: "available_days", value: "not-json" },
+    { key: "daily_goal_minutes", value: "abc" },
+    { key: "preferred_session_minutes", value: "-5" },
+    { key: "short_break_minutes", value: "99999" },
+    { key: "theme", value: "neon" },
+    { key: "availability_start", value: "25:99" },
+    { key: "future_setting", value: "kept" },
+  ];
+  const prepared = prepareWorkspaceBackupForRestore(backup);
+  const settings = Object.fromEntries(prepared.tables.settings.map(row => [row.key, row.value]));
+  assert.equal(settings.onboarding_complete, "false");
+  assert.equal(settings.available_days, "[1,2,3,4,5,6]");
+  assert.equal(settings.daily_goal_minutes, "180");
+  assert.equal(settings.preferred_session_minutes, "45");
+  assert.equal(settings.short_break_minutes, "10");
+  assert.equal(settings.theme, "dark");
+  assert.equal(settings.availability_start, "16:00");
+  assert.equal(settings.future_setting, "kept");
+});
+
+test("restore keeps valid settings and dedupes keys (last wins)", () => {
+  const backup = legacyBackup();
+  backup.tables.settings = [
+    { key: "onboarding_complete", value: "true" },
+    { key: "available_days", value: "[6,1,1,0]" },
+    { key: "daily_goal_minutes", value: "240" },
+    { key: "daily_goal_minutes", value: "120" },
+  ];
+  const prepared = prepareWorkspaceBackupForRestore(backup);
+  const settings = Object.fromEntries(prepared.tables.settings.map(row => [row.key, row.value]));
+  assert.equal(settings.onboarding_complete, "true");
+  assert.equal(settings.available_days, "[0,1,6]");
+  assert.equal(settings.daily_goal_minutes, "120");
+  assert.equal(prepared.tables.settings.filter(row => row.key === "daily_goal_minutes").length, 1);
+});
+
+test("restore rejects settings rows without a key or with nested values", () => {
+  const noKey = legacyBackup();
+  noKey.tables.settings = [{ value: "dark" }];
+  assert.throws(() => prepareWorkspaceBackupForRestore(noKey), /settings/);
+  const nested = legacyBackup();
+  nested.tables.settings = [{ key: "theme", value: { mode: "dark" } }];
+  assert.throws(() => prepareWorkspaceBackupForRestore(nested), /theme/);
+});

@@ -5,6 +5,19 @@ import { fillDailyTotals, localMidnightISO, sevenDayWindow } from "../engine/foc
 import type { BrainDumpItem, Exam, ExamTopic, FocusSession, Habit, Lecture, PlannedBlock, ScheduleProposal, Settings, Subject, Subtask, Task, StudyDayEvidence, StudyDayMarker } from "./types";
 
 let connection: Promise<Database> | null = null;
+
+// Close -> Rust -> reopen operations (saveFocusSession, applyGeneratedBlocks,
+// restoreWorkspace) and backup export share one FIFO queue. Without it, two
+// concurrent calls could interleave: one closes the plugin-sql connection
+// while the other is mid-invoke, or a second call grabs the reopened
+// connection and has it closed under it. Concurrent callers simply wait
+// their turn; a failed operation never poisons the queue.
+let exclusiveQueue: Promise<unknown> = Promise.resolve();
+function runExclusive<T>(operation: () => Promise<T>): Promise<T> {
+  const run = exclusiveQueue.then(operation, operation);
+  exclusiveQueue = run.then(() => undefined, () => undefined);
+  return run;
+}
 const id = () => crypto.randomUUID();
 const today = () => { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
 
@@ -18,7 +31,13 @@ export async function initializeDatabase(): Promise<void> {
   await db.execute("PRAGMA foreign_keys = ON");
   await db.execute("PRAGMA busy_timeout = 5000");
   const rows = await db.select<{ value: string }[]>("SELECT value FROM settings WHERE key = 'onboarding_complete'");
-  if (!rows.length) throw new Error("StudyFlow database migration did not initialize correctly.");
+  if (!rows.length) {
+    // Self-heal instead of bricking: the settings table exists (the SELECT
+    // above worked), so a missing row means a restore/backup predating the
+    // key. Seed the migration default; a genuinely broken schema still
+    // fails on the SELECT/INSERT above.
+    await db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES('onboarding_complete','false')");
+  }
 }
 
 export async function listSubjects(includeArchived = false): Promise<Subject[]> {
@@ -175,12 +194,14 @@ export async function saveBlock(input: Partial<PlannedBlock> & Pick<PlannedBlock
   ON CONFLICT(id) DO UPDATE SET title=excluded.title,block_type=excluded.block_type,task_id=excluded.task_id,exam_topic_id=excluded.exam_topic_id,subject_id=excluded.subject_id,starts_at=excluded.starts_at,ends_at=excluded.ends_at,status=excluded.status,locked=excluded.locked,source=excluded.source`,
   [input.id||id(),input.title,input.block_type||"study",input.task_id||null,input.exam_topic_id||null,input.subject_id||null,input.starts_at,input.ends_at,input.status||"planned",input.locked||0,input.source||"manual"]);
 }
-export async function applyGeneratedBlocks(startDate:string, endDate:string, proposals:ScheduleProposal[], replaceBlockIds?:string[]):Promise<void>{
-  const db=await database();
-  await db.close();
-  connection=null;
-  try{await invoke("apply_generated_plan",{startDate,endDate,proposals,replaceBlockIds:replaceBlockIds??null});}
-  finally{await initializeDatabase();}
+export function applyGeneratedBlocks(startDate:string, endDate:string, proposals:ScheduleProposal[], replaceBlockIds?:string[]):Promise<void>{
+  return runExclusive(async()=>{
+    const db=await database();
+    await db.close();
+    connection=null;
+    try{await invoke("apply_generated_plan",{startDate,endDate,proposals,replaceBlockIds:replaceBlockIds??null});}
+    finally{await initializeDatabase();}
+  });
 }
 
 export async function deleteBlock(blockId:string):Promise<void>{const db=await database();await db.execute("DELETE FROM planned_blocks WHERE id=$1 AND locked=0",[blockId]);}
@@ -198,7 +219,10 @@ export async function listFocusSessions():Promise<FocusSession[]>{const db=await
 // Like applyGeneratedBlocks/restoreWorkspace, the plugin-sql connection is
 // closed first so Rust owns the database file, then reopened afterwards —
 // including when the command fails, so later calls are not left broken.
-export async function saveFocusSession(input:Partial<FocusSession>&Pick<FocusSession,"started_at"|"elapsed_seconds">):Promise<boolean>{
+export function saveFocusSession(input:Partial<FocusSession>&Pick<FocusSession,"started_at"|"elapsed_seconds">):Promise<boolean>{
+  return runExclusive(()=>saveFocusSessionExclusive(input));
+}
+async function saveFocusSessionExclusive(input:Partial<FocusSession>&Pick<FocusSession,"started_at"|"elapsed_seconds">):Promise<boolean>{
   if(!Number.isFinite(input.elapsed_seconds)||input.elapsed_seconds<0)throw new Error("Focus session elapsed time must be a non-negative number of seconds.");
   const sessionId=input.id||id();
   const db=await database();
@@ -227,8 +251,16 @@ export async function saveFocusSession(input:Partial<FocusSession>&Pick<FocusSes
   return inserted;
 }
 
-export async function getSettings():Promise<Settings>{const db=await database();const rows=await db.select<{key:string,value:string}[]>("SELECT key,value FROM settings");const values=Object.fromEntries(rows.map(r=>[r.key,r.value]));return {
-  theme:(values.theme==="light"?"light":"dark"),daily_goal_minutes:Number(values.daily_goal_minutes||180),preferred_session_minutes:Number(values.preferred_session_minutes||45),short_break_minutes:Number(values.short_break_minutes||10),long_break_minutes:Number(values.long_break_minutes||20),available_days:JSON.parse(values.available_days||"[1,2,3,4,5,6]"),availability_start:values.availability_start||"16:00",availability_end:values.availability_end||"22:00"
+export async function getSettings():Promise<Settings>{const db=await database();const rows=await db.select<{key:string,value:string}[]>("SELECT key,value FROM settings");const values=Object.fromEntries(rows.map(r=>[r.key,r.value]));
+  // Defensive parse: a corrupt/hand-edited settings value must degrade to
+  // the migration default, never throw (available_days) or propagate NaN
+  // into the scheduler. Backup restore sanitizes the same keys up front.
+  const minutes=(value:string|undefined,fallback:number)=>{const n=Number(value);return Number.isFinite(n)&&n>0?n:fallback;};
+  let availableDays=[1,2,3,4,5,6];
+  try{const parsed=JSON.parse(values.available_days||"null");if(Array.isArray(parsed)&&parsed.every(d=>Number.isInteger(d)&&d>=0&&d<=6))availableDays=[...new Set(parsed)].sort((a,b)=>a-b);}catch{/* keep default */}
+  const clock=(value:string|undefined,fallback:string)=>value&&/^([01]\d|2[0-3]):[0-5]\d$/.test(value)?value:fallback;
+  return {
+  theme:(values.theme==="light"?"light":"dark"),daily_goal_minutes:minutes(values.daily_goal_minutes,180),preferred_session_minutes:minutes(values.preferred_session_minutes,45),short_break_minutes:minutes(values.short_break_minutes,10),long_break_minutes:minutes(values.long_break_minutes,20),available_days:availableDays,availability_start:clock(values.availability_start,"16:00"),availability_end:clock(values.availability_end,"22:00")
 };}
 export async function setSetting(key:string,value:string):Promise<void>{const db=await database();await db.execute("INSERT INTO settings(key,value,updated_at) VALUES($1,$2,CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP",[key,value]);}
 
@@ -309,21 +341,46 @@ export async function getAnalytics():Promise<{totalSeconds:number;todaySeconds:n
 
 
 
-export async function exportWorkspace(): Promise<Record<string, unknown>> {
-  const db = await database();
-  const tables: Record<string, unknown[]> = {};
-  for (const table of WORKSPACE_BACKUP_TABLES) tables[table] = await db.select<unknown[]>(`SELECT * FROM ${table}`);
-  return { application: "StudyFlow", formatVersion: 1, exportedAt: new Date().toISOString(), tables };
+export function exportWorkspace(): Promise<Record<string, unknown>> {
+  // Snapshot consistency: export runs on the same exclusive queue as
+  // restore/apply/save, so it can never read a half-restored workspace or
+  // have its connection closed mid-export. (plugin-sql does not guarantee
+  // one connection across execute() calls, so a BEGIN/COMMIT read
+  // transaction here could silently span connections; the queue is the
+  // honest guard. Ordinary single-row writes from the UI may still land
+  // between table reads — each table is internally consistent.)
+  return runExclusive(async () => {
+    const db = await database();
+    const tables: Record<string, unknown[]> = {};
+    for (const table of WORKSPACE_BACKUP_TABLES) tables[table] = await db.select<unknown[]>(`SELECT * FROM ${table}`);
+    return { application: "StudyFlow", formatVersion: 1, exportedAt: new Date().toISOString(), tables };
+  });
 }
 
-export async function restoreWorkspace(backup: unknown): Promise<void> {
+export function restoreWorkspace(backup: unknown): Promise<void> {
+  // Semantic validation/sanitization happens before the queue and before
+  // any database write: a corrupt backup is rejected (or its settings
+  // safely defaulted) without touching the current workspace.
   const compatibleBackup = prepareWorkspaceBackupForRestore(backup);
-  const db = await database();
-  await db.close();
-  connection = null;
-  try {
-    await invoke("restore_backup", { backupJson: JSON.stringify(compatibleBackup) });
-  } finally {
-    await initializeDatabase();
-  }
+  return runExclusive(async () => {
+    const db = await database();
+    await db.close();
+    connection = null;
+    let restoreError: unknown = null;
+    try {
+      await invoke("restore_backup", { backupJson: JSON.stringify(compatibleBackup) });
+    } catch (error) {
+      restoreError = error;
+    }
+    // Reopen either way. If the restore committed, a reopen hiccup must
+    // not be reported as "restore failed" (the data IS restored); surface
+    // it as its own message so the caller can refresh/retry honestly.
+    try {
+      await initializeDatabase();
+    } catch (reopenError) {
+      if (restoreError) throw restoreError;
+      throw new Error(`Your backup was restored, but StudyFlow could not reopen its database. Restart the app to continue. (${reopenError instanceof Error ? reopenError.message : String(reopenError)})`);
+    }
+    if (restoreError) throw restoreError;
+  });
 }

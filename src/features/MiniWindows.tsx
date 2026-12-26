@@ -3,6 +3,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { GripHorizontal, X } from "lucide-react";
 import { FocusTranslator, setSessionAI } from "./StudyAI";
 import { createAiSessionTracker, normalizeAiSession } from "../engine/study-ai.js";
+import { deriveMiniTimerState } from "../engine/mini-widgets.js";
 
 // Native always-on-top mini windows (desktop). Each is its own Tauri window
 // loading index.html?mini=timer|translator, so minimizing the main window
@@ -18,9 +19,12 @@ interface MiniTimerState {
   mode: string;
   running: boolean;
   complete: boolean;
+  endsAt: number | null;
+  sentAt: number;
+  version: number;
 }
 
-const FALLBACK: MiniTimerState = { remaining: 25 * 60, elapsed: 0, target: 25 * 60, mode: "pomodoro", running: false, complete: false };
+const FALLBACK: MiniTimerState = { remaining: 25 * 60, elapsed: 0, target: 25 * 60, mode: "pomodoro", running: false, complete: false, endsAt: null, sentAt: 0, version: 0 };
 
 function formatClock(totalSeconds: number): string {
   const seconds = Math.max(0, Math.floor(totalSeconds));
@@ -43,6 +47,9 @@ function parseState(raw: unknown): MiniTimerState | null {
       mode: String(v.mode || "pomodoro"),
       running: v.running === true,
       complete: v.complete === true,
+      endsAt: Number.isFinite(Number(v.endsAt)) && Number(v.endsAt) > 0 ? Number(v.endsAt) : null,
+      sentAt: Number(v.sentAt) || 0,
+      version: Number(v.version) || 0,
     };
   } catch { return null; }
 }
@@ -69,24 +76,43 @@ async function closeMini(label: string) {
 }
 
 export function MiniTimerWindow() {
-  const [state, setState] = useState<MiniTimerState>(FALLBACK);
+  const [snapshot, setSnapshot] = useState<MiniTimerState>(FALLBACK);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let cancelled = false;
+    // Subscribe BEFORE the initial read (same pattern as the translator):
+    // a push landing during the read can no longer be overwritten by the
+    // older stored snapshot, and the monotonic version drops anything stale.
+    let appliedVersion = 0;
+    const apply = (raw: unknown) => {
+      const next = parseState(raw);
+      if (!next || cancelled) return;
+      if (next.version && next.version < appliedVersion) return;
+      appliedVersion = Math.max(appliedVersion, next.version);
+      setSnapshot(next);
+      setNowMs(Date.now());
+    };
     void (async () => {
       try {
-        const { invoke } = await import("@tauri-apps/api/core");
-        const snapshot = parseState(await invoke<string>("get_mini_timer_state"));
-        if (!cancelled && snapshot) setState(snapshot);
         const { listen } = await import("@tauri-apps/api/event");
-        unlisten = await listen<string>("mini-timer-state", event => {
-          const next = parseState(event.payload);
-          if (next) setState(next);
-        });
+        const un = await listen<string>("mini-timer-state", event => apply(event.payload));
+        if (cancelled) { un(); return; }
+        unlisten = un;
+        const { invoke } = await import("@tauri-apps/api/core");
+        apply(await invoke<string>("get_mini_timer_state"));
       } catch { /* Browser preview keeps the fallback clock. */ }
     })();
     return () => { cancelled = true; unlisten?.(); };
   }, []);
+  // Local interpolation from the absolute deadline, so the clock keeps
+  // moving even when the main window is minimized and its pushes throttle.
+  useEffect(() => {
+    if (!snapshot.running) return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 250);
+    return () => window.clearInterval(timer);
+  }, [snapshot.running]);
+  const state = deriveMiniTimerState(snapshot, nowMs);
   const isFlowtime = state.mode === "flowtime";
   const pct = isFlowtime ? (state.elapsed % 3600) / 3600 * 100
     : state.target > 0 ? Math.min(100, state.elapsed / state.target * 100) : 0;

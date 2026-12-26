@@ -57,7 +57,11 @@ fn validate_external_url(url: &str) -> Result<String, String> {
 }
 
 #[tauri::command]
-pub fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
+pub fn open_external_url(app: tauri::AppHandle, window: tauri::WebviewWindow, url: String) -> Result<(), String> {
+    // Main window only: mini windows never open external links.
+    if window.label() != "main" {
+        return Err("Not available in this window.".into());
+    }
     let url = validate_external_url(&url)?;
     app.opener()
         .open_url(&url, None::<&str>)
@@ -69,7 +73,10 @@ pub fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), Strin
 /// (offline, DNS, timeout, non-204) is simply `false` — never an Err, and
 /// nothing is logged.
 #[tauri::command]
-pub async fn check_connectivity() -> bool {
+pub async fn check_connectivity(window: tauri::WebviewWindow) -> bool {
+    if window.label() != "main" {
+        return false;
+    }
     let Ok(client) = reqwest::Client::builder()
         .timeout(Duration::from_secs(4))
         .build()

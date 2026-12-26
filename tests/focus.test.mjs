@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildAutoRestartedFocusState, checkpointFocusState, elapsedFocusSeconds, ensureFocusSessionId, focusPrimaryAction, hasPausedFocusSession, isFocusSessionComplete, pausedFocusReplacementConfirmation, recoverFocusState, shouldAutoRestartFocus } from "../src/engine/focus.js";
+import { buildAutoRestartedFocusState, checkpointFocusState, elapsedFocusSeconds, ensureFocusSessionId, focusPrimaryAction, hasPausedFocusSession, isFocusSessionComplete, pausedFocusReplacementConfirmation, focusSessionUnchanged, recoverFocusState, shouldAutoRestartFocus } from "../src/engine/focus.js";
 
 const base = { taskId: "task-1", mode: "pomodoro", targetSeconds: 1500, elapsedSeconds: 120, running: true, startedAt: 100_000, firstStartedAt: 90_000, sessionId: "session-1" };
 
@@ -210,4 +210,18 @@ test("auto-restarted session keeps task/mode/duration, runs immediately, new id"
   assert.notEqual(next.sessionId, complete.sessionId);
   assert.equal(isFocusSessionComplete(next), false);
   assert.equal(focusPrimaryAction(next), "pause");
+});
+
+test("focusSessionUnchanged guards the confirm-then-replace race", () => {
+  const paused = { sessionId: "s1", mode: "pomodoro", running: false, elapsedSeconds: 300, firstStartedAt: 1000 };
+  assert.equal(focusSessionUnchanged(paused, { ...paused }), true);
+  // Finished/discarded/restarted while the dialog was open: different id.
+  assert.equal(focusSessionUnchanged(paused, { ...paused, sessionId: "s2" }), false);
+  assert.equal(focusSessionUnchanged(paused, { ...paused, sessionId: null, firstStartedAt: null }), false);
+  // Paused elapsed changed under the dialog.
+  assert.equal(focusSessionUnchanged(paused, { ...paused, elapsedSeconds: 60 }), false);
+  // Running elapsed naturally grows: same identity still counts unchanged.
+  const running = { ...paused, running: true };
+  assert.equal(focusSessionUnchanged(running, { ...running, elapsedSeconds: 999 }), true);
+  assert.equal(focusSessionUnchanged(null, paused), false);
 });

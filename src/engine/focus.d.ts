@@ -13,6 +13,7 @@ export function checkpointFocusState<T extends FocusSnapshot>(state: T, now?: nu
 export function recoverFocusState<T extends FocusSnapshot>(state: T, now?: number, maxTrustedGapSeconds?: number): (T & { needsRecovery: boolean; recoveryGapSeconds: number }) | T;
 export function hasPausedFocusSession(state: FocusSnapshot): boolean;
 export function pausedFocusReplacementConfirmation(state: FocusSnapshot, action: string): string | null;
+export function focusSessionUnchanged(before: FocusSnapshot, after: FocusSnapshot): boolean;
 export function isFocusSessionComplete(state: FocusSnapshot): boolean;
 export function focusPrimaryAction(state: FocusSnapshot): "finish" | "pause" | "resume" | "start";
 export function shouldAutoRestartFocus(state: FocusSnapshot, enabled: boolean): boolean;

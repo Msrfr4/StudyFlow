@@ -9,3 +9,5 @@ export const REQUIRED_WORKSPACE_BACKUP_TABLES: readonly string[];
 export const OPTIONAL_WORKSPACE_BACKUP_TABLES: readonly string[];
 export const WORKSPACE_BACKUP_TABLES: readonly string[];
 export function prepareWorkspaceBackupForRestore(backup: unknown): PreparedWorkspaceBackup;
+export const SETTINGS_DEFAULTS: Record<string, string>;
+export function sanitizeBackupSettings(rows: unknown[]): Record<string, unknown>[];

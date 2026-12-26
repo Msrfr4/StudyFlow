@@ -86,15 +86,23 @@ function useMusicTracks() {
   const [tracks, setTracks] = useState<MusicTrackMeta[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // Generation guard: overlapping reloads (add/delete events firing while a
+  // slow list is in flight) must not let an older result overwrite a newer
+  // one or clear the loading flag early.
+  const reloadGenerationRef = useRef(0);
 
   const reload = useCallback(async () => {
+    const generation = ++reloadGenerationRef.current;
     try {
-      setTracks(await listTracks());
+      const next = await listTracks();
+      if (generation !== reloadGenerationRef.current) return;
+      setTracks(next);
       setError("");
     } catch (loadError) {
+      if (generation !== reloadGenerationRef.current) return;
       setError(loadError instanceof Error ? loadError.message : "Your music library could not be loaded.");
     } finally {
-      setLoading(false);
+      if (generation === reloadGenerationRef.current) setLoading(false);
     }
   }, []);
 

@@ -17,6 +17,7 @@ export interface ConfirmOptions {
 interface PendingDialog extends ConfirmOptions {
   kind: "confirm" | "alert";
   resolve: (value: boolean) => void;
+  settled?: boolean;
 }
 
 let enqueue: ((dialog: PendingDialog) => void) | null = null;
@@ -37,11 +38,22 @@ export function ConfirmHost() {
   const dialog = queue[0] || null;
   const cancelRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
   const returnFocusRef = useRef<Element | null>(null);
+  const queueRef = useRef<PendingDialog[]>([]);
+  queueRef.current = queue;
 
   useEffect(() => {
     enqueue = pending => setQueue(current => [...current, pending]);
-    return () => { enqueue = null; };
+    return () => {
+      enqueue = null;
+      // Unmount must never leave a caller awaiting forever: every queued
+      // dialog resolves as "not confirmed" (alerts resolve too).
+      for (const pending of queueRef.current) {
+        if (!pending.settled) { pending.settled = true; pending.resolve(false); }
+      }
+      queueRef.current = [];
+    };
   }, []);
 
   useEffect(() => {
@@ -55,28 +67,44 @@ export function ConfirmHost() {
         const buttons = [cancelRef.current, confirmRef.current].filter(Boolean) as HTMLButtonElement[];
         if (!buttons.length) return;
         const first = buttons[0], last = buttons[buttons.length - 1];
+        // Recapture escaped focus (e.g. click on backdrop moved it to
+        // body): Tab from outside the dialog goes to an end, not the page.
+        if (!cardRef.current?.contains(document.activeElement)) {
+          event.preventDefault(); (event.shiftKey ? last : first).focus(); return;
+        }
         if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
       }
     };
+    const onFocusIn = (event: FocusEvent) => {
+      // Not after settle: restoring focus to the opener is intentional.
+      if (!dialog.settled && cardRef.current && !cardRef.current.contains(event.target as Node)) {
+        (dialog.kind === "alert" ? confirmRef : cancelRef).current?.focus();
+      }
+    };
     document.addEventListener("keydown", onKey, true);
-    return () => document.removeEventListener("keydown", onKey, true);
+    document.addEventListener("focusin", onFocusIn, true);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("focusin", onFocusIn, true);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dialog]);
 
   function settle(value: boolean) {
-    if (!dialog) return;
+    if (!dialog || dialog.settled) return; // double-click / Escape+click race
+    dialog.settled = true;
     dialog.resolve(dialog.kind === "alert" ? true : value);
-    setQueue(current => current.slice(1));
+    setQueue(current => current.filter(pending => pending !== dialog));
     const target = returnFocusRef.current as HTMLElement | null;
-    if (target && typeof target.focus === "function") target.focus();
+    if (target && target.isConnected && typeof target.focus === "function") target.focus();
   }
 
   if (!dialog) return null;
   const title = dialog.title || (dialog.kind === "alert" ? "StudyFlow" : "Are you sure?");
   return (
     <div className="confirm-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) settle(false); }}>
-      <div className="confirm-card" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+      <div ref={cardRef} className="confirm-card" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message">
         <div className={`confirm-icon${dialog.danger ? " danger" : ""}`}>
           {dialog.kind === "alert" ? <Info size={20}/> : <AlertTriangle size={20}/>}
         </div>

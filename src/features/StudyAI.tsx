@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ChangeEvent, FormEvent, ReactNode } from "react";
 import { ArrowLeftRight, Check, Eye, EyeOff, MessageSquare, Languages, Send, Settings2, Trash2, Upload, UserRound, X } from "lucide-react";
 import { createRequestGate } from "../engine/ai-request.js";
@@ -40,10 +40,16 @@ function subscribeSession(listener: () => void) {
 // version, and emits ai-session-changed to the mini-translator window
 // only. Memory only: never disk, never localStorage, never logged.
 // No-op outside Tauri / on Android fallback.
-function syncSessionToRust() {
-  void import("@tauri-apps/api/core")
+// Resolves true when Rust holds the same session (or there is no Rust:
+// browser preview / Android fallback has no mini windows to sync to).
+// Callers that clear the key MUST await this — a silently failed clear
+// would leave the key alive in an open mini-translator.
+function syncSessionToRust(): Promise<boolean> {
+  if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return Promise.resolve(true);
+  return import("@tauri-apps/api/core")
     .then(({ invoke }) => invoke("set_ai_session", { key: sessionKey, model: sessionModel }))
-    .catch(() => undefined);
+    .then(() => true)
+    .catch(() => false);
 }
 // The main window is the source of truth and its in-memory session starts
 // empty on every (re)load, so clear any stale Rust copy left from before
@@ -51,7 +57,11 @@ function syncSessionToRust() {
 // event instead of silently keeping a key Settings no longer shows.
 // Mini windows load with ?mini=… and must not do this.
 if (typeof window !== "undefined" && !new URLSearchParams(window.location.search).has("mini")) {
-  syncSessionToRust();
+  // Clearing a stale Rust copy matters, so retry once if the first push
+  // lands before the IPC bridge is ready.
+  void syncSessionToRust().then(ok => {
+    if (!ok) window.setTimeout(() => void syncSessionToRust(), 1000);
+  });
 }
 // Local-only apply, used by the mini-translator window when it receives a
 // session snapshot from Rust. It must not sync back: set_ai_session is
@@ -64,11 +74,11 @@ export function setSessionAI(key: string, model?: string) {
 // Main-window update from Settings / the AI settings sheet: this is the
 // single source of truth, and every change (save, model change, clear)
 // is pushed to Rust immediately so an open mini-translator updates live.
-export function updateSessionAI(key: string, model: string) {
+export function updateSessionAI(key: string, model: string): Promise<boolean> {
   sessionKey = key;
   sessionModel = model;
   notifySession();
-  syncSessionToRust();
+  return syncSessionToRust();
 }
 export function useSessionAI(): { key: string; model: string } {
   return useSyncExternalStore(subscribeSession, () => sessionSnapshot);
@@ -173,7 +183,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
 
 // Safe Markdown subset rendered as React elements — model output is never
 // injected as HTML, so replies cannot script the webview.
-function MarkdownLite({ text }: { text: string }) {
+const MarkdownLite = memo(function MarkdownLite({ text }: { text: string }) {
   return <div className="ai-markdown">
     {parseMarkdownLite(text).map((block, i) => {
       if (block.type === "code") return <pre key={i}><code>{block.text}</code></pre>;
@@ -184,7 +194,7 @@ function MarkdownLite({ text }: { text: string }) {
       return <p key={i}>{renderInline(block.text, `${i}`)}</p>;
     })}
   </div>;
-}
+});
 
 function PersonaSettings() {
   const persona = usePersona();
@@ -259,18 +269,27 @@ export function GeminiSettings() {
     if (!dirtyRef.current) { setDraftKey(session.key); setDraftModel(session.model); }
   }, [session]);
 
-  function save() {
-    updateSessionAI(draftKey, draftModel);
+  async function save() {
+    const synced = await updateSessionAI(draftKey, draftModel);
+    if (!synced) {
+      setFeedback(draftKey.trim()
+        ? "Saved here, but the mini widgets could not be updated — they may still use the previous key. Close and reopen the mini widgets to resync."
+        : "Key cleared here, but the mini widgets could not be reached — an open mini translator may still hold the key. Close the mini widgets to be sure.");
+      return;
+    }
     setFeedback(draftKey.trim()
       ? "Saved — this key and model now apply to AI chat, the translator, and the mini widgets for this app session."
       : "Key cleared — AI chat, the translator, and the mini widgets no longer have a key for this session.");
   }
-  function clearKey() {
+  async function clearKey() {
     setDraftKey("");
     setShowKey(false);
-    // Clear only the key; an unsaved model change stays unsaved.
-    updateSessionAI("", session.model);
-    setFeedback("Key cleared — AI chat, the translator, and the mini widgets no longer have a key for this session.");
+    // Clear only the key; an unsaved model change stays unsaved. Await the
+    // Rust sync: only claim the mini widgets lost the key once they have.
+    const synced = await updateSessionAI("", session.model);
+    setFeedback(synced
+      ? "Key cleared — AI chat, the translator, and the mini widgets no longer have a key for this session."
+      : "Key cleared here, but the mini widgets could not be reached — an open mini translator may still hold the key. Close the mini widgets to be sure.");
   }
   return <div className="ai-settings">
     <div className="form-field"><span>Gemini API key (this app session only)</span>
@@ -288,10 +307,10 @@ export function GeminiSettings() {
       </select>
     </label>
     <div className="ai-settings-actions">
-      <button type="button" className="button primary" disabled={!dirty} onClick={save}>
+      <button type="button" className="button primary" disabled={!dirty} onClick={() => void save()}>
         <Check size={15}/> {session.key.trim() ? "Update" : "Save"}
       </button>
-      {(session.key.trim() || draftKey) && <button type="button" className="button ghost" onClick={clearKey}>
+      {(session.key.trim() || draftKey) && <button type="button" className="button ghost" onClick={() => void clearKey()}>
         <Trash2 size={14}/> Clear key
       </button>}
       <span className="ai-settings-status" role="status">
@@ -334,15 +353,26 @@ export function GeminiSettingsSheet({ onClose, onOpenSettings }: { onClose: () =
       )).filter(el => el.offsetParent !== null);
       if (!focusable.length) return;
       const first = focusable[0], last = focusable[focusable.length - 1];
+      // Recapture focus that escaped the sheet (backdrop click, etc.).
+      if (!sheetRef.current.contains(document.activeElement)) {
+        event.preventDefault(); (event.shiftKey ? last : first).focus(); return;
+      }
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     };
+    const onFocusIn = (event: FocusEvent) => {
+      if (sheetRef.current && !sheetRef.current.contains(event.target as Node)) {
+        closeRef.current?.focus();
+      }
+    };
     document.addEventListener("keydown", onKey, true);
+    document.addEventListener("focusin", onFocusIn, true);
     return () => {
       document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("focusin", onFocusIn, true);
       document.body.style.overflow = previousOverflow;
       const target = returnFocusRef.current as HTMLElement | null;
-      if (target && typeof target.focus === "function") target.focus();
+      if (target && target.isConnected && typeof target.focus === "function") target.focus();
     };
   }, []);
 

@@ -271,7 +271,13 @@
     backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
     box-shadow:0 16px 38px rgba(0,0,0,.35);
   }
-  .focus-layout:has(.amb-now-playing.is-playing){padding-bottom:190px}
+  /* The floating now-playing bar must never cover the sticky timer
+     actions: while it floats, the actions stick ABOVE it (bar height
+     ~118px incl. seek row) and the layout gets scroll room for both. */
+  .focus-layout:has(.amb-now-playing.is-playing){padding-bottom:330px}
+  .focus-layout:has(.amb-now-playing.is-playing) .timer-actions{
+    bottom:calc(var(--m-nav-clear) + 126px);z-index:31;
+  }
   .amb-now-art{width:48px;height:48px;flex-basis:48px;border-radius:11px}
   .amb-now-meta strong{font-size:13.5px}
   .amb-now-meta small{font-size:11.5px}
