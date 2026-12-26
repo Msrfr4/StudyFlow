@@ -8,6 +8,7 @@ import { mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ICON_FILES, MIPMAP_PNG } from "./logo-data.mjs";
+import { patchAndroidNotificationIcons } from "./patch-android-notification.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -31,6 +32,11 @@ try {
         writeFileSync(join(dir, name), mip);
       }
     }
+  }
+  // Notification icons: build runs after `tauri android init` in CI,
+  // so install branded drawables into generated tree when present.
+  if (existsSync(join(root, "src-tauri", "gen", "android"))) {
+    patchAndroidNotificationIcons(root);
   }
 } catch (error) {
   console.warn(`generate-icons: skipped (${error instanceof Error ? error.message : error})`);
