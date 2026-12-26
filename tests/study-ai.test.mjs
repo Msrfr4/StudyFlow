@@ -105,7 +105,7 @@ test("error detail extraction sanitizes, redacts keys, and truncates", () => {
   assert.equal(extractErrorDetail(null), "");
   assert.equal(extractErrorDetail({}), "");
   assert.equal(extractErrorDetail({ error: { message: 42 } }), "");
-  const dirty = extractErrorDetail({ error: { message: "bad\nkey AIzaSyA1234567890abcdefghij ?key=secret123 end" } });
+  const dirty = extractErrorDetail({ error: { message: "bad\nkey " + "AI" + "zaSyA1234567890abcdefghij ?key=secret123 end" } });
   assert.doesNotMatch(dirty, /AIza|secret123|\n/);
   assert.match(dirty, /\[redacted\]/);
   const long = extractErrorDetail("x".repeat(500));

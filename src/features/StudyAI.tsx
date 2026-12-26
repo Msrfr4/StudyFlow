@@ -495,7 +495,7 @@ export function AIChatPage({onOpenSettings}:{onOpenSettings?:()=>void}={}) {
       <div className="ai-messages" aria-live="polite" ref={messagesRef}>
         {!messages.length && <div className="ai-empty-state">
           <div className="ai-empty-icon"><MessageSquare size={22}/></div>
-          <strong>{persona ? `Hi Mohamed, I'm ${persona.name} (persona prompt)` : "How can I help you study?"}</strong>
+          <strong>{persona ? `Hi, I'm ${persona.name} (persona prompt)` : "How can I help you study?"}</strong>
           <p>Explanations, quizzes, summaries — in Arabic or English.</p>
           <div className="ai-suggestions">
             {SUGGESTIONS.map(suggestion => <button key={suggestion} type="button" className="ai-suggestion-chip"
