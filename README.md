@@ -119,4 +119,4 @@ The core app remains local-first and does not require a Google account. Google O
 
 ## License
 
-Private project. Third-party packages retain their own licenses. Review dependencies before redistribution.
+StudyFlow is released under the [MIT License](LICENSE). Third-party packages retain their own licenses.
