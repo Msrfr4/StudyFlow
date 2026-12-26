@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Focus translator placement + floating mini widget
+
+- Desktop Focus Room: the AI translator moved to the right rail, between Ambient soundscapes and Today's focus. On mobile it stacks first in that rail, right after the timer console.
+- New "Mini timer" button in Focus Room opens a small floating panel (top-left by default) with the live session clock and a compact translator. Drag it by its header anywhere; the position is remembered on this device. It reads the same timer state as the main clock (no second timer), shares the session Gemini key/model, and works the same on Android. In-app panel chosen over a separate native window so the memory-only API key and timer state stay shared and Android keeps working.
+
 ## Unreleased — AI Chat Redesign (Muse-chat style)
 
 - AI chat restyled like a modern chat app in StudyFlow's existing colors, on desktop and mobile: clean conversation column without heavy card boxes, right-aligned user bubbles in the mint accent tint, plain assistant text with a small persona/model label and Markdown preserved, centered greeting with suggestion chips, animated typing dots (reduced-motion respected), and a minimal header with settings/clear icon buttons.

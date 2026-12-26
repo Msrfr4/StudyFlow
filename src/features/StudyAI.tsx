@@ -261,8 +261,8 @@ export function AIChatPage() {
   </div>;
 }
 
-export function FocusTranslator() {
-  const [open,setOpen]=useState(false);
+export function FocusTranslator({compact=false}:{compact?:boolean}={}) {
+  const [open,setOpen]=useState(compact);
   const [source,setSource]=useState("");
   const [target,setTarget]=useState("Arabic");
   const [result,setResult]=useState("");
@@ -284,12 +284,13 @@ export function FocusTranslator() {
     } catch(e) {setError(e instanceof Error?e.message:"Translation failed.");}
     finally {setBusy(false); abortRef.current = null;}
   }
-  return <section className="focus-translator">
-    <button type="button" className="brain-dump-toggle" aria-expanded={open} onClick={()=>setOpen(!open)}><Languages size={16}/> AI translator <span>Translate study notes without leaving focus</span></button>
+  return <section className={`focus-translator ${compact?"compact":""}`}>
+    {!compact&&<button type="button" className="brain-dump-toggle" aria-expanded={open} onClick={()=>setOpen(!open)}><Languages size={16}/> AI translator <span>Translate study notes without leaving focus</span></button>}
     {open&&<div className="ai-panel">
-      <AISettings/>
+      {!compact&&<AISettings/>}
+      {compact&&!sessionKey.trim()&&<p className="mini-translator-hint">Add your Gemini API key in the AI translator or AI chat settings first — it is shared for this app session.</p>}
       <form className="ai-compose" onSubmit={translate}>
-        <label className="form-field"><span>Text to translate</span><textarea value={source} onChange={e=>setSource(e.target.value)} maxLength={12000} rows={4} placeholder="Paste a passage…"/></label>
+        <label className="form-field"><span>Text to translate</span><textarea value={source} onChange={e=>setSource(e.target.value)} maxLength={12000} rows={compact?2:4} placeholder="Paste a passage…"/></label>
         <label className="form-field"><span>Translate to</span><select value={target} onChange={e=>setTarget(e.target.value)}>
           {["Arabic","English","French","Spanish","German","Turkish"].map(l=><option key={l}>{l}</option>)}
         </select></label>

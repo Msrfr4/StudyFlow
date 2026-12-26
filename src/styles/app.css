@@ -884,3 +884,26 @@ button{transition:transform .16s ease,background .18s ease,border-color .18s eas
 .focus-auto-restart-switch.on span{transform:translateX(20px);background:var(--mint)}
 @media(max-width:700px){.focus-auto-restart-switch{width:52px;height:30px}.focus-auto-restart-switch span{width:24px;height:24px}.focus-auto-restart-switch.on span{transform:translateX(22px)}}
 @media(prefers-reduced-motion:reduce){.focus-auto-restart-switch,.focus-auto-restart-switch span{transition:none}}
+
+/* Translator now lives in the right rail between soundscapes and Today focus. */
+.focus-side>.focus-translator{margin-top:0;background:var(--surface);padding:14px 16px;border-radius:16px}
+.focus-side>.focus-translator .ai-panel{padding:12px 0 2px}
+.focus-heading-actions{display:inline-flex;gap:8px;flex-wrap:wrap}
+/* Floating mini focus widget: clock + compact translator, draggable. */
+.mini-widget{position:fixed;z-index:120;width:min(320px,calc(100vw - 16px));max-height:calc(100dvh - 16px);overflow:auto;background:var(--surface);border:1px solid var(--border-strong,var(--border));border-radius:18px;box-shadow:0 22px 55px rgba(0,0,0,.38);padding:0 14px 14px}
+.mini-widget-head{display:flex;align-items:center;gap:7px;padding:11px 2px 9px;cursor:grab;touch-action:none;user-select:none;color:var(--muted)}
+.mini-widget-head:active{cursor:grabbing}
+.mini-widget-head strong{color:var(--text);font-size:12px}
+.mini-widget-head span{flex:1;font-size:9px;color:var(--subtle)}
+.mini-widget-head button{border:0;background:var(--surface-2);color:var(--muted);width:28px;height:28px;border-radius:50%;display:grid;place-items:center;cursor:pointer}
+.mini-widget-clock{text-align:center;padding:4px 0 12px;border-bottom:1px solid var(--border);margin-bottom:12px}
+.mini-widget-clock strong{display:block;font:700 44px var(--font-display);letter-spacing:-1.5px;font-variant-numeric:tabular-nums;line-height:1.05}
+.mini-widget-clock span{font-size:8px;letter-spacing:1.5px;color:var(--mint);font-weight:700}
+.mini-widget-progress{height:5px;border-radius:99px;background:var(--surface-3);margin-top:11px;overflow:hidden}
+.mini-widget-progress i{display:block;height:100%;background:var(--mint);border-radius:99px;transition:width .4s linear}
+.mini-widget .focus-translator{border:0;margin:0;padding:0}
+.mini-widget .focus-translator .ai-panel{padding:0;gap:9px}
+.mini-widget .focus-translator .ai-compose{gap:8px}
+.mini-widget .focus-translator textarea{font-size:13px}
+.mini-translator-hint{margin:0;font-size:11px;line-height:1.5;color:var(--amber)}
+@media(prefers-reduced-motion:reduce){.mini-widget-progress i{transition:none}}

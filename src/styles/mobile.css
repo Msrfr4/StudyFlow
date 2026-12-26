@@ -84,7 +84,6 @@
   .focus-console>.focus-auto-restart{order:8}
   .focus-console>.focus-resume-point{order:9}
   .focus-console>.focus-brain-dump{order:10}
-  .focus-console>.focus-translator{order:11}
   .focus-console>.focus-reassurance{order:12}
 
   .focus-mode-switch{
@@ -157,6 +156,10 @@
 
   /* Soundscapes: horizontal chip rail + volume, never a dominating grid. */
   .focus-side{display:flex;flex-direction:column;gap:16px}
+  .focus-side>.focus-translator{order:-1;margin:0}
+  .mini-widget{width:min(320px,calc(100vw - 16px))}
+  .mini-widget-head{min-height:48px}
+  .mini-widget-head button{width:40px;height:40px}
   .ambience-panel{border-radius:20px;padding:18px}
   .ambience-heading h3{font-size:17px}
   .ambience-copy{font-size:12px}
