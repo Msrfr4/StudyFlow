@@ -21,3 +21,46 @@ export function nextLoopMode(mode: LoopMode): LoopMode;
 export function nextTrackIndex(current: number, count: number, loopMode?: LoopMode, autoAdvance?: boolean): number;
 export function prevTrackIndex(current: number, count: number, loopMode?: LoopMode): number;
 export function totalTrackBytes(tracks: readonly { size?: number }[]): number;
+
+export interface TrackPlayerState {
+  selectedTrackId: string | null;
+  loadedTrackId: string | null;
+  pendingTrackId: string | null;
+  playing: boolean;
+  generation: number;
+}
+
+export type TrackPlayResult =
+  | { status: "playing" | "paused" | "cancelled" | "stale" | "play-failed"; trackId: string }
+  | { status: "not-found"; trackId: string; restoredTrackId: string | null }
+  | { status: "ignored"; trackId: string | null };
+
+export interface TrackPlayerAudioAdapter {
+  play(): Promise<void>;
+  pause(): void;
+  fadeOutAndPause?: () => void;
+  prepareResume?: () => void;
+  loadSource(url: string): void;
+  clearSource(): void;
+  fadeIn?: (milliseconds: number) => void;
+}
+
+export interface TrackPlayer {
+  play(trackId: string): Promise<TrackPlayResult>;
+  pause(): TrackPlayerState;
+  dispose(): TrackPlayerState;
+  handleTrackRemoved(trackId: string): boolean;
+  retainTracks(validTrackIds: Iterable<string> | ReadonlySet<string>): boolean;
+  markEnded(): boolean;
+  handleAudioError(): boolean;
+  hasLoadedSelection(): boolean;
+  getState(): TrackPlayerState;
+}
+
+export function createTrackPlayer(options: {
+  loadTrack: (trackId: string) => Promise<Blob | null>;
+  createObjectUrl: (blob: Blob) => string;
+  revokeObjectUrl: (url: string) => void;
+  audio: TrackPlayerAudioAdapter;
+  onChange?: (state: TrackPlayerState) => void;
+}): TrackPlayer;

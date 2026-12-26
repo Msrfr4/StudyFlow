@@ -9,10 +9,10 @@ import {
 import { createSoundscape, SOUNDSCAPES } from "../engine/soundscape.js";
 import type { SoundscapeHandle, SoundscapeProfile } from "../engine/soundscape.js";
 import {
-  AUDIO_EXTENSIONS, formatBytes, formatTrackTime, nextLoopMode, nextTrackIndex,
-  prevTrackIndex, totalTrackBytes,
+  AUDIO_EXTENSIONS, createTrackPlayer, formatBytes, formatTrackTime, nextLoopMode,
+  nextTrackIndex, prevTrackIndex, totalTrackBytes,
 } from "../engine/music.js";
-import type { LoopMode } from "../engine/music.js";
+import type { LoopMode, TrackPlayer, TrackPlayerState } from "../engine/music.js";
 import {
   MUSIC_CHANGED_EVENT, addTrack, deleteTrack, getTrack, listTracks,
 } from "../lib/music-store";
@@ -120,8 +120,11 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
   const [soundscapePlaying, setSoundscapePlaying] = useState(false);
   const [volume, setVolume] = useState(readSavedVolume);
   const [lastKind, setLastKind] = useState<"soundscape" | "music">("soundscape");
-  const [currentTrackId, setCurrentTrackId] = useState<string | null>(null);
-  const [trackPlaying, setTrackPlaying] = useState(false);
+  // Selected vs loaded vs pending track identity lives in the track
+  // player (engine/music.js); this mirrors its snapshots for rendering.
+  const [musicState, setMusicState] = useState<TrackPlayerState>({
+    selectedTrackId: null, loadedTrackId: null, pendingTrackId: null, playing: false, generation: 0,
+  });
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(0);
   const [loopMode, setLoopMode] = useState<LoopMode>(readSavedLoopMode);
@@ -130,13 +133,21 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
   const soundscapeRef = useRef<SoundscapeHandle | null>(null);
   const pendingStopsRef = useRef(new Map<SoundscapeHandle, number>());
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const objectUrlRef = useRef<string | null>(null);
   const audioFadeRef = useRef<number | null>(null);
-  const playTokenRef = useRef(0);
+  const audioFadeGenerationRef = useRef(0);
+  const playerRef = useRef<TrackPlayer | null>(null);
   const volumeRef = useRef(volume);
   const onPlayingChangeRef = useRef(onPlayingChange);
   onPlayingChangeRef.current = onPlayingChange;
+  const tracksRef = useRef(tracks);
+  tracksRef.current = tracks;
+  const loopModeRef = useRef(loopMode);
+  loopModeRef.current = loopMode;
+  const endedHandlerRef = useRef<() => void>(() => undefined);
 
+  const currentTrackId = musicState.selectedTrackId;
+  const pendingTrackId = musicState.pendingTrackId;
+  const trackPlaying = musicState.playing;
   const playing = soundscapePlaying || trackPlaying;
   const currentTrack = tracks.find((track) => track.id === currentTrackId) ?? null;
   const selectedOption = SOUNDSCAPES.find((item) => item.id === selectedProfile) ?? SOUNDSCAPES[0];
@@ -165,148 +176,187 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
     }
   }, [scheduleStop]);
 
+  // Clearing a fade bumps its generation so a completion callback from a
+  // superseded fade (e.g. pause-then-quickly-play-another-track) can
+  // never pause or otherwise touch the newer playback.
+  const clearAudioFade = useCallback(() => {
+    audioFadeGenerationRef.current += 1;
+    if (audioFadeRef.current !== null) window.clearInterval(audioFadeRef.current);
+    audioFadeRef.current = null;
+  }, []);
+
   const fadeAudioTo = useCallback((target: number, milliseconds: number, onDone?: () => void) => {
     const audio = audioRef.current;
-    if (audioFadeRef.current !== null) window.clearInterval(audioFadeRef.current);
+    clearAudioFade();
     if (!audio) {
       onDone?.();
       return;
     }
+    const generation = audioFadeGenerationRef.current;
     const start = audio.volume;
     const steps = Math.max(1, Math.round(milliseconds / 30));
     let step = 0;
     audioFadeRef.current = window.setInterval(() => {
+      if (generation !== audioFadeGenerationRef.current) return;
       step += 1;
       audio.volume = Math.min(1, Math.max(0, start + ((target - start) * step) / steps));
       if (step >= steps) {
-        if (audioFadeRef.current !== null) window.clearInterval(audioFadeRef.current);
-        audioFadeRef.current = null;
+        clearAudioFade();
         onDone?.();
       }
     }, 30);
+  }, [clearAudioFade]);
+
+  const ensureAudio = useCallback((): HTMLAudioElement => {
+    let audio = audioRef.current;
+    if (audio) return audio;
+    audio = new Audio();
+    audio.preload = "auto";
+    audioRef.current = audio;
+    // Position/duration only ever describe the loaded source, and only
+    // while it is still the selected track; events from a previous
+    // source during a switch are ignored.
+    audio.addEventListener("timeupdate", () => {
+      if (playerRef.current?.hasLoadedSelection()) setPosition(audio?.currentTime ?? 0);
+    });
+    const onDuration = () => {
+      if (audio && playerRef.current?.hasLoadedSelection() && Number.isFinite(audio.duration)) {
+        setDuration(audio.duration);
+      }
+    };
+    audio.addEventListener("loadedmetadata", onDuration);
+    audio.addEventListener("durationchange", onDuration);
+    audio.addEventListener("ended", () => endedHandlerRef.current());
+    audio.addEventListener("error", () => {
+      if (playerRef.current?.handleAudioError()) {
+        setError("That track could not be played. Its format may not be supported by this device.");
+      }
+    });
+    return audio;
   }, []);
 
+  // The player owns generation tokens, selected/loaded/pending identity
+  // and the object URL lifecycle; the adapter below is the only place
+  // that touches the real audio element.
+  if (!playerRef.current) {
+    playerRef.current = createTrackPlayer({
+      loadTrack: async (trackId) => (await getTrack(trackId).catch(() => null))?.blob ?? null,
+      createObjectUrl: (blob) => URL.createObjectURL(blob),
+      revokeObjectUrl: (url) => URL.revokeObjectURL(url),
+      onChange: setMusicState,
+      audio: {
+        play: () => ensureAudio().play(),
+        pause: () => {
+          clearAudioFade();
+          audioRef.current?.pause();
+        },
+        fadeOutAndPause: () => {
+          const audio = audioRef.current;
+          if (audio && !audio.paused) fadeAudioTo(0, 280, () => audio.pause());
+          else clearAudioFade();
+        },
+        prepareResume: () => {
+          clearAudioFade();
+          ensureAudio().volume = 0;
+        },
+        loadSource: (url) => {
+          clearAudioFade();
+          const audio = ensureAudio();
+          audio.src = url;
+          audio.volume = 0;
+        },
+        clearSource: () => {
+          clearAudioFade();
+          const audio = audioRef.current;
+          if (audio) {
+            audio.pause();
+            audio.removeAttribute("src");
+          }
+        },
+        fadeIn: (milliseconds) => {
+          fadeAudioTo(Math.min(1, volumeRef.current / MAX_VOLUME), milliseconds);
+        },
+      },
+    });
+  }
+  const player = playerRef.current;
+
+  // Pausing also invalidates any pending load/resume, so a track that
+  // was still starting cannot begin playing over a soundscape.
   const pauseMusic = useCallback(() => {
-    const audio = audioRef.current;
-    setTrackPlaying(false);
-    if (audio && !audio.paused) {
-      fadeAudioTo(0, 280, () => audio.pause());
-    }
-  }, [fadeAudioTo]);
-
-  const currentTrackIdRef = useRef<string | null>(null);
-  const trackPlayingRef = useRef(false);
-  trackPlayingRef.current = trackPlaying;
-  const tracksRef = useRef(tracks);
-  tracksRef.current = tracks;
-  const loopModeRef = useRef(loopMode);
-  loopModeRef.current = loopMode;
-
-  const endedHandlerRef = useRef<() => void>(() => undefined);
+    playerRef.current?.pause();
+  }, []);
 
   const playTrack = useCallback(async (track: MusicTrackMeta) => {
-    const token = ++playTokenRef.current;
-    stopSoundscape(0.8);
+    const trackPlayer = playerRef.current;
+    if (!trackPlayer) return;
+    const state = trackPlayer.getState();
+    const willLoad = state.pendingTrackId !== track.id && state.loadedTrackId !== track.id;
+    const willStart = state.pendingTrackId !== track.id
+      && !(state.loadedTrackId === track.id && state.selectedTrackId === track.id && state.playing);
+    if (willStart) stopSoundscape(0.8);
     setLastKind("music");
     setError("");
-
-    let audio = audioRef.current;
-    if (!audio) {
-      audio = new Audio();
-      audio.preload = "auto";
-      audioRef.current = audio;
-      audio.addEventListener("timeupdate", () => setPosition(audio?.currentTime ?? 0));
-      audio.addEventListener("loadedmetadata", () => {
-        if (audio && Number.isFinite(audio.duration)) setDuration(audio.duration);
-      });
-      audio.addEventListener("durationchange", () => {
-        if (audio && Number.isFinite(audio.duration)) setDuration(audio.duration);
-      });
-      audio.addEventListener("ended", () => endedHandlerRef.current());
-      audio.addEventListener("error", () => {
-        if (audio?.src && currentTrackIdRef.current) {
-          setTrackPlaying(false);
-          setError("That track could not be played. Its format may not be supported by this device.");
-        }
-      });
+    if (willLoad) {
+      setPosition(0);
+      setDuration(track.duration ?? 0);
     }
-
-    // Same track already loaded: toggle pause/resume.
-    if (currentTrackIdRef.current === track.id && audio.src) {
-      if (trackPlayingRef.current) {
-        pauseMusic();
-      } else {
-        audio.volume = 0;
-        try {
-          await audio.play();
-          if (token !== playTokenRef.current) return;
-          setTrackPlaying(true);
-          fadeAudioTo(Math.min(1, volumeRef.current / MAX_VOLUME), 550);
-        } catch {
-          setError(`“${track.title}” could not be played. Its format may not be supported by this device.`);
-        }
-      }
-      return;
-    }
-
-    const previousTrackId = currentTrackIdRef.current;
-    setCurrentTrackId(track.id);
-    currentTrackIdRef.current = track.id;
-    setPosition(0);
-    setDuration(track.duration ?? 0);
-    setTrackPlaying(false);
-
-    const record = await getTrack(track.id).catch(() => null);
-    if (token !== playTokenRef.current) return;
-    if (!record) {
-      setCurrentTrackId(previousTrackId);
-      currentTrackIdRef.current = previousTrackId;
+    const result = await trackPlayer.play(track.id);
+    if (result.status === "not-found") {
       setError(`“${track.title}” could not be found on this device. It may have been deleted.`);
+      // The previous selection was restored; show its real position.
+      const audio = audioRef.current;
+      const restored = tracksRef.current.find((item) => item.id === result.restoredTrackId) ?? null;
+      setPosition(audio && trackPlayer.hasLoadedSelection() ? audio.currentTime : 0);
+      setDuration(
+        audio && trackPlayer.hasLoadedSelection() && Number.isFinite(audio.duration)
+          ? audio.duration
+          : restored?.duration ?? 0,
+      );
       void reload();
-      return;
+    } else if (result.status === "play-failed") {
+      setError(`“${track.title}” could not be played. Its format may not be supported by this device.`);
     }
-    if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
-    const url = URL.createObjectURL(record.blob);
-    objectUrlRef.current = url;
-    audio.src = url;
-    audio.volume = 0;
-    try {
-      await audio.play();
-    } catch {
-      if (token === playTokenRef.current) {
-        setError(`“${track.title}” could not be played. Its format may not be supported by this device.`);
-      }
-      return;
-    }
-    if (token !== playTokenRef.current) return;
-    setTrackPlaying(true);
-    fadeAudioTo(Math.min(1, volumeRef.current / MAX_VOLUME), 650);
-  }, [fadeAudioTo, pauseMusic, reload, stopSoundscape]);
+    // "paused" / "cancelled" / "stale" need no message: the UI already
+    // reflects the newer intent that superseded this call.
+  }, [reload, stopSoundscape]);
 
   endedHandlerRef.current = () => {
+    // Ignore a late "ended" from a previous source while a switch is
+    // loading or the loaded source is no longer the selection.
+    if (!player.markEnded()) return;
     const list = tracksRef.current;
-    const index = list.findIndex((track) => track.id === currentTrackIdRef.current);
+    const index = list.findIndex((track) => track.id === player.getState().selectedTrackId);
     const next = nextTrackIndex(index, list.length, loopModeRef.current, true);
     const audio = audioRef.current;
     if (next === -1) {
-      setTrackPlaying(false);
       setPosition(0);
       if (audio) audio.currentTime = 0;
-      return;
-    }
-    if (next === index && audio) {
-      audio.currentTime = 0;
-      void audio.play().catch(() => setTrackPlaying(false));
       return;
     }
     void playTrack(list[next]);
   };
 
-  // Leaving the Focus Room stops everything.
+  // If the selected/loaded track disappears from the library (deleted
+  // in Settings or another window), stop it and clear the selection
+  // instead of playing a track that no longer exists.
+  useEffect(() => {
+    if (tracksLoading) return;
+    const hadSelection = player.getState().selectedTrackId !== null;
+    if (player.retainTracks(tracks.map((track) => track.id))
+      && hadSelection && player.getState().selectedTrackId === null) {
+      setPosition(0);
+      setDuration(0);
+    }
+  }, [player, tracks, tracksLoading]);
+
+  // Leaving the Focus Room stops everything, including a track that is
+  // still loading: dispose invalidates its generation, clears the
+  // source, and only then revokes the object URL.
   useEffect(() => {
     const pendingStops = pendingStopsRef.current;
     return () => {
-      playTokenRef.current += 1;
+      player.dispose();
       soundscapeRef.current?.stop(0.25);
       soundscapeRef.current = null;
       pendingStops.forEach((timer, handle) => {
@@ -314,16 +364,9 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
         handle.stop(0.05);
       });
       pendingStops.clear();
-      if (audioFadeRef.current !== null) window.clearInterval(audioFadeRef.current);
-      const audio = audioRef.current;
-      if (audio) {
-        audio.pause();
-        audio.removeAttribute("src");
-      }
-      if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
       onPlayingChangeRef.current?.(false);
     };
-  }, []);
+  }, [player]);
 
   function toggleSoundscape(profile: SoundscapeProfile) {
     setSelectedProfile(profile);
@@ -370,13 +413,12 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
     savePreference("studyflow-sound-volume", String(next));
     soundscapeRef.current?.setVolume(next);
     const audio = audioRef.current;
-    if (audio && trackPlayingRef.current) {
-      if (audioFadeRef.current !== null) {
-        window.clearInterval(audioFadeRef.current);
-        audioFadeRef.current = null;
-      }
+    if (audio && trackPlaying) {
+      clearAudioFade();
       audio.volume = Math.min(1, next / MAX_VOLUME);
     }
+    // While a track is still loading, volumeRef alone is enough: the
+    // fade-in reads the latest value when playback actually starts.
   }
 
   function toggleNowPlaying() {
@@ -390,7 +432,7 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
   function skip(direction: 1 | -1) {
     if (lastKind === "music" && currentTrack) {
       const index = tracks.findIndex((track) => track.id === currentTrack.id);
-      if (direction === -1 && position > 3 && audioRef.current) {
+      if (direction === -1 && position > 3 && audioRef.current && player.hasLoadedSelection()) {
         audioRef.current.currentTime = 0;
         setPosition(0);
         return;
@@ -399,8 +441,9 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
         ? nextTrackIndex(index, tracks.length, loopMode)
         : prevTrackIndex(index, tracks.length, loopMode);
       if (next === -1) {
+        // Pausing here also cancels a still-loading start.
         pauseMusic();
-        if (audioRef.current) audioRef.current.currentTime = 0;
+        if (audioRef.current && player.hasLoadedSelection()) audioRef.current.currentTime = 0;
         setPosition(0);
         return;
       }
@@ -420,12 +463,14 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
 
   function seek(value: number) {
     const audio = audioRef.current;
-    if (!audio || !Number.isFinite(value)) return;
+    // Never seek the previous track's source while a switch is loading.
+    if (!audio || !Number.isFinite(value) || !player.hasLoadedSelection()) return;
     audio.currentTime = value;
     setPosition(value);
   }
 
   const nowPlayingMusic = lastKind === "music" && currentTrack !== null;
+  const musicLoading = pendingTrackId !== null;
   const NowIcon = nowPlayingMusic ? Music : PROFILE_ICONS[selectedProfile];
   const displayDuration = duration > 0 ? duration : currentTrack?.duration ?? 0;
 
@@ -436,7 +481,7 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
           <div className="eyebrow">SET THE ATMOSPHERE</div>
           <h3>Ambience &amp; music</h3>
         </div>
-        <div className={`ambience-status ${playing ? "on" : ""}`}>{playing ? "PLAYING" : "OFF"}</div>
+        <div className={`ambience-status ${playing ? "on" : ""}`}>{playing ? "PLAYING" : musicLoading ? "LOADING" : "OFF"}</div>
       </div>
       <p className="ambience-copy">
         Generated soundscapes and your own music, all stored on this device. No streaming needed.
@@ -492,23 +537,29 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
           {tracks.map((track) => {
             const isCurrent = track.id === currentTrackId;
             const isPlaying = isCurrent && trackPlaying;
+            const isLoading = track.id === pendingTrackId;
+            const actionLabel = isLoading
+              ? `Cancel loading ${track.title}`
+              : `${isPlaying ? "Pause" : "Play"} ${track.title}`;
             return (
               <div key={track.id} className={`amb-track ${isCurrent ? "active" : ""}`}>
                 <button
                   type="button"
                   className={`amb-track-art ${trackArtClass(track.title)}`}
-                  aria-label={`${isPlaying ? "Pause" : "Play"} ${track.title}`}
+                  aria-label={actionLabel}
                   aria-pressed={isPlaying}
                   onClick={() => void playTrack(track)}
                 >
                   <Music size={17} />
                   <span className="amb-track-play" aria-hidden="true">
-                    {isPlaying ? <Pause size={13} fill="currentColor" /> : <Play size={13} fill="currentColor" />}
+                    {isLoading
+                      ? <LoaderCircle size={13} className="amb-spin" />
+                      : isPlaying ? <Pause size={13} fill="currentColor" /> : <Play size={13} fill="currentColor" />}
                   </span>
                 </button>
-                <button type="button" className="amb-track-main" onClick={() => void playTrack(track)}>
+                <button type="button" className="amb-track-main" aria-label={actionLabel} onClick={() => void playTrack(track)}>
                   <strong>{track.title}</strong>
-                  <small>{isPlaying ? "Now playing" : `${formatTrackTime(track.duration)} · ${formatBytes(track.size)}`}</small>
+                  <small>{isLoading ? "Loading…" : isPlaying ? "Now playing" : `${formatTrackTime(track.duration)} · ${formatBytes(track.size)}`}</small>
                 </button>
                 {isPlaying ? <Equalizer /> : <span className="amb-track-time">{formatTrackTime(track.duration)}</span>}
               </div>
@@ -535,11 +586,15 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
             <button
               type="button"
               className="amb-play-button"
-              aria-label={playing ? "Pause" : "Play"}
+              aria-label={playing ? "Pause" : musicLoading && nowPlayingMusic ? "Cancel loading" : "Play"}
               aria-pressed={playing}
               onClick={toggleNowPlaying}
             >
-              {playing ? <Pause size={19} fill="currentColor" /> : <Play size={19} fill="currentColor" />}
+              {playing
+                ? <Pause size={19} fill="currentColor" />
+                : musicLoading && nowPlayingMusic
+                  ? <LoaderCircle size={19} className="amb-spin" />
+                  : <Play size={19} fill="currentColor" />}
             </button>
             <button type="button" className="amb-control" aria-label={nowPlayingMusic ? "Next track" : "Next soundscape"} onClick={() => skip(1)}>
               <SkipForward size={17} fill="currentColor" />
@@ -566,7 +621,7 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
               max={Math.max(0, displayDuration)}
               step={0.1}
               value={Math.min(position, displayDuration || position)}
-              disabled={!displayDuration}
+              disabled={!displayDuration || musicLoading}
               aria-label="Seek"
               onChange={(event) => seek(Number(event.target.value))}
             />

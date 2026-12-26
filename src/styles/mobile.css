@@ -195,15 +195,9 @@
   .ai-title-block h1{font-size:20px}
   .ai-icon-btn{width:48px;height:48px}
 
-  /* API key / model / persona: collapsed bottom sheet, not half the screen. */
-  .ai-settings-panel{
-    display:none;position:fixed;left:0;right:0;bottom:0;z-index:45;
-    max-height:86dvh;overflow-y:auto;border-radius:26px 26px 0 0;
-    padding:20px max(18px,env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));
-    box-shadow:0 -18px 48px rgba(0,0,0,.4);
-  }
-  .ai-settings-panel.open{display:block}
-  .ai-settings{grid-template-columns:1fr;gap:14px}
+  /* API key / model / persona live in the .ai-sheet bottom sheet
+     (app.css), opened from the AI chat settings button. */
+  .ai-settings{gap:14px}
   .ai-settings small{font-size:12px}
   .ai-persona-copy{font-size:12px}
   .ai-persona-actions .button{min-height:48px}
@@ -241,7 +235,7 @@
 @media(max-width:720px){
   :root[data-theme="light"] .bottom-nav{box-shadow:0 14px 36px rgba(33,54,47,.16)}
   :root[data-theme="light"] .timer-actions{box-shadow:0 12px 32px rgba(33,54,47,.14)}
-  :root[data-theme="light"] .ai-settings-panel{box-shadow:0 -18px 48px rgba(33,54,47,.22)}
+  :root[data-theme="light"] .ai-sheet{box-shadow:0 -18px 48px rgba(33,54,47,.22)}
 }
 
 @media(prefers-reduced-motion:reduce){

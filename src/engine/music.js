@@ -122,3 +122,321 @@ export function totalTrackBytes(tracks) {
   if (!Array.isArray(tracks)) return 0;
   return tracks.reduce((sum, track) => sum + (Number(track?.size) > 0 ? Number(track.size) : 0), 0);
 }
+
+/**
+ * Async playback controller for the user's music: the single owner of
+ * "which track is selected vs actually loaded vs still loading".
+ *
+ * Every start (load or resume) captures a generation token; pause, stop,
+ * a newer start, deletion of the pending/selected track, and dispose all
+ * bump the generation. An async step that resumes with a stale token
+ * therefore can never create an object URL, swap the audio source, start
+ * playback, or report an error for a track the user has moved on from.
+ *
+ * Identity rules:
+ * - `selectedTrackId` is what the UI shows as current. It changes as soon
+ *   as a load starts, and is restored if that track turns out missing.
+ * - `loadedTrackId` is the track whose object URL is in the audio
+ *   element. It only changes after the new source has replaced the old
+ *   one, which is also the only moment the old URL is revoked (never
+ *   while it is still the playing source).
+ * - `pendingTrackId` is a load/resume in flight. Clicking that same
+ *   track again cancels the start instead of treating the previous
+ *   track's leftover source as if it were this track.
+ *
+ * The audio adapter is injected so this stays DOM-free and testable:
+ *   play(): Promise<void>          start the loaded source
+ *   pause(): void                  stop immediately (cancels any fade)
+ *   fadeOutAndPause(): void        gentle pause for a playing track
+ *   prepareResume(): void          e.g. volume to 0 before a fade-in
+ *   loadSource(url): void          point the element at a new URL, muted
+ *   clearSource(): void            pause and drop the source
+ *   fadeIn(milliseconds): void     ramp volume up after a start
+ * `loadTrack(id)` resolves to an opaque blob (or null when missing);
+ * `createObjectUrl`/`revokeObjectUrl` manage its URL. `onChange` receives
+ * a state snapshot after every transition.
+ */
+export function createTrackPlayer(options = {}) {
+  const {
+    loadTrack,
+    createObjectUrl,
+    revokeObjectUrl,
+    audio,
+    onChange,
+  } = options;
+
+  let generation = 0;
+  let selectedTrackId = null;
+  let loadedTrackId = null;
+  let pendingTrackId = null;
+  let playing = false;
+  let objectUrl = null;
+
+  const snapshot = () => ({ selectedTrackId, loadedTrackId, pendingTrackId, playing, generation });
+  const emit = () => {
+    try { onChange?.(snapshot()); } catch { /* A UI listener must not break playback state. */ }
+  };
+  const invalidate = () => { generation += 1; return generation; };
+  const isCurrent = (token) => token === generation;
+
+  // A start that finished after being superseded may already have made
+  // the element audible. Silence it — unless a newer track has since
+  // taken over the source (loadedTrackId moved on) or the same track is
+  // being started again (pendingTrackId is this track once more), in
+  // which case pausing would kill the newer intent.
+  function silenceStaleStart(trackId) {
+    const sourceIsStaleOrGone = loadedTrackId === trackId || loadedTrackId === null;
+    if (sourceIsStaleOrGone && pendingTrackId !== trackId && !playing) {
+      audio.pause();
+    }
+  }
+
+  function pause() {
+    invalidate();
+    const wasPending = pendingTrackId !== null;
+    const wasPlaying = playing;
+    pendingTrackId = null;
+    playing = false;
+    emit();
+    // Cancelling a pending start (or pausing an already-paused source)
+    // stops immediately so nothing fades in over whatever replaced it;
+    // only a genuinely playing track gets the gentle fade-out.
+    if (!wasPending && wasPlaying && typeof audio.fadeOutAndPause === "function") {
+      audio.fadeOutAndPause();
+    } else {
+      audio.pause();
+    }
+    return snapshot();
+  }
+
+  async function resumeLoaded(trackId) {
+    const token = invalidate();
+    selectedTrackId = trackId;
+    pendingTrackId = trackId;
+    playing = false;
+    emit();
+    audio.prepareResume?.();
+    try {
+      await audio.play();
+    } catch {
+      if (!isCurrent(token)) {
+        silenceStaleStart(trackId);
+        return { status: "stale", trackId };
+      }
+      pendingTrackId = null;
+      playing = false;
+      emit();
+      return { status: "play-failed", trackId };
+    }
+    if (!isCurrent(token)) {
+      silenceStaleStart(trackId);
+      return { status: "stale", trackId };
+    }
+    pendingTrackId = null;
+    playing = true;
+    emit();
+    audio.fadeIn?.(550);
+    return { status: "playing", trackId };
+  }
+
+  async function loadAndPlay(trackId) {
+    const previousSelectedTrackId = selectedTrackId;
+    const token = invalidate();
+    selectedTrackId = trackId;
+    pendingTrackId = trackId;
+    playing = false;
+    emit();
+    // The previous source stops now, not whenever the new blob arrives:
+    // otherwise the old track keeps sounding while the UI already shows
+    // the new one as current (and could end/error into the new state).
+    audio.pause();
+
+    let blob = null;
+    try {
+      blob = await loadTrack(trackId);
+    } catch {
+      blob = null;
+    }
+    if (!isCurrent(token)) return { status: "stale", trackId };
+    if (!blob) {
+      // Missing/deleted: the old source is untouched and still loaded,
+      // so restoring the previous selection leaves it resumable.
+      pendingTrackId = null;
+      selectedTrackId = previousSelectedTrackId;
+      emit();
+      return { status: "not-found", trackId, restoredTrackId: previousSelectedTrackId };
+    }
+
+    let url;
+    try {
+      url = createObjectUrl(blob);
+      audio.loadSource(url);
+    } catch {
+      pendingTrackId = null;
+      playing = false;
+      emit();
+      return { status: "play-failed", trackId };
+    }
+    // Replace first, revoke second: the old URL is never revoked while
+    // it is still the element's source.
+    const previousUrl = objectUrl;
+    objectUrl = url;
+    loadedTrackId = trackId;
+    emit();
+    if (previousUrl && previousUrl !== url) revokeObjectUrl(previousUrl);
+
+    try {
+      await audio.play();
+    } catch {
+      if (!isCurrent(token)) {
+        silenceStaleStart(trackId);
+        return { status: "stale", trackId };
+      }
+      // The source stays loaded (URL kept) so clicking again retries
+      // playback of the same track instead of reloading it.
+      pendingTrackId = null;
+      playing = false;
+      emit();
+      return { status: "play-failed", trackId };
+    }
+    if (!isCurrent(token)) {
+      silenceStaleStart(trackId);
+      return { status: "stale", trackId };
+    }
+    pendingTrackId = null;
+    playing = true;
+    emit();
+    audio.fadeIn?.(650);
+    return { status: "playing", trackId };
+  }
+
+  /**
+   * Toggle-style entry point used by every play button: clicking the
+   * loading track cancels its start, clicking the playing track pauses,
+   * clicking the loaded-but-paused track resumes without reloading, and
+   * clicking anything else loads it. Resolves to a result object whose
+   * status is "playing" | "paused" | "cancelled" | "stale" |
+   * "not-found" | "play-failed" | "ignored".
+   */
+  async function play(trackId) {
+    if (!trackId) return { status: "ignored", trackId: trackId ?? null };
+    if (pendingTrackId === trackId) {
+      pause();
+      return { status: "cancelled", trackId };
+    }
+    if (loadedTrackId === trackId) {
+      if (playing && selectedTrackId === trackId) {
+        pause();
+        return { status: "paused", trackId };
+      }
+      return resumeLoaded(trackId);
+    }
+    return loadAndPlay(trackId);
+  }
+
+  // Drop the loaded source and its URL (in that order). Identity is
+  // cleared first so ended/error events raised by clearing are ignored.
+  function clearLoaded() {
+    loadedTrackId = null;
+    playing = false;
+    try {
+      audio.clearSource();
+    } finally {
+      if (objectUrl) revokeObjectUrl(objectUrl);
+      objectUrl = null;
+    }
+  }
+
+  /** Stop everything and forget the selection (leaving the player). */
+  function dispose() {
+    invalidate();
+    pendingTrackId = null;
+    selectedTrackId = null;
+    clearLoaded();
+    emit();
+    return snapshot();
+  }
+
+  /**
+   * A track was deleted from the library. If it was loading, its start
+   * is cancelled; if it was selected, the selection clears; if its
+   * source is loaded, playback stops and the URL is revoked. Deleting
+   * any other track is a no-op. Returns true when state changed.
+   */
+  function handleTrackRemoved(trackId) {
+    if (!trackId) return false;
+    const wasPending = pendingTrackId === trackId;
+    const wasSelected = selectedTrackId === trackId;
+    const wasLoaded = loadedTrackId === trackId;
+    if (!wasPending && !wasSelected && !wasLoaded) return false;
+    if (wasPending || wasSelected) invalidate();
+    if (wasPending) pendingTrackId = null;
+    if (wasSelected) {
+      selectedTrackId = null;
+      playing = false;
+    }
+    if (wasLoaded) clearLoaded();
+    else if (wasPending) audio.pause();
+    emit();
+    return true;
+  }
+
+  /**
+   * Reconcile with the library's current track ids (e.g. after a reload
+   * that no longer contains the selected track because it was deleted
+   * elsewhere). A pending/selected/loaded id that is gone is cleaned up
+   * exactly as in handleTrackRemoved; a still-valid pending load of a
+   * different track is left alone. Returns true when state changed.
+   */
+  function retainTracks(validTrackIds) {
+    const valid = validTrackIds instanceof Set ? validTrackIds : new Set(validTrackIds || []);
+    let changed = false;
+    for (const trackId of [pendingTrackId, selectedTrackId, loadedTrackId]) {
+      if (trackId && !valid.has(trackId)) {
+        changed = handleTrackRemoved(trackId) || changed;
+      }
+    }
+    return changed;
+  }
+
+  /**
+   * The audio element reported the track ended. Only honoured when the
+   * loaded source is the selected track and no start is in flight, so a
+   * late "ended" from a previous source cannot skip the new selection.
+   */
+  function markEnded() {
+    if (!loadedTrackId || loadedTrackId !== selectedTrackId || pendingTrackId) return false;
+    playing = false;
+    emit();
+    return true;
+  }
+
+  /**
+   * The audio element reported a source error. Ignored while a start is
+   * in flight (that start's play() rejection reports the failure) and
+   * when the loaded source is not the selected, playing track.
+   */
+  function handleAudioError() {
+    if (!loadedTrackId || loadedTrackId !== selectedTrackId || pendingTrackId || !playing) return false;
+    playing = false;
+    emit();
+    return true;
+  }
+
+  /** True when seeking/position reads refer to the selected track. */
+  function hasLoadedSelection() {
+    return Boolean(loadedTrackId) && loadedTrackId === selectedTrackId;
+  }
+
+  return {
+    play,
+    pause,
+    dispose,
+    handleTrackRemoved,
+    retainTracks,
+    markEnded,
+    handleAudioError,
+    hasLoadedSelection,
+    getState: snapshot,
+  };
+}

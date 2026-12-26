@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildCalendarGrid, dateKeyFromParts, defaultDueDateKey, isBeforeDateKey,
-  parseDateKey, shiftMonth, todayDateKey,
+  addDaysToDateKey, addMonthsToDateKey, buildCalendarGrid, dateKeyFromParts,
+  defaultDueDateKey, initialFocusedDateKey, isBeforeDateKey,
+  keyboardTargetDateKey, nextTrapIndex, parseDateKey, shiftMonth, todayDateKey,
 } from "../src/engine/date-picker.js";
 import {
   FOCUS_DURATION_PRESETS, isPresetDurationMinutes, validateCustomDurationMinutes,
@@ -67,4 +68,77 @@ test("focus presets are 25 and 60; custom validation bounds 1-480", () => {
   assert.equal(validateCustomDurationMinutes("abc").ok, false);
   assert.equal(validateCustomDurationMinutes("25.5").ok, false);
   assert.equal(validateCustomDurationMinutes("-30").ok, false);
+});
+
+test("nextTrapIndex wraps Tab/Shift+Tab and pulls escaped focus back in", () => {
+  // Forward: last wraps to first, others advance.
+  assert.equal(nextTrapIndex(5, 0, false), 1);
+  assert.equal(nextTrapIndex(5, 4, false), 0);
+  // Backward: first wraps to last, others retreat.
+  assert.equal(nextTrapIndex(5, 0, true), 4);
+  assert.equal(nextTrapIndex(5, 3, true), 2);
+  // Focus outside the dialog (-1 or past the end) re-enters at an edge.
+  assert.equal(nextTrapIndex(5, -1, false), 0);
+  assert.equal(nextTrapIndex(5, -1, true), 4);
+  assert.equal(nextTrapIndex(5, 99, false), 0);
+  // Single control traps onto itself; empty dialog has nowhere to go.
+  assert.equal(nextTrapIndex(1, 0, false), 0);
+  assert.equal(nextTrapIndex(1, 0, true), 0);
+  assert.equal(nextTrapIndex(0, -1, false), -1);
+});
+
+test("keyboardTargetDateKey moves by day/week and crosses months/years", () => {
+  assert.equal(keyboardTargetDateKey("2026-12-26", "ArrowRight"), "2026-12-27");
+  assert.equal(keyboardTargetDateKey("2026-12-26", "ArrowLeft"), "2026-12-25");
+  assert.equal(keyboardTargetDateKey("2026-12-26", "ArrowDown"), "2027-01-02");
+  assert.equal(keyboardTargetDateKey("2027-01-01", "ArrowUp"), "2026-12-25");
+  assert.equal(keyboardTargetDateKey("2026-12-31", "ArrowRight"), "2027-01-01");
+  // Non-navigation keys and invalid input are not handled.
+  assert.equal(keyboardTargetDateKey("2026-12-26", "Enter"), null);
+  assert.equal(keyboardTargetDateKey("2026-12-26", "Tab"), null);
+  assert.equal(keyboardTargetDateKey("", "ArrowRight"), null);
+});
+
+test("keyboardTargetDateKey Home/End jump to the Sunday/Saturday week edges", () => {
+  // 2026-12-23 is a Wednesday; its week runs Sun 20th to Sat 26th.
+  assert.equal(keyboardTargetDateKey("2026-12-23", "Home"), "2026-12-20");
+  assert.equal(keyboardTargetDateKey("2026-12-23", "End"), "2026-12-26");
+  assert.equal(keyboardTargetDateKey("2026-12-20", "Home"), "2026-12-20");
+  assert.equal(keyboardTargetDateKey("2026-12-26", "End"), "2026-12-26");
+});
+
+test("keyboardTargetDateKey PageUp/PageDown move by month, Shift by year, clamping the day", () => {
+  assert.equal(keyboardTargetDateKey("2026-12-26", "PageDown"), "2027-01-26");
+  assert.equal(keyboardTargetDateKey("2026-12-26", "PageUp"), "2026-11-26");
+  assert.equal(keyboardTargetDateKey("2026-12-26", "PageDown", { shiftKey: true }), "2027-12-26");
+  assert.equal(keyboardTargetDateKey("2026-12-26", "PageUp", { shiftKey: true }), "2025-12-26");
+  // Jan 31 + 1 month clamps instead of overflowing into March.
+  assert.equal(keyboardTargetDateKey("2027-01-31", "PageDown"), "2027-02-28");
+  assert.equal(keyboardTargetDateKey("2028-01-31", "PageDown"), "2028-02-29"); // leap year
+});
+
+test("keyboard navigation never moves before the minimum date", () => {
+  const min = "2026-12-26";
+  assert.equal(keyboardTargetDateKey("2026-12-26", "ArrowLeft", { min }), null);
+  assert.equal(keyboardTargetDateKey("2026-12-27", "ArrowLeft", { min }), "2026-12-26");
+  assert.equal(keyboardTargetDateKey("2026-12-26", "ArrowUp", { min }), null);
+  assert.equal(keyboardTargetDateKey("2027-01-15", "PageUp", { min }), null);
+  assert.equal(keyboardTargetDateKey("2026-12-23", "Home", { min }), null);
+  assert.equal(keyboardTargetDateKey("2026-12-26", "ArrowRight", { min }), "2026-12-27");
+});
+
+test("addDays/addMonths helpers and initial focus honour min", () => {
+  assert.equal(addDaysToDateKey("2026-12-31", 1), "2027-01-01");
+  assert.equal(addDaysToDateKey("2026-03-01", -1), "2026-02-28");
+  assert.equal(addDaysToDateKey("nope", 1), null);
+  assert.equal(addMonthsToDateKey("2026-01-31", 1), "2026-02-28");
+  assert.equal(addMonthsToDateKey("2026-12-15", -14), "2025-10-15");
+  assert.equal(addMonthsToDateKey("", 1), null);
+
+  assert.equal(initialFocusedDateKey("2027-01-10", "2026-12-26"), "2027-01-10");
+  assert.equal(initialFocusedDateKey("", "2026-12-26"), "2026-12-26");
+  assert.equal(initialFocusedDateKey("garbage", "2026-12-26"), "2026-12-26");
+  // A stale value or today before min focuses min, never a disabled day.
+  assert.equal(initialFocusedDateKey("2026-12-01", "2026-12-26", "2026-12-20"), "2026-12-20");
+  assert.equal(initialFocusedDateKey("", "2026-12-26", "2027-01-01"), "2027-01-01");
 });

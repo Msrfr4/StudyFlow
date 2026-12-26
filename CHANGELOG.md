@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — PR #24 quality hardening (independent review)
+
+- Gemini key/model changes in Settings now sync live to the open native mini translator (targeted, versioned event; clearing the key clears it there immediately). Key read/write commands are restricted to the intended windows; the key stays memory-only.
+- AI chat and Focus translator requests are cancelled automatically when leaving the page, with no state updates after unmount; manual Cancel and drafts are preserved.
+- Gemini settings open as a real bottom sheet from AI chat on phones (key hidden by default, model + persona controls, save feedback, Escape/focus restore), sharing one form with desktop Settings. Saving is explicit (Save/Update or Clear) instead of applying every keystroke.
+- Date picker: full keyboard support — focus trap, Escape closes, focus returns to the trigger, arrow/Home/End/PageUp/PageDown date navigation, richer aria labels.
+- Music player hardened against async races: rapid track switching, double-clicking a loading track (now cancels the load), pausing while loading, deleting the selected track, and leaving the Focus Room can no longer play the wrong track or leak object URLs.
+
 ## Unreleased — MP3 playback fix, native mini windows, Gemini key in Settings
 
 - New StudyFlow logo (Mohamed's chosen Nano Banana version: mint/teal S ribbon flowing into an open book inside a timer ring with a dot head, on dark green-black) integrated everywhere: sidebar, boot/error screens, minimal-focus heading, and favicon replace the old "S" tile. App icons (Windows ICO/PNG set, Android launcher mipmaps) are regenerated from embedded artwork by `scripts/generate-icons.mjs` on `npm install` and at build start, so CI installer/APK builds bundle the new icon.

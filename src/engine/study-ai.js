@@ -151,6 +151,49 @@ export function parseMarkdownLite(text) {
   return blocks;
 }
 
+/**
+ * Validate an AI session snapshot received from Rust (initial
+ * get_ai_session read or an ai-session-changed event targeted at the
+ * mini-translator window). Returns { key, model, version } or null for
+ * anything malformed. An empty key is valid — it means the key was
+ * cleared in Settings and the mini window must drop its copy. A missing
+ * or blank model falls back to the default model. The key itself is
+ * never logged or persisted by callers; it only lives in memory.
+ */
+export function normalizeAiSession(payload) {
+  if (!payload || typeof payload !== "object") return null;
+  const { key, model, version } = payload;
+  if (typeof key !== "string") return null;
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 0) return null;
+  return {
+    key,
+    model: typeof model === "string" && model.trim() ? model : DEFAULT_GEMINI_MODEL,
+    version,
+  };
+}
+
+/**
+ * Version guard for AI session sync. Rust increments the version on every
+ * set_ai_session from the main window. The mini-translator subscribes to
+ * change events before its initial read, so an event can legitimately
+ * arrive before (and be newer than) the initial snapshot; accept()
+ * returns true only for a version newer than everything applied so far,
+ * which makes that race — and duplicate/out-of-order deliveries — safe.
+ */
+export function createAiSessionTracker() {
+  let appliedVersion = -1;
+  return {
+    accept(version) {
+      if (typeof version !== "number" || version <= appliedVersion) return false;
+      appliedVersion = version;
+      return true;
+    },
+    get appliedVersion() {
+      return appliedVersion;
+    },
+  };
+}
+
 /** Inline tokens: **bold** and `code`. Everything else stays literal text. */
 export function parseInline(text) {
   const tokens = [];

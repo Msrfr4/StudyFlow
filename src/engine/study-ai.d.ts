@@ -12,6 +12,13 @@ export function extractErrorDetail(body: unknown): string;
 export function mapHttpError(status: number, body?: unknown): string;
 export function describeRequestError(error: unknown, kind?: "timeout" | "cancelled" | "network" | "other"): string;
 export function extractReplyText(data: unknown): string;
+export interface AiSessionSnapshot { key: string; model: string; version: number }
+export function normalizeAiSession(payload: unknown): AiSessionSnapshot | null;
+export interface AiSessionTracker {
+  accept(version: number): boolean;
+  readonly appliedVersion: number;
+}
+export function createAiSessionTracker(): AiSessionTracker;
 export type MarkdownBlock =
   | { type: "paragraph"; text: string }
   | { type: "code"; lang: string; text: string }
