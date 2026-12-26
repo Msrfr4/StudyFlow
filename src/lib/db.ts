@@ -283,7 +283,8 @@ export async function deleteStudyDayMarker(date:string):Promise<void>{
 // local midnights converted to ISO instants and compared against the ISO
 // started_at with an exclusive upper bound, so a session exactly at local
 // midnight belongs to the day starting then, never to both days.
-export async function getAnalytics():Promise<{totalSeconds:number;todaySeconds:number;todaySessionCount:number;totalSessions:number;completedTasks:number;totalTasks:number;bySubject:{name:string;color:string;seconds:number}[];daily:{day:string;seconds:number}[]}>{
+export interface SubjectAnalyticsRow{subjectId:string|null;name:string;color:string;seconds:number;sessions:number;lastStudiedAt:string|null}
+export async function getAnalytics():Promise<{totalSeconds:number;todaySeconds:number;todaySessionCount:number;totalSessions:number;completedTasks:number;totalTasks:number;bySubject:SubjectAnalyticsRow[];bySubjectWeek:SubjectAnalyticsRow[];daily:{day:string;seconds:number;sessions:number}[];daily84:{day:string;seconds:number;sessions:number}[];hourly:{hour:number;seconds:number;sessions:number}[];longestSession:{seconds:number;day:string|null}}>{
   const db=await database();
   const now=new Date();
   const todayStart=localMidnightISO(now,0);
@@ -292,10 +293,18 @@ export async function getAnalytics():Promise<{totalSeconds:number;todaySeconds:n
   const totals=await db.select<{seconds:number;sessions:number}[]>("SELECT COALESCE(SUM(elapsed_seconds),0) AS seconds,COUNT(*) AS sessions FROM focus_sessions WHERE status='completed' AND mode IN ('pomodoro','deep','flowtime') AND elapsed_seconds>0");
   const todayTotals=await db.select<{seconds:number;sessions:number}[]>("SELECT COALESCE(SUM(elapsed_seconds),0) AS seconds,COUNT(*) AS sessions FROM focus_sessions WHERE status='completed' AND mode IN ('pomodoro','deep','flowtime') AND elapsed_seconds>0 AND started_at >= $1 AND started_at < $2",[todayStart,tomorrowStart]);
   const taskCounts=await db.select<{completed:number;total:number}[]>("SELECT SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS completed,SUM(CASE WHEN status!='cancelled' THEN 1 ELSE 0 END) AS total FROM tasks");
-  const bySubject=await db.select<{name:string;color:string;seconds:number}[]>(`SELECT COALESCE(s.name,'Unassigned') AS name,COALESCE(s.color,'#7f8b97') AS color,COALESCE(SUM(f.elapsed_seconds),0) AS seconds FROM focus_sessions f LEFT JOIN subjects s ON s.id=f.subject_id WHERE f.status='completed' AND f.mode IN ('pomodoro','deep','flowtime') AND f.elapsed_seconds>0 GROUP BY f.subject_id ORDER BY seconds DESC`);
-  const dailyRows=await db.select<{day:string;seconds:number}[]>(`SELECT date(started_at,'localtime') AS day, SUM(elapsed_seconds) AS seconds FROM focus_sessions WHERE status='completed' AND mode IN ('pomodoro','deep','flowtime') AND elapsed_seconds>0 AND started_at >= $1 AND started_at < $2 GROUP BY date(started_at,'localtime') ORDER BY day`,[week.startISO,week.endISO]);
-  const daily=fillDailyTotals(dailyRows,week.days);
-  return {totalSeconds:totals[0]?.seconds||0,todaySeconds:todayTotals[0]?.seconds||0,todaySessionCount:todayTotals[0]?.sessions||0,totalSessions:totals[0]?.sessions||0,completedTasks:taskCounts[0]?.completed||0,totalTasks:taskCounts[0]?.total||0,bySubject,daily};
+  const subjectSelect=`SELECT f.subject_id AS subjectId,COALESCE(s.name,'Unassigned') AS name,COALESCE(s.color,'#7f8b97') AS color,COALESCE(SUM(f.elapsed_seconds),0) AS seconds,COUNT(*) AS sessions,MAX(f.started_at) AS lastStudiedAt FROM focus_sessions f LEFT JOIN subjects s ON s.id=f.subject_id WHERE f.status='completed' AND f.mode IN ('pomodoro','deep','flowtime') AND f.elapsed_seconds>0`;
+  const bySubject=await db.select<SubjectAnalyticsRow[]>(`${subjectSelect} GROUP BY f.subject_id ORDER BY seconds DESC`);
+  const bySubjectWeek=await db.select<SubjectAnalyticsRow[]>(`${subjectSelect} AND f.started_at >= $1 AND f.started_at < $2 GROUP BY f.subject_id ORDER BY seconds DESC`,[week.startISO,week.endISO]);
+  const dailyRows=await db.select<{day:string;seconds:number;sessions:number}[]>(`SELECT date(started_at,'localtime') AS day, SUM(elapsed_seconds) AS seconds, COUNT(*) AS sessions FROM focus_sessions WHERE status='completed' AND mode IN ('pomodoro','deep','flowtime') AND elapsed_seconds>0 AND started_at >= $1 AND started_at < $2 GROUP BY date(started_at,'localtime') ORDER BY day`,[week.startISO,week.endISO]);
+  const daily=fillDailyTotals(dailyRows,week.days).map(row=>({...row,sessions:dailyRows.find(item=>item.day===row.day)?.sessions||0}));
+  // Wider aggregates for smart insights: 12-week heatmap/weekly comparison,
+  // local-hour buckets, longest session. Same completed-study predicate.
+  const heatStart=localMidnightISO(now,-90);
+  const daily84=await db.select<{day:string;seconds:number;sessions:number}[]>(`SELECT date(started_at,'localtime') AS day, SUM(elapsed_seconds) AS seconds, COUNT(*) AS sessions FROM focus_sessions WHERE status='completed' AND mode IN ('pomodoro','deep','flowtime') AND elapsed_seconds>0 AND started_at >= $1 AND started_at < $2 GROUP BY date(started_at,'localtime') ORDER BY day`,[heatStart,tomorrowStart]);
+  const hourly=await db.select<{hour:number;seconds:number;sessions:number}[]>(`SELECT CAST(strftime('%H',started_at,'localtime') AS INTEGER) AS hour, SUM(elapsed_seconds) AS seconds, COUNT(*) AS sessions FROM focus_sessions WHERE status='completed' AND mode IN ('pomodoro','deep','flowtime') AND elapsed_seconds>0 GROUP BY hour ORDER BY hour`);
+  const longestRows=await db.select<{seconds:number;day:string|null}[]>(`SELECT elapsed_seconds AS seconds, date(started_at,'localtime') AS day FROM focus_sessions WHERE status='completed' AND mode IN ('pomodoro','deep','flowtime') AND elapsed_seconds>0 ORDER BY elapsed_seconds DESC LIMIT 1`);
+  return {totalSeconds:totals[0]?.seconds||0,todaySeconds:todayTotals[0]?.seconds||0,todaySessionCount:todayTotals[0]?.sessions||0,totalSessions:totals[0]?.sessions||0,completedTasks:taskCounts[0]?.completed||0,totalTasks:taskCounts[0]?.total||0,bySubject,bySubjectWeek,daily,daily84,hourly,longestSession:longestRows[0]||{seconds:0,day:null}};
 }
 
 

@@ -310,3 +310,19 @@
 @media(prefers-reduced-motion:reduce){
   .amb-eq span{animation:none}
 }
+
+/* Statistics smart insights (mobile) */
+@media(max-width:720px){
+  .insights-grid{grid-template-columns:1fr}
+  .insight-card{padding:14px}
+  .insight-card strong{font-size:15px}
+  .insight-card span{font-size:13px}
+  .balance-layout{grid-template-columns:1fr;justify-items:center}
+  .balance-rows{width:100%}
+  .records-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .record-card strong{font-size:20px}
+  .weekly-row{grid-template-columns:minmax(0,1fr) auto auto;padding:12px}
+  .weekly-row small{display:none}
+  .range-toggle button{min-height:40px;padding:8px 14px}
+  .heatmap{min-width:320px}
+}

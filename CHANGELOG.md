@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Statistics smart insights
+
+- Statistics page revived with smart insights computed only from real recorded sessions (completed pomodoro/deep/flowtime, local-day buckets): best focus time window, top subject share this week, average-session trend, most consistent weekday, and a neglected-subject warning when an exam is within 30 days. Insights only appear when the data supports them; otherwise a graceful empty state explains what unlocks them.
+- New 12-week focus rhythm heatmap (GitHub-style, today outlined, per-day tooltips), weekly comparison (last 7 days vs the 7 before: focus time, sessions, average session with up/down badges), records (longest session, best day, longest streak, total focus), subject balance donut + bars with This week / All time toggle, and exam countdown rows showing days left against hours studied per subject.
+- All new numbers come from SQL aggregates in `getAnalytics` (12-week daily, local-hour buckets, per-subject week/all-time, longest session) — no raw session lists, so totals stay exact regardless of history size. Hand-rolled SVG/CSS charts, existing palette, reduced-motion safe, responsive on mobile.
+
 ## Unreleased — Ambience & My Music Player
 
 - Ambient soundscapes rebuilt for quality: stereo decorrelated pink/brown noise (Paul Kellet pink filter) with seamless loop crossfades instead of mono white noise, a generated-impulse reverb, slowly drifting stereo positions, and richer layers per profile — rain droplets and distant thunder, swelling stereo ocean waves, forest bird chirps, FM Rhodes-style soft keys, multi-harmonic humanized piano, stereo fireplace crackles, drifting wind gusts, and positioned night crickets with a rare distant owl. Starting, stopping and switching profiles now crossfade smoothly (equal-power) instead of cutting.

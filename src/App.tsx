@@ -7,7 +7,7 @@ import {
   Activity, AlarmClock, ArrowRight, ArrowUpRight, BookOpen, CalendarDays, Maximize2, Minimize2,
   Check, CheckCircle2, ChevronDown, Circle, Clock3, Download,
   GraduationCap, GripHorizontal, LayoutDashboard, Leaf, LifeBuoy, ListChecks, MessageSquare, Moon, MoreHorizontal, Pencil, PictureInPicture2, Plus, Settings2,
-  Sparkles, Sun, Target, Trash2, TrendingUp, X, Zap, UserRound, Wifi, WifiOff, ExternalLink, Music,
+  Sparkles, Sun, Target, Trash2, TrendingUp, TrendingDown, ArrowUp, ArrowDown, Minus, Flame, Trophy, X, Zap, UserRound, Wifi, WifiOff, ExternalLink, Music,
 } from "lucide-react";
 import {
   applyGeneratedBlocks, convertBrainDumpItemToTask, createDemoData, deleteSubject, deleteTask, exportWorkspace, getAnalytics, getStudyRhythmData,
@@ -28,6 +28,7 @@ import { calculateStudyRhythm } from "./engine/streaks.js";
 import type { StudyRhythmResult } from "./engine/streaks.js";
 import { playTimerAlert } from "./engine/timer-alert.js";
 import { clampWidgetPos, parseWidgetPos, toggleMiniWidgets } from "./engine/mini-widgets.js";
+import { bestDay, buildHeatmap, buildInsights, examCountdowns, longestStreak, subjectBalance, weeklyComparison } from "./engine/insights.js";
 import { checkConnectivity, openExternalUrl, validateYouTubeUrl } from "./lib/integrations";
 import type { ConnectivityState } from "./lib/integrations";
 import { daysUntil, formatDate, formatDuration, formatTime, localDateKey, formatClock } from "./lib/format";
@@ -407,7 +408,7 @@ export default function App() {
         {page==="exams"&&<ExamsPage exams={exams} topics={examTopics} onAdd={()=>setModal("exam")} onAddTopic={examId=>{setSelectedExamId(examId);setModal("topic");}} onToggleTopic={handleToggleTopic}/> }
         {page==="focus"&&<FocusPage focus={{...focus,elapsedSeconds:focusElapsed}} remaining={focusRemaining} tasks={currentTasks} sessions={sessions} todaySeconds={analytics?.todaySeconds??0} todaySessionCount={analytics?.todaySessionCount??0} finishing={finishingFocus} brainDumpCount={brainDumpItems.length} minimalMode={focusMinimal} onToggleMinimal={()=>setFocusMinimal(value=>!value)} onAddBrainDump={handleAddBrainDump} onSaveResumePoint={handleSaveFocusResumePoint} autoRestart={autoRestartFocus} onToggleAutoRestart={handleToggleAutoRestartFocus} onStart={startFocus} onPause={pauseFocus} onResume={resumeFocus} onFinish={()=>void finishFocus()} onDiscard={discardFocus} breakSuggestion={breakSuggestion} onDismissBreakSuggestion={()=>setBreakSuggestion(null)} onStartSuggestedBreak={startSuggestedBreak} onTask={taskId=>{if(!finishInFlightRef.current)setFocus(current=>({...current,taskId,sessionId:!current.running&&current.elapsedSeconds===0?null:current.sessionId,firstStartedAt:!current.running&&current.elapsedSeconds===0?null:current.firstStartedAt}));}} onMode={mode=>{if(finishInFlightRef.current)return;setBreakSuggestion(null);setFocus(current=>({...current,mode,sessionId:!current.running&&current.elapsedSeconds===0?null:current.sessionId,firstStartedAt:!current.running&&current.elapsedSeconds===0?null:current.firstStartedAt,targetSeconds:mode==="flowtime"?0:mode==="pomodoro"?25*60:mode==="deep"?50*60:mode==="short"?settings.short_break_minutes*60:settings.long_break_minutes*60}));}} onDuration={minutes=>setFocus(current=>({...current,targetSeconds:minutes*60}))}/>}
         {page==="ai"&&<AIChatPage/>}
-        {page==="statistics"&&<StatisticsPage analytics={analytics} studyRhythm={studyRhythm} markers={studyRhythmData.markers} onSaveMarker={handleSaveStudyDayMarker} onDeleteMarker={handleDeleteStudyDayMarker}/>}
+        {page==="statistics"&&<StatisticsPage analytics={analytics} exams={exams} studyDays={studyRhythmData.studyDays} studyRhythm={studyRhythm} markers={studyRhythmData.markers} onSaveMarker={handleSaveStudyDayMarker} onDeleteMarker={handleDeleteStudyDayMarker}/>}
         {page==="settings"&&<SettingsPage settings={settings} onUpdate={updateSettings} onDemo={handleCreateDemo} onExport={handleExport} onImport={handleImport}/>}
         {page==="profile"&&<ProfilePage connectivity={connectivity} onOpenMusic={handleOpenMusic} onOpenCalendar={handleOpenCalendar}/>}
       </div>
@@ -726,16 +727,79 @@ function FocusPage({focus,remaining,tasks,sessions,todaySeconds,todaySessionCoun
 function ShieldIcon(){return <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M12 3 20 6v5c0 5-3.4 8.2-8 10-4.6-1.8-8-5-8-10V6z"/><path d="m9 12 2 2 4-4"/></svg>;}
 
 
-function StatisticsPage({analytics,studyRhythm,markers,onSaveMarker,onDeleteMarker}:{analytics:Awaited<ReturnType<typeof getAnalytics>>|null;studyRhythm:StudyRhythmResult;markers:{date:string;day_type:"rest"|"exception";note:string}[];onSaveMarker:(date:string,dayType:"rest"|"exception",note:string)=>void;onDeleteMarker:(date:string)=>void}){
+function StatisticsPage({analytics,exams,studyDays,studyRhythm,markers,onSaveMarker,onDeleteMarker}:{analytics:Awaited<ReturnType<typeof getAnalytics>>|null;exams:Exam[];studyDays:{date:string;seconds:number}[];studyRhythm:StudyRhythmResult;markers:{date:string;day_type:"rest"|"exception";note:string}[];onSaveMarker:(date:string,dayType:"rest"|"exception",note:string)=>void;onDeleteMarker:(date:string)=>void}){
  const totalHours=(analytics?.totalSeconds||0)/3600;const completion=analytics?.totalTasks?analytics.completedTasks/analytics.totalTasks*100:0;const maxDaily=Math.max(1,...(analytics?.daily.map(x=>x.seconds)||[0]));
  const [selectedDate,setSelectedDate]=useState(localDateKey());const [markerType,setMarkerType]=useState<"rest"|"exception">("rest");const [markerNote,setMarkerNote]=useState("");
+ const [balanceRange,setBalanceRange]=useState<"week"|"all">("week");
  const selectedMarker=markers.find(marker=>marker.date===selectedDate)||null;
  const selectedDay=studyRhythm.calendar.find(day=>day.date===selectedDate)||null;
  const selectedHasStudy=selectedDay?.status==="study";
  useEffect(()=>{setMarkerType(selectedMarker?.day_type||"rest");setMarkerNote(selectedMarker?.note||"");},[selectedDate,selectedMarker?.day_type,selectedMarker?.note]);
  const statusLabel=(status:string)=>status==="study"?"Study day":status==="rest"?"Planned rest":status==="exception"?"Exception day":status==="upcoming"?"Upcoming":status==="today_open"?"Today open":"Missed";
+ const today=localDateKey();
+ const examRows=useMemo(()=>exams.map(exam=>({id:exam.id,title:exam.title,subjectId:exam.subject_id,subjectName:exam.subject_name||null,color:exam.subject_color,startsAt:exam.starts_at})),[exams]);
+ const insights=useMemo(()=>analytics?buildInsights({today,daily:analytics.daily84,hourly:analytics.hourly,bySubjectWeek:analytics.bySubjectWeek,bySubjectAll:analytics.bySubject,exams:examRows,studyDays}):[],[analytics,examRows,studyDays,today]);
+ const heatmap=useMemo(()=>buildHeatmap(analytics?.daily84||[],today),[analytics,today]);
+ const weekly=useMemo(()=>weeklyComparison(analytics?.daily84||[],today),[analytics,today]);
+ const balance=useMemo(()=>subjectBalance(balanceRange==="week"?analytics?.bySubjectWeek||[]:analytics?.bySubject||[]),[analytics,balanceRange]);
+ const countdowns=useMemo(()=>examCountdowns(examRows,analytics?.bySubject||[],today),[analytics,examRows,today]);
+ const records=useMemo(()=>({longestSession:analytics?.longestSession||{seconds:0,day:null},best:bestDay(analytics?.daily84||[]),streak:longestStreak(studyDays,markers)}),[analytics,studyDays,markers]);
+ const insightIcon=(kind:string)=>kind==="warning"?<AlarmClock size={17}/>:kind==="trend"?<TrendingUp size={17}/>:kind==="window"?<Sun size={17}/>:kind==="rhythm"?<Flame size={17}/>:<Sparkles size={17}/>;
+ const changeBadge=(value:number|null)=>value===null?<span className="change-badge new">new</span>:Math.abs(value)<0.5?<span className="change-badge flat"><Minus size={12}/> 0%</span>:<span className={"change-badge "+(value>0?"up":"down")}>{value>0?<ArrowUp size={12}/>:<ArrowDown size={12}/>} {Math.abs(Math.round(value))}%</span>;
+ const donutTotal=balance.reduce((sum,row)=>sum+row.seconds,0);
+ let donutOffset=25;
+ const donutSegments=balance.map(row=>{const pct=donutTotal?row.seconds/donutTotal*100:0;const segment={...row,pct,offset:donutOffset};donutOffset-=pct;return segment;});
  return <><PageHeading eyebrow="MEASURE WHAT MATTERS" title="Your progress" description="Use the data to understand your habits, not to judge your day."/>
   <div className="metrics-grid stats-metrics"><Metric label="Total focus time" value={totalHours.toFixed(1)+"h"} detail="All recorded sessions" icon={Clock3}/><Metric label="Tasks completed" value={String(analytics?.completedTasks||0)} detail={"Out of "+(analytics?.totalTasks||0)+" tasks"} icon={CheckCircle2} accent="violet"/><Metric label="Completion rate" value={Math.round(completion)+"%"} detail="Across all tasks" icon={TrendingUp} accent="blue"/><Metric label="Focus sessions" value={String(analytics?.totalSessions??0)} detail="Recorded sessions" icon={Activity} accent="amber"/></div>
+  <section className="panel insights-panel">
+   <div className="panel-heading"><div><div className="eyebrow">SMART INSIGHTS</div><h2>What your data says</h2></div><Sparkles size={17}/></div>
+   {insights.length?<div className="insights-grid">{insights.map(insight=><article key={insight.id} className={"insight-card kind-"+insight.kind}><div className="insight-card-icon">{insightIcon(insight.kind)}</div><div><strong>{insight.title}</strong><span>{insight.text}</span></div></article>)}</div>
+   :<div className="compact-empty insights-empty">Study a few sessions to unlock insights — patterns like your best focus window and subject balance will appear here, computed only from your real recorded sessions.</div>}
+  </section>
+  <div className="stats-grid">
+   <section className="panel heatmap-panel">
+    <div className="panel-heading"><div><div className="eyebrow">LAST 12 WEEKS</div><h2>Focus rhythm map</h2></div><span className="chart-unit">{formatDuration(Math.round(heatmap.totalSeconds/60))} recorded</span></div>
+    <div className="heatmap-scroll"><div className="heatmap" role="img" aria-label={"Focus minutes per day for the last 12 weeks. Total "+formatDuration(Math.round(heatmap.totalSeconds/60))+"."}>
+     {heatmap.weeks.map((column,ci)=><div className="heatmap-column" key={ci}>{column.map((cell,ri)=>cell?<span key={ri} className={"heatmap-cell level-"+cell.level+(cell.isToday?" today":"")} title={formatDate(cell.day,{weekday:"long",month:"short",day:"numeric"})+": "+(cell.seconds?formatDuration(Math.round(cell.seconds/60))+" · "+cell.sessions+" session"+(cell.sessions===1?"":"s"):"no focus recorded")}/>:<span key={ri} className="heatmap-cell future"/>)}</div>)}
+    </div></div>
+    <div className="heatmap-legend"><span>Less</span><i className="level-0"/><i className="level-1"/><i className="level-2"/><i className="level-3"/><i className="level-4"/><span>More</span><span className="heatmap-today-key">outlined = today</span></div>
+   </section>
+   <section className="panel weekly-panel">
+    <div className="panel-heading"><div><div className="eyebrow">LAST 7 DAYS VS BEFORE</div><h2>Weekly comparison</h2></div>{weekly.changes.seconds!==null&&weekly.changes.seconds<-0.5?<TrendingDown size={17}/>:<TrendingUp size={17}/>}</div>
+    <div className="weekly-rows">
+     <div className="weekly-row"><span>Focus time</span><strong>{formatDuration(Math.round(weekly.thisWeek.seconds/60))}</strong><small>vs {formatDuration(Math.round(weekly.lastWeek.seconds/60))}</small>{changeBadge(weekly.changes.seconds)}</div>
+     <div className="weekly-row"><span>Sessions</span><strong>{weekly.thisWeek.sessions}</strong><small>vs {weekly.lastWeek.sessions}</small>{changeBadge(weekly.changes.sessions)}</div>
+     <div className="weekly-row"><span>Average session</span><strong>{weekly.thisWeek.sessions?formatDuration(Math.round(weekly.thisWeek.avgSeconds/60)):"–"}</strong><small>vs {weekly.lastWeek.sessions?formatDuration(Math.round(weekly.lastWeek.avgSeconds/60)):"–"}</small>{changeBadge(weekly.changes.avgSeconds)}</div>
+    </div>
+   </section>
+  </div>
+  <div className="records-grid">
+   <div className="record-card"><Trophy size={18}/><strong>{records.longestSession.seconds?formatDuration(Math.round(records.longestSession.seconds/60)):"–"}</strong><span>Longest session{records.longestSession.day?" · "+formatDate(records.longestSession.day,{month:"short",day:"numeric"}):""}</span></div>
+   <div className="record-card"><Zap size={18}/><strong>{records.best?formatDuration(Math.round(records.best.seconds/60)):"–"}</strong><span>Best day{records.best?" · "+formatDate(records.best.day,{month:"short",day:"numeric"}):" (last 12 weeks)"}</span></div>
+   <div className="record-card"><Flame size={18}/><strong>{records.streak} day{records.streak===1?"":"s"}</strong><span>Longest streak</span></div>
+   <div className="record-card"><Clock3 size={18}/><strong>{totalHours.toFixed(1)}h</strong><span>Total focus · {analytics?.totalSessions??0} sessions</span></div>
+  </div>
+  <div className="stats-grid">
+   <section className="panel subject-breakdown">
+    <div className="panel-heading"><div><div className="eyebrow">WHERE YOUR TIME GOES</div><h2>Subject balance</h2></div>
+     <div className="range-toggle" role="group" aria-label="Balance range"><button type="button" className={balanceRange==="week"?"selected":""} onClick={()=>setBalanceRange("week")}>This week</button><button type="button" className={balanceRange==="all"?"selected":""} onClick={()=>setBalanceRange("all")}>All time</button></div>
+    </div>
+    {balance.length?<div className="balance-layout">
+     <svg className="balance-donut" viewBox="0 0 42 42" role="img" aria-label={"Subject share: "+balance.map(row=>row.name+" "+Math.round(row.share)+"%").join(", ")}>
+      <circle cx="21" cy="21" r="15.915" className="donut-track"/>
+      {donutSegments.map(segment=><circle key={segment.name} cx="21" cy="21" r="15.915" className="donut-segment" stroke={segment.color} strokeDasharray={Math.max(0,segment.pct-0.6)+" "+(100-Math.max(0,segment.pct-0.6))} strokeDashoffset={segment.offset}/>)}
+      <text x="21" y="20" className="donut-center">{formatDuration(Math.round(donutTotal/60))}</text>
+      <text x="21" y="25" className="donut-center-sub">{balanceRange==="week"?"this week":"all time"}</text>
+     </svg>
+     <div className="balance-rows">{balance.map(row=><div className="breakdown-row" key={row.name}><span className="subject-dot" style={{background:row.color}}/><strong>{row.name}</strong><span>{formatDuration(Math.round(row.seconds/60))} · {Math.round(row.share)}%</span><div className="breakdown-meter"><i style={{width:row.share+"%",background:row.color}}/></div></div>)}</div>
+    </div>:<div className="compact-empty">{balanceRange==="week"?"No focus recorded in the last 7 days yet.":"Complete a few focus sessions to see your subject balance."}</div>}
+   </section>
+   <section className="panel exam-countdown-panel">
+    <div className="panel-heading"><div><div className="eyebrow">EXAM COUNTDOWN</div><h2>Days left, hours in</h2></div><GraduationCap size={17}/></div>
+    {countdowns.length?<div className="countdown-rows">{countdowns.map(exam=><div className="countdown-row" key={exam.id}><span className="subject-dot" style={{background:exam.color}}/><div><strong>{exam.subjectName||exam.title}</strong><span>{formatDate(exam.startsAt,{weekday:"short",month:"short",day:"numeric"})} · {(exam.studiedSeconds/3600).toFixed(1)}h studied</span></div><span className={"countdown-days"+(exam.daysLeft<=7?" urgent":exam.daysLeft<=14?" soon":"")}>{exam.daysLeft===0?"today":exam.daysLeft+"d"}</span></div>)}</div>
+    :<div className="compact-empty">No upcoming exams. Add one in Exams &amp; deadlines to track days left against hours studied.</div>}
+   </section>
+  </div>
   <section className="panel rhythm-panel">
    <div className="panel-heading"><div><div className="eyebrow">CONSISTENCY WITHOUT PRESSURE</div><h2>Study rhythm</h2></div><span className="chart-unit">Recent days · next 7 days</span></div>
    <div className="rhythm-metrics">
@@ -763,8 +827,7 @@ function StatisticsPage({analytics,studyRhythm,markers,onSaveMarker,onDeleteMark
    {studyRhythm.currentStreakDays>0?<details className="rhythm-included"><summary>Inspect the {studyRhythm.currentStreakDays} dates included in this streak</summary><div className="rhythm-included-list">{studyRhythm.includedDates.map(day=><span key={day.date} className={"included-"+day.status}>{formatDate(day.date,{month:"short",day:"numeric",year:"numeric"})} · {statusLabel(day.status)}</span>)}</div></details>:<div className="rhythm-empty">Your next streak starts with a real focus session. Marked rest days alone never create one.</div>}
   </section>
   <div className="stats-grid"><section className="panel chart-panel"><div className="panel-heading"><div><div className="eyebrow">LAST 7 DAYS</div><h2>Daily focus time</h2></div><span className="chart-unit">Minutes</span></div><div className="bar-chart">{Array.from({length:7},(_,i)=>{const day=new Date();day.setDate(day.getDate()-6+i);const key=localDateKey(day);const found=analytics?.daily.find(x=>x.day===key);const mins=(found?.seconds||0)/60;return <div className="bar-column" key={key}><div className="bar-value">{mins?Math.round(mins):"–"}</div><div className="bar-track"><span style={{height:Math.max(mins?5:0,mins/maxDaily*100)+"%"}}/></div><small>{new Intl.DateTimeFormat("en-US",{weekday:"short"}).format(day)}</small></div>;})}</div></section>
-  <section className="panel subject-breakdown"><div className="panel-heading"><div><div className="eyebrow">WHERE YOUR TIME GOES</div><h2>By subject</h2></div></div>{analytics?.bySubject.length?analytics.bySubject.map(row=><div className="breakdown-row" key={row.name}><span className="subject-dot" style={{background:row.color}}/><strong>{row.name}</strong><span>{formatDuration(Math.round(row.seconds/60))}</span><div className="breakdown-meter"><i style={{width:(row.seconds/Math.max(1,analytics.totalSeconds)*100)+"%",background:row.color}}/></div></div>):<div className="compact-empty">Complete a few focus sessions to see your subject breakdown.</div>}</section></div>
-  <div className="insight-strip"><div className="insight-icon"><Sparkles size={18}/></div><div><strong>A useful planning habit</strong><span>Compare your planned duration with recorded focus time each week. Adjust estimates gradually instead of filling every open minute.</span></div></div>
+  </div>
  </>;
 }
 
