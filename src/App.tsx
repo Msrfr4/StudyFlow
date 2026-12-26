@@ -16,7 +16,7 @@ import {
 import { buildAvailability, generateStudyPlan, generateStudyWeek } from "./engine/scheduler.js";
 import { createSoundscape, SOUNDSCAPES } from "./engine/soundscape.js";
 import type { SoundscapeHandle, SoundscapeProfile } from "./engine/soundscape.js";
-import { checkpointFocusState, ensureFocusSessionId, pausedFocusReplacementConfirmation, recoverFocusState } from "./engine/focus.js";
+import { buildAutoRestartedFocusState, checkpointFocusState, ensureFocusSessionId, focusPrimaryAction, isFocusSessionComplete, pausedFocusReplacementConfirmation, recoverFocusState, shouldAutoRestartFocus } from "./engine/focus.js";
 import { flowtimeBreakSuggestionMinutes } from "./engine/flowtime.js";
 import { recommendEnergyTasks } from "./engine/energy.js";
 import type { EnergyLevel, EnergyRecommendation } from "./engine/energy.js";
@@ -107,6 +107,8 @@ export default function App() {
   const timerAudioRef=useRef<AudioContext|null>(null);
   const alertedFocusSessionRef=useRef<string|number|null>(null);
   const finishInFlightRef=useRef(false);
+  const autoRestartHandledRef=useRef<string|number|null>(null);
+  const [autoRestartFocus,setAutoRestartFocus]=useState(()=>{try{return localStorage.getItem("studyflow-focus-auto-restart")==="1";}catch{return false;}});
   const [finishingFocus,setFinishingFocus]=useState(false);
   const [search,setSearch]=useState("");
   const [planningDate,setPlanningDate]=useState(localDateKey());
@@ -138,9 +140,19 @@ export default function App() {
   useEffect(()=>{if(!focusMinimal)return;const onKeyDown=(event:KeyboardEvent)=>{if(event.key==="Escape")setFocusMinimal(false);};window.addEventListener("keydown",onKeyDown);return()=>window.removeEventListener("keydown",onKeyDown);},[focusMinimal]);
   useEffect(()=>{if(focus.mode!=="flowtime"&&focus.running&&focus.startedAt&&focusElapsed>=focus.targetSeconds){
     const alertKey=focus.sessionId||focus.firstStartedAt||focus.startedAt;
+    // Completion sound always plays, including when auto-restart is on, so
+    // the user hears that the session ended and a new one has begun.
     if(alertedFocusSessionRef.current!==alertKey){alertedFocusSessionRef.current=alertKey;ringTimerAlert();}
     setFocus(current=>current.running?{...current,elapsedSeconds:current.targetSeconds,running:false,startedAt:null}:current);
-  }},[focus.mode,focus.running,focus.startedAt,focus.firstStartedAt,focus.sessionId,focus.targetSeconds,focusElapsed]);
+    // Auto-restart exactly once per completed session: save/credit it via
+    // the idempotent finish path, then start a fresh session with a new id.
+    // On save failure finishFocus keeps the completed state for manual
+    // retry and nothing restarts (handled key prevents a retry loop).
+    if(shouldAutoRestartFocus({...focus,elapsedSeconds:focusElapsed},autoRestartFocus)&&autoRestartHandledRef.current!==alertKey){
+      autoRestartHandledRef.current=alertKey;
+      void finishFocus({autoRestart:true});
+    }
+  }},[focus.mode,focus.running,focus.startedAt,focus.firstStartedAt,focus.sessionId,focus.targetSeconds,focusElapsed,autoRestartFocus]);
   useEffect(()=>()=>{const context=timerAudioRef.current;timerAudioRef.current=null;if(context&&context.state!=="closed")void context.close().catch(()=>{});},[]);
   const persistenceBucket=Math.floor(now/5000);
   useEffect(()=>{try{const snapshot=focus.running?checkpointFocusState(focus,Date.now()):focus;localStorage.setItem("studyflow-focus",JSON.stringify(snapshot));}catch{/* Focus keeps running in memory if storage is unavailable. */}},[focus,persistenceBucket]);
@@ -266,10 +278,15 @@ export default function App() {
     if(context.state==="suspended"){void context.resume().then(()=>playTimerAlert(context)).catch(()=>{});return;}
     try{playTimerAlert(context);}catch{}
   }
+  function handleToggleAutoRestartFocus(enabled:boolean){
+    setAutoRestartFocus(enabled);
+    try{localStorage.setItem("studyflow-focus-auto-restart",enabled?"1":"0");}catch{/* Preference still applies for this run. */}
+    if(enabled)enableTimerAudio();
+  }
   function startFocus(){enableTimerAudio();setBreakSuggestion(null);setFocus(current=>({...current,running:true,startedAt:Date.now(),firstStartedAt:current.firstStartedAt||Date.now(),sessionId:current.sessionId||crypto.randomUUID(),needsRecovery:false}));}
   function pauseFocus(){setFocus(current=>({...current,elapsedSeconds:focusElapsed,running:false,startedAt:null}));}
   function resumeFocus(){enableTimerAudio();setBreakSuggestion(null);setFocus(current=>({...current,running:true,startedAt:Date.now(),firstStartedAt:current.firstStartedAt||Date.now(),sessionId:current.sessionId||crypto.randomUUID(),needsRecovery:false}));}
-  async function finishFocus(){
+  async function finishFocus(options:{autoRestart?:boolean}={}){
     // Synchronous guard, set before any await: a double-click (or a second
     // Finish button) can never start a second save of the same session.
     if(finishInFlightRef.current)return;
@@ -293,8 +310,15 @@ export default function App() {
         alert(`Your focus session could not be saved, so it is still here for you to retry. ${e instanceof Error?e.message:String(e)}`);
         return;
       }
-      setBreakSuggestion(suggestedBreak?{minutes:suggestedBreak,elapsedSeconds:elapsed}:null);
-      setFocus({taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null,sessionId:null});
+      if(options.autoRestart){
+        // Completed session saved exactly once above; begin the next one
+        // immediately with the same task/mode/duration and a NEW session id.
+        setBreakSuggestion(null);
+        setFocus(buildAutoRestartedFocusState(focus,{now:Date.now(),sessionId:crypto.randomUUID()}));
+      }else{
+        setBreakSuggestion(suggestedBreak?{minutes:suggestedBreak,elapsedSeconds:elapsed}:null);
+        setFocus({taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null,sessionId:null});
+      }
       try{await refresh();}
       catch(e){alert(`Your focus session was saved, but the workspace could not be refreshed. ${e instanceof Error?e.message:String(e)}`);}
     }finally{
@@ -382,7 +406,7 @@ export default function App() {
         {page==="tasks"&&<TasksPage tasks={tasks} subtasks={subtasks} subjects={subjects} search={search} onSearch={setSearch} onAdd={openNewTask} onEdit={openEditTask} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDeleteSubtask={handleDeleteSubtask} onDelete={async id=>{if(confirm("Delete this task and all of its steps?")){await deleteTask(id);await refresh();}}}/>}
         {page==="subjects"&&<SubjectsPage subjects={subjects} tasks={tasks} onAdd={()=>setModal("subject")} onDelete={async id=>{if(confirm("Delete this subject? Related tasks will remain but become unassigned.")){await deleteSubject(id);await refresh();}}}/>}
         {page==="exams"&&<ExamsPage exams={exams} topics={examTopics} onAdd={()=>setModal("exam")} onAddTopic={examId=>{setSelectedExamId(examId);setModal("topic");}} onToggleTopic={handleToggleTopic}/> }
-        {page==="focus"&&<FocusPage focus={{...focus,elapsedSeconds:focusElapsed}} remaining={focusRemaining} tasks={currentTasks} sessions={sessions} todaySeconds={analytics?.todaySeconds??0} todaySessionCount={analytics?.todaySessionCount??0} finishing={finishingFocus} brainDumpCount={brainDumpItems.length} minimalMode={focusMinimal} onToggleMinimal={()=>setFocusMinimal(value=>!value)} onAddBrainDump={handleAddBrainDump} onSaveResumePoint={handleSaveFocusResumePoint} onStart={startFocus} onPause={pauseFocus} onResume={resumeFocus} onFinish={finishFocus} onDiscard={discardFocus} breakSuggestion={breakSuggestion} onDismissBreakSuggestion={()=>setBreakSuggestion(null)} onStartSuggestedBreak={startSuggestedBreak} onTask={taskId=>{if(!finishInFlightRef.current)setFocus(current=>({...current,taskId,sessionId:!current.running&&current.elapsedSeconds===0?null:current.sessionId,firstStartedAt:!current.running&&current.elapsedSeconds===0?null:current.firstStartedAt}));}} onMode={mode=>{if(finishInFlightRef.current)return;setBreakSuggestion(null);setFocus(current=>({...current,mode,sessionId:!current.running&&current.elapsedSeconds===0?null:current.sessionId,firstStartedAt:!current.running&&current.elapsedSeconds===0?null:current.firstStartedAt,targetSeconds:mode==="flowtime"?0:mode==="pomodoro"?25*60:mode==="deep"?50*60:mode==="short"?settings.short_break_minutes*60:settings.long_break_minutes*60}));}} onDuration={minutes=>setFocus(current=>({...current,targetSeconds:minutes*60}))}/>}
+        {page==="focus"&&<FocusPage focus={{...focus,elapsedSeconds:focusElapsed}} remaining={focusRemaining} tasks={currentTasks} sessions={sessions} todaySeconds={analytics?.todaySeconds??0} todaySessionCount={analytics?.todaySessionCount??0} finishing={finishingFocus} brainDumpCount={brainDumpItems.length} minimalMode={focusMinimal} onToggleMinimal={()=>setFocusMinimal(value=>!value)} onAddBrainDump={handleAddBrainDump} onSaveResumePoint={handleSaveFocusResumePoint} autoRestart={autoRestartFocus} onToggleAutoRestart={handleToggleAutoRestartFocus} onStart={startFocus} onPause={pauseFocus} onResume={resumeFocus} onFinish={()=>void finishFocus()} onDiscard={discardFocus} breakSuggestion={breakSuggestion} onDismissBreakSuggestion={()=>setBreakSuggestion(null)} onStartSuggestedBreak={startSuggestedBreak} onTask={taskId=>{if(!finishInFlightRef.current)setFocus(current=>({...current,taskId,sessionId:!current.running&&current.elapsedSeconds===0?null:current.sessionId,firstStartedAt:!current.running&&current.elapsedSeconds===0?null:current.firstStartedAt}));}} onMode={mode=>{if(finishInFlightRef.current)return;setBreakSuggestion(null);setFocus(current=>({...current,mode,sessionId:!current.running&&current.elapsedSeconds===0?null:current.sessionId,firstStartedAt:!current.running&&current.elapsedSeconds===0?null:current.firstStartedAt,targetSeconds:mode==="flowtime"?0:mode==="pomodoro"?25*60:mode==="deep"?50*60:mode==="short"?settings.short_break_minutes*60:settings.long_break_minutes*60}));}} onDuration={minutes=>setFocus(current=>({...current,targetSeconds:minutes*60}))}/>}
         {page==="habits"&&<HabitsPage habits={habits} onAdd={()=>setModal("habit")} onToggle={async(habit,checked)=>{await toggleHabit(habit.id,checked);await refresh();}}/>}
         {page==="statistics"&&<StatisticsPage analytics={analytics} studyRhythm={studyRhythm} markers={studyRhythmData.markers} onSaveMarker={handleSaveStudyDayMarker} onDeleteMarker={handleDeleteStudyDayMarker}/>}
         {page==="settings"&&<SettingsPage settings={settings} onUpdate={updateSettings} onDemo={handleCreateDemo} onExport={handleExport} onImport={handleImport}/>}
@@ -605,9 +629,11 @@ function ExamsPage({exams,topics,onAdd,onAddTopic,onToggleTopic}:{exams:Exam[];t
  </>;
 }
 
-function FocusPage({focus,remaining,tasks,sessions,todaySeconds,todaySessionCount,finishing,brainDumpCount,minimalMode,breakSuggestion,onToggleMinimal,onAddBrainDump,onSaveResumePoint,onStart,onPause,onResume,onFinish,onDiscard,onDismissBreakSuggestion,onStartSuggestedBreak,onTask,onMode,onDuration}:{focus:FocusState;remaining:number;tasks:Task[];sessions:FocusSession[];todaySeconds:number;todaySessionCount:number;finishing:boolean;brainDumpCount:number;minimalMode:boolean;breakSuggestion:{minutes:number;elapsedSeconds:number}|null;onToggleMinimal:()=>void;onAddBrainDump:(content:string)=>Promise<void>;onSaveResumePoint:(taskId:string,note:string)=>Promise<void>;onStart:()=>void;onPause:()=>void;onResume:()=>void;onFinish:()=>void;onDiscard:()=>void;onDismissBreakSuggestion:()=>void;onStartSuggestedBreak:(minutes:number)=>void;onTask:(id:string)=>void;onMode:(mode:string)=>void;onDuration:(minutes:number)=>void}){
+function FocusPage({focus,remaining,tasks,sessions,todaySeconds,todaySessionCount,finishing,brainDumpCount,minimalMode,breakSuggestion,autoRestart,onToggleAutoRestart,onToggleMinimal,onAddBrainDump,onSaveResumePoint,onStart,onPause,onResume,onFinish,onDiscard,onDismissBreakSuggestion,onStartSuggestedBreak,onTask,onMode,onDuration}:{focus:FocusState;remaining:number;tasks:Task[];sessions:FocusSession[];todaySeconds:number;todaySessionCount:number;finishing:boolean;brainDumpCount:number;minimalMode:boolean;breakSuggestion:{minutes:number;elapsedSeconds:number}|null;autoRestart:boolean;onToggleAutoRestart:(enabled:boolean)=>void;onToggleMinimal:()=>void;onAddBrainDump:(content:string)=>Promise<void>;onSaveResumePoint:(taskId:string,note:string)=>Promise<void>;onStart:()=>void;onPause:()=>void;onResume:()=>void;onFinish:()=>void;onDiscard:()=>void;onDismissBreakSuggestion:()=>void;onStartSuggestedBreak:(minutes:number)=>void;onTask:(id:string)=>void;onMode:(mode:string)=>void;onDuration:(minutes:number)=>void}){
  const elapsed=focus.elapsedSeconds;
  const isFlowtime=focus.mode==="flowtime";
+ const sessionComplete=isFocusSessionComplete(focus);
+ const primaryAction=focusPrimaryAction(focus);
  const pct=isFlowtime?(elapsed%3600)/3600*100:Math.min(100,elapsed/focus.targetSeconds*100);
  const task=tasks.find(t=>t.id===focus.taskId);
  const recent=sessions.slice(0,4);
@@ -660,7 +686,7 @@ function FocusPage({focus,remaining,tasks,sessions,todaySeconds,todaySessionCoun
    {!minimalMode&&(focus.mode==="pomodoro"||focus.mode==="deep")&&<div className="focus-duration-picker"><span>SESSION LENGTH</span>{[25,40,50,60].map(minutes=><button key={minutes} className={focus.targetSeconds===minutes*60?"selected":""} onClick={()=>onDuration(minutes)} disabled={focus.running||focus.elapsedSeconds>0}>{minutes}<small>min</small></button>)}</div>}
    {breakSuggestion!==null&&<div className="flowtime-break-suggestion"><div className="flowtime-break-copy"><strong>Nice work. Take a breather?</strong><span>You focused for {formatClock(breakSuggestion.elapsedSeconds)}. A short reset can help you return fresh.</span></div><label><span>Break length</span><select value={suggestedBreakMinutes} onChange={event=>setSuggestedBreakMinutes(Number(event.target.value))}><option value={5}>5 minutes</option><option value={10}>10 minutes</option><option value={15}>15 minutes</option><option value={20}>20 minutes</option></select></label><button className="button primary small" onClick={()=>onStartSuggestedBreak(suggestedBreakMinutes)}>Start break</button><button className="button ghost small" onClick={onDismissBreakSuggestion}>Not now</button></div>}
    {focus.needsRecovery&&<div className="recovery-banner"><AlarmClock size={16}/><div><strong>Session interrupted</strong><span>Your verified focus time is {formatClock(elapsed)}. {focus.recoveryGapSeconds?`An additional ${formatClock(focus.recoveryGapSeconds)} could not be verified because the app may have been closed or Windows was asleep. `:""}Resume from here or save the partial session.</span></div><button onClick={onDiscard} disabled={finishing} aria-label="Dismiss"><X size={16}/></button></div>}
-   <div className="timer-stage"><div className="timer-aura"/><div className="timer-halo halo-one"/><div className="timer-halo halo-two"/><svg className="timer-svg" viewBox="0 0 300 300"><circle cx="150" cy="150" r="132" className="timer-track"/><circle cx="150" cy="150" r="132" className="timer-progress" style={{strokeDasharray:829,strokeDashoffset:829*(1-pct/100)}}/></svg><div className="timer-center"><span className="timer-state">{focus.running?"IN THE ZONE":!isFlowtime&&focus.elapsedSeconds>=focus.targetSeconds?"SESSION COMPLETE":focus.elapsedSeconds>0?"SESSION PAUSED":"READY WHEN YOU ARE"}</span><strong>{formatClock(remaining)}</strong><span>{isFlowtime?"FLOWTIME · ELAPSED":focus.mode==="pomodoro"?"FOCUS SESSION":focus.mode==="deep"?"DEEP WORK":focus.mode==="short"?"SHORT BREAK":"LONG BREAK"}</span></div></div>
+   <div className="timer-stage"><div className="timer-aura"/><div className="timer-halo halo-one"/><div className="timer-halo halo-two"/><svg className="timer-svg" viewBox="0 0 300 300"><circle cx="150" cy="150" r="132" className="timer-track"/><circle cx="150" cy="150" r="132" className="timer-progress" style={{strokeDasharray:829,strokeDashoffset:829*(1-pct/100)}}/></svg><div className="timer-center"><span className="timer-state">{focus.running?"IN THE ZONE":sessionComplete?"SESSION COMPLETE":focus.elapsedSeconds>0?"SESSION PAUSED":"READY WHEN YOU ARE"}</span><strong>{formatClock(remaining)}</strong><span>{isFlowtime?"FLOWTIME · ELAPSED":focus.mode==="pomodoro"?"FOCUS SESSION":focus.mode==="deep"?"DEEP WORK":focus.mode==="short"?"SHORT BREAK":"LONG BREAK"}</span></div></div>
    {minimalMode?<div className="focus-minimal-task"><span>FOCUSING ON</span>{task?<><strong>{task.title}</strong>{task.subject_name&&<small>{task.subject_name}</small>}</>:<select aria-label="Choose a task" value={focus.taskId} onChange={e=>onTask(e.target.value)} disabled={focus.running||focus.elapsedSeconds>0}><option value="">Choose a task (optional)</option>{tasks.map(t=><option value={t.id} key={t.id}>{t.title}</option>)}</select>}</div>:<div className="timer-task-select"><label>FOCUSING ON</label><select value={focus.taskId} onChange={e=>onTask(e.target.value)} disabled={focus.running||focus.elapsedSeconds>0}><option value="">Choose a task (optional)</option>{tasks.map(t=><option value={t.id} key={t.id}>{t.title}</option>)}</select><span>{task?.subject_name||"A session can be meaningful even without a linked task."}</span></div>}
    {task&&<form className="focus-resume-point" onSubmit={saveFocusResumePoint}>
     <label htmlFor="focus-resume-note">Where did you stop?</label>
@@ -668,7 +694,8 @@ function FocusPage({focus,remaining,tasks,sessions,todaySeconds,todaySessionCoun
     <div className="focus-resume-footer"><span>{resumeDraft.length}/1000 · Saved on this device</span><button type="submit" className="button secondary small" disabled={resumeSaving}>{resumeSaving?"Saving…":"Save stopping point"}</button></div>
     {resumeError&&<div className="quick-capture-message error" role="status">{resumeError}</div>}
    </form>}
-   <div className="timer-actions">{focus.running?<button className="button secondary large" onClick={onPause} disabled={finishing}><span className="pause-icon">Ⅱ</span> Pause</button>:focus.elapsedSeconds>0?<button className="button primary large" onClick={onResume} disabled={finishing}><ArrowRight size={17}/> Resume</button>:<button className="button primary large" onClick={onStart} disabled={finishing}><Zap size={17}/> Start focusing</button>}{focus.elapsedSeconds>0&&<button className="button ghost" onClick={onFinish} disabled={finishing}><Check size={16}/> Finish session</button>}{focus.elapsedSeconds>0&&<button className="button ghost" onClick={onDiscard} disabled={finishing}><X size={16}/></button>}</div>
+   <div className="timer-actions">{primaryAction==="pause"?<button className="button secondary large" onClick={onPause} disabled={finishing}><span className="pause-icon">Ⅱ</span> Pause</button>:primaryAction==="finish"?<button className="button primary large" onClick={onFinish} disabled={finishing}><Check size={17}/> {finishing?"Saving…":"Finish session"}</button>:primaryAction==="resume"?<button className="button primary large" onClick={onResume} disabled={finishing}><ArrowRight size={17}/> Resume</button>:<button className="button primary large" onClick={onStart} disabled={finishing}><Zap size={17}/> Start focusing</button>}{focus.elapsedSeconds>0&&primaryAction!=="finish"&&<button className="button ghost" onClick={onFinish} disabled={finishing}><Check size={16}/> Finish session</button>}{focus.elapsedSeconds>0&&<button className="button ghost" onClick={onDiscard} disabled={finishing} aria-label="Discard session"><X size={16}/></button>}</div>
+   {!isFlowtime&&focus.mode!=="short"&&focus.mode!=="long"&&<label className="focus-auto-restart"><span><strong>Auto-restart session</strong><small>When the timer ends, save it and immediately start the next one. The completion sound still plays.</small></span><button type="button" role="switch" aria-checked={autoRestart} aria-label="Auto-restart session" className={`focus-auto-restart-switch ${autoRestart?"on":""}`} onClick={()=>onToggleAutoRestart(!autoRestart)}><span/></button></label>}
    <div className={`focus-brain-dump ${brainDumpOpen?"expanded":""}`}>
     <button type="button" className="brain-dump-toggle" onClick={()=>setBrainDumpOpen(value=>!value)} aria-expanded={brainDumpOpen}>
       <MessageSquare size={15}/> Brain Dump <span>Capture a thought without leaving focus</span>{brainDumpCount>0&&<strong>{brainDumpCount}</strong>}
