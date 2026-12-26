@@ -7,8 +7,8 @@ use std::fs;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_sql::{Migration, MigrationKind};
 
-fn json_to_sql(value: &Value) -> SqlValue {
-    match value {
+fn json_to_sql(value: &Value) -> Result<SqlValue, String> {
+    Ok(match value {
         Value::Null => SqlValue::Null,
         Value::Bool(value) => SqlValue::Integer(if *value { 1 } else { 0 }),
         Value::Number(value) => {
@@ -17,8 +17,13 @@ fn json_to_sql(value: &Value) -> SqlValue {
             else { SqlValue::Text(value.to_string()) }
         }
         Value::String(value) => SqlValue::Text(value.clone()),
-        Value::Array(_) | Value::Object(_) => SqlValue::Text(value.to_string()),
-    }
+        // A real backup row only holds scalar database values. A nested array
+        // or object means the file is corrupt or hand-edited; refuse it instead
+        // of silently storing its JSON text in a column.
+        Value::Array(_) | Value::Object(_) => {
+            return Err("Nested JSON values cannot be restored into a database column.".into());
+        }
+    })
 }
 
 
@@ -97,6 +102,106 @@ fn apply_generated_plan(app: AppHandle, start_date: String, end_date: String, pr
     Ok(())
 }
 
+struct FocusSessionInput {
+    id: String,
+    task_id: Option<String>,
+    subject_id: Option<String>,
+    mode: String,
+    target_minutes: i64,
+    started_at: String,
+    ended_at: Option<String>,
+    elapsed_seconds: i64,
+    status: String,
+    notes: String,
+}
+
+/// Saves one focus session and, for a completed focus (non-break) session tied
+/// to a task, credits the task's actual_minutes in the same transaction.
+/// Returns true when the session was inserted, false when a session with this
+/// id already existed (a retry), in which case the task is not credited again.
+fn save_focus_session_in(connection: &mut Connection, input: &FocusSessionInput) -> Result<bool, String> {
+    if input.id.trim().is_empty() {
+        return Err("The focus session is missing its id.".into());
+    }
+    if input.started_at.trim().is_empty() {
+        return Err("The focus session is missing its start time.".into());
+    }
+    if input.elapsed_seconds < 0 {
+        return Err("The focus session elapsed time cannot be negative.".into());
+    }
+    if !matches!(input.mode.as_str(), "pomodoro" | "deep" | "flowtime" | "short" | "long") {
+        return Err(format!("Unknown focus session mode: {}.", input.mode));
+    }
+    if !matches!(input.status.as_str(), "completed" | "cancelled" | "discarded" | "paused" | "incomplete") {
+        return Err(format!("Unknown focus session status: {}.", input.status));
+    }
+    // Treat blank optional ids/timestamps as absent so they cannot trip the
+    // foreign keys or store a meaningless empty end time.
+    let task_id = input.task_id.as_deref().map(str::trim).filter(|value| !value.is_empty());
+    let subject_id = input.subject_id.as_deref().map(str::trim).filter(|value| !value.is_empty());
+    let ended_at = input.ended_at.as_deref().map(str::trim).filter(|value| !value.is_empty());
+
+    let transaction = connection.transaction().map_err(|e| e.to_string())?;
+    // INSERT OR IGNORE makes retries idempotent on the session id. It does not
+    // suppress foreign-key violations, so an unknown task/subject id still
+    // errors here and rolls the whole save back.
+    let inserted = transaction.execute(
+        "INSERT OR IGNORE INTO focus_sessions(id,task_id,subject_id,mode,target_minutes,started_at,ended_at,elapsed_seconds,status,notes) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+        rusqlite::params![input.id, task_id, subject_id, input.mode, input.target_minutes, input.started_at, ended_at, input.elapsed_seconds, input.status, input.notes],
+    ).map_err(|e| format!("Could not save the focus session: {e}"))?;
+
+    if inserted == 1
+        && input.elapsed_seconds > 0
+        && input.status == "completed"
+        && matches!(input.mode.as_str(), "pomodoro" | "deep" | "flowtime")
+    {
+        if let Some(task_id) = task_id {
+            // Round half up to whole minutes, matching Math.round(elapsed/60)
+            // from the previous frontend implementation.
+            let minutes = (input.elapsed_seconds + 30) / 60;
+            transaction.execute(
+                "UPDATE tasks SET actual_minutes=actual_minutes+?1, updated_at=CURRENT_TIMESTAMP WHERE id=?2",
+                rusqlite::params![minutes, task_id],
+            ).map_err(|e| e.to_string())?;
+        }
+    }
+
+    transaction.commit().map_err(|e| e.to_string())?;
+    Ok(inserted == 1)
+}
+
+#[tauri::command]
+fn save_focus_session(app: AppHandle, id: String, task_id: Option<String>, subject_id: Option<String>, mode: String, target_minutes: i64, started_at: String, ended_at: Option<String>, elapsed_seconds: i64, status: String, notes: String) -> Result<bool, String> {
+    let data_dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
+    let mut connection = Connection::open(data_dir.join("studyflow.db")).map_err(|e| e.to_string())?;
+    connection.pragma_update(None, "foreign_keys", "ON").map_err(|e| e.to_string())?;
+    connection.pragma_update(None, "busy_timeout", 5000).map_err(|e| e.to_string())?;
+
+    save_focus_session_in(&mut connection, &FocusSessionInput {
+        id, task_id, subject_id, mode, target_minutes, started_at, ended_at, elapsed_seconds, status, notes,
+    })
+}
+
+/// Validates one backup row and converts its recognized columns to SQL values.
+/// Unknown extra columns are ignored for forward compatibility, but a row with
+/// no recognized columns at all, or a nested array/object value in a recognized
+/// column, means the backup is corrupt and must abort the whole restore.
+fn validated_restore_row<'a>(table: &str, allowed_columns: &[&'a str], record: &Value) -> Result<Vec<(&'a str, SqlValue)>, String> {
+    let object = record.as_object().ok_or_else(|| format!("An invalid row was found in {table}."))?;
+    let selected: Vec<&str> = allowed_columns.iter().copied().filter(|column| object.contains_key(*column)).collect();
+    if selected.is_empty() {
+        return Err(format!("A row in {table} contains no recognized columns. The backup may be corrupt or from an incompatible version of StudyFlow."));
+    }
+    let mut row = Vec::with_capacity(selected.len());
+    for column in selected {
+        let value = json_to_sql(&object[column])
+            .map_err(|_| format!("The {column} value in a {table} row is not a plain value. The backup may be corrupt."))?;
+        row.push((column, value));
+    }
+    Ok(row)
+}
+
 #[tauri::command]
 fn restore_backup(app: AppHandle, backup_json: String) -> Result<(), String> {
     let backup: Value = serde_json::from_str(&backup_json).map_err(|_| "The selected file is not valid JSON.".to_string())?;
@@ -151,13 +256,11 @@ fn restore_backup(app: AppHandle, backup_json: String) -> Result<(), String> {
             return Err(format!("The backup is missing the {table} table."));
         };
         for record in records {
-            let object = record.as_object().ok_or_else(|| format!("An invalid row was found in {table}."))?;
-            let selected: Vec<&str> = allowed_columns.iter().copied().filter(|column| object.contains_key(*column)).collect();
-            if selected.is_empty() { continue; }
-            let columns = selected.join(",");
-            let placeholders = vec!["?"; selected.len()].join(",");
+            let row = validated_restore_row(table, allowed_columns, record)?;
+            let columns = row.iter().map(|(column, _)| *column).collect::<Vec<_>>().join(",");
+            let placeholders = vec!["?"; row.len()].join(",");
             let sql = format!("INSERT INTO {table} ({columns}) VALUES ({placeholders})");
-            let values: Vec<SqlValue> = selected.iter().map(|column| json_to_sql(&object[*column])).collect();
+            let values: Vec<SqlValue> = row.into_iter().map(|(_, value)| value).collect();
             transaction.execute(&sql, params_from_iter(values.iter())).map_err(|e| format!("Could not restore {table}: {e}"))?;
         }
     }
@@ -205,9 +308,238 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             restore_backup,
             apply_generated_plan,
+            save_focus_session,
             connections::open_external_url,
             connections::check_connectivity
         ])
         .run(tauri::generate_context!())
         .expect("error while running StudyFlow");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    // Column definitions copied from migrations/001_initial.sql (subjects is
+    // reduced to its key, which is all the foreign keys need).
+    const SCHEMA: &str = "
+        CREATE TABLE subjects (id TEXT PRIMARY KEY NOT NULL);
+        CREATE TABLE tasks (
+          id TEXT PRIMARY KEY NOT NULL,
+          title TEXT NOT NULL,
+          description TEXT NOT NULL DEFAULT '',
+          subject_id TEXT REFERENCES subjects(id) ON DELETE SET NULL,
+          category TEXT NOT NULL DEFAULT 'Study',
+          priority TEXT NOT NULL DEFAULT 'medium' CHECK(priority IN ('critical','high','medium','low')),
+          status TEXT NOT NULL DEFAULT 'not_started' CHECK(status IN ('not_started','in_progress','completed','cancelled')),
+          due_at TEXT,
+          start_at TEXT,
+          estimate_minutes INTEGER NOT NULL DEFAULT 45 CHECK(estimate_minutes >= 0),
+          actual_minutes INTEGER NOT NULL DEFAULT 0 CHECK(actual_minutes >= 0),
+          locked INTEGER NOT NULL DEFAULT 0,
+          notes TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          completed_at TEXT,
+          updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE focus_sessions (
+          id TEXT PRIMARY KEY NOT NULL,
+          task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+          subject_id TEXT REFERENCES subjects(id) ON DELETE SET NULL,
+          mode TEXT NOT NULL DEFAULT 'pomodoro',
+          target_minutes INTEGER NOT NULL DEFAULT 25,
+          started_at TEXT NOT NULL,
+          ended_at TEXT,
+          elapsed_seconds INTEGER NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'completed',
+          notes TEXT NOT NULL DEFAULT ''
+        );
+        INSERT INTO tasks(id, title, actual_minutes, updated_at)
+          VALUES('task-1', 'Study', 10, '2000-01-01 00:00:00');
+    ";
+
+    fn test_connection() -> Connection {
+        let connection = Connection::open_in_memory().unwrap();
+        connection.pragma_update(None, "foreign_keys", "ON").unwrap();
+        connection.execute_batch(SCHEMA).unwrap();
+        connection
+    }
+
+    fn session_input() -> FocusSessionInput {
+        FocusSessionInput {
+            id: "session-1".into(),
+            task_id: Some("task-1".into()),
+            subject_id: None,
+            mode: "pomodoro".into(),
+            target_minutes: 25,
+            started_at: "2026-12-25T10:00:00.000Z".into(),
+            ended_at: Some("2026-12-25T10:25:00.000Z".into()),
+            elapsed_seconds: 25 * 60,
+            status: "completed".into(),
+            notes: String::new(),
+        }
+    }
+
+    fn session_count(connection: &Connection) -> i64 {
+        connection.query_row("SELECT COUNT(*) FROM focus_sessions", [], |row| row.get(0)).unwrap()
+    }
+
+    fn task_actual_minutes(connection: &Connection) -> i64 {
+        connection.query_row("SELECT actual_minutes FROM tasks WHERE id='task-1'", [], |row| row.get(0)).unwrap()
+    }
+
+    fn task_updated_at(connection: &Connection) -> String {
+        connection.query_row("SELECT updated_at FROM tasks WHERE id='task-1'", [], |row| row.get(0)).unwrap()
+    }
+
+    #[test]
+    fn insert_and_task_increment_together() {
+        let mut connection = test_connection();
+        assert!(save_focus_session_in(&mut connection, &session_input()).unwrap());
+        assert_eq!(session_count(&connection), 1);
+        assert_eq!(task_actual_minutes(&connection), 10 + 25);
+        assert_ne!(task_updated_at(&connection), "2000-01-01 00:00:00");
+
+        // 90 seconds rounds half up to 2 minutes, like Math.round(90/60).
+        let mut short = session_input();
+        short.id = "session-2".into();
+        short.elapsed_seconds = 90;
+        assert!(save_focus_session_in(&mut connection, &short).unwrap());
+        assert_eq!(task_actual_minutes(&connection), 10 + 25 + 2);
+    }
+
+    #[test]
+    fn duplicate_id_does_not_double_increment() {
+        let mut connection = test_connection();
+        assert!(save_focus_session_in(&mut connection, &session_input()).unwrap());
+        assert!(!save_focus_session_in(&mut connection, &session_input()).unwrap());
+        assert_eq!(session_count(&connection), 1);
+        assert_eq!(task_actual_minutes(&connection), 10 + 25);
+    }
+
+    #[test]
+    fn session_without_task_is_saved_without_increment() {
+        let mut connection = test_connection();
+        let mut input = session_input();
+        input.task_id = None;
+        assert!(save_focus_session_in(&mut connection, &input).unwrap());
+        assert_eq!(session_count(&connection), 1);
+        assert_eq!(task_actual_minutes(&connection), 10);
+    }
+
+    #[test]
+    fn zero_elapsed_does_not_increment() {
+        let mut connection = test_connection();
+        let mut input = session_input();
+        input.elapsed_seconds = 0;
+        assert!(save_focus_session_in(&mut connection, &input).unwrap());
+        assert_eq!(session_count(&connection), 1);
+        assert_eq!(task_actual_minutes(&connection), 10);
+        assert_eq!(task_updated_at(&connection), "2000-01-01 00:00:00");
+    }
+
+    #[test]
+    fn break_mode_does_not_increment() {
+        let mut connection = test_connection();
+        let mut input = session_input();
+        input.mode = "short".into();
+        input.elapsed_seconds = 10 * 60;
+        assert!(save_focus_session_in(&mut connection, &input).unwrap());
+        assert_eq!(session_count(&connection), 1);
+        assert_eq!(task_actual_minutes(&connection), 10);
+        assert_eq!(task_updated_at(&connection), "2000-01-01 00:00:00");
+    }
+
+    #[test]
+    fn non_completed_status_does_not_increment() {
+        let mut connection = test_connection();
+        let mut input = session_input();
+        input.status = "discarded".into();
+        assert!(save_focus_session_in(&mut connection, &input).unwrap());
+        assert_eq!(session_count(&connection), 1);
+        assert_eq!(task_actual_minutes(&connection), 10);
+    }
+
+    #[test]
+    fn bad_task_id_errors_and_rolls_back() {
+        let mut connection = test_connection();
+        let mut input = session_input();
+        input.task_id = Some("no-such-task".into());
+        // INSERT OR IGNORE must not swallow the foreign-key violation.
+        assert!(save_focus_session_in(&mut connection, &input).is_err());
+        assert_eq!(session_count(&connection), 0);
+        assert_eq!(task_actual_minutes(&connection), 10);
+
+        // The rolled-back id is free to be saved correctly afterwards.
+        assert!(save_focus_session_in(&mut connection, &session_input()).unwrap());
+        assert_eq!(session_count(&connection), 1);
+        assert_eq!(task_actual_minutes(&connection), 10 + 25);
+    }
+
+    #[test]
+    fn invalid_input_is_rejected_without_writing() {
+        let mut connection = test_connection();
+        let mut cases: Vec<FocusSessionInput> = Vec::new();
+        let mut empty_id = session_input();
+        empty_id.id = "  ".into();
+        cases.push(empty_id);
+        let mut empty_start = session_input();
+        empty_start.started_at = String::new();
+        cases.push(empty_start);
+        let mut negative_elapsed = session_input();
+        negative_elapsed.elapsed_seconds = -1;
+        cases.push(negative_elapsed);
+        let mut bad_mode = session_input();
+        bad_mode.mode = "sprint".into();
+        cases.push(bad_mode);
+        let mut bad_status = session_input();
+        bad_status.status = "done".into();
+        cases.push(bad_status);
+
+        for input in &cases {
+            assert!(save_focus_session_in(&mut connection, input).is_err());
+        }
+        assert_eq!(session_count(&connection), 0);
+        assert_eq!(task_actual_minutes(&connection), 10);
+    }
+
+    #[test]
+    fn restore_row_must_be_an_object() {
+        let columns = ["id", "name"];
+        assert!(validated_restore_row("subjects", &columns, &json!("nope")).is_err());
+        assert!(validated_restore_row("subjects", &columns, &json!(["id"])).is_err());
+        assert!(validated_restore_row("subjects", &columns, &json!(null)).is_err());
+    }
+
+    #[test]
+    fn restore_row_with_no_recognized_columns_is_rejected() {
+        let columns = ["id", "name"];
+        let error = validated_restore_row("subjects", &columns, &json!({})).unwrap_err();
+        assert!(error.contains("subjects"), "unexpected message: {error}");
+        assert!(validated_restore_row("subjects", &columns, &json!({"unknown": 1})).is_err());
+    }
+
+    #[test]
+    fn restore_row_with_nested_value_is_rejected() {
+        let columns = ["id", "name"];
+        let error = validated_restore_row("subjects", &columns, &json!({"id": "s1", "name": ["x"]})).unwrap_err();
+        assert!(error.contains("name"), "unexpected message: {error}");
+        assert!(validated_restore_row("subjects", &columns, &json!({"id": {"nested": true}})).is_err());
+    }
+
+    #[test]
+    fn restore_row_ignores_unknown_columns_and_converts_scalars() {
+        let columns = ["id", "name", "archived", "description"];
+        let row = validated_restore_row(
+            "subjects",
+            &columns,
+            &json!({"id": "s1", "name": "Math", "archived": true, "description": null, "future_column": [1, 2]}),
+        ).unwrap();
+        assert_eq!(row.len(), 4);
+        assert_eq!(row[0], ("id", SqlValue::Text("s1".into())));
+        assert_eq!(row[1], ("name", SqlValue::Text("Math".into())));
+        assert_eq!(row[2], ("archived", SqlValue::Integer(1)));
+        assert_eq!(row[3], ("description", SqlValue::Null));
+    }
 }

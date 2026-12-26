@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkpointFocusState, elapsedFocusSeconds, recoverFocusState } from "../src/engine/focus.js";
+import { checkpointFocusState, elapsedFocusSeconds, ensureFocusSessionId, hasPausedFocusSession, pausedFocusReplacementConfirmation, recoverFocusState } from "../src/engine/focus.js";
 
-const base = { taskId: "task-1", mode: "pomodoro", targetSeconds: 1500, elapsedSeconds: 120, running: true, startedAt: 100_000, firstStartedAt: 90_000 };
+const base = { taskId: "task-1", mode: "pomodoro", targetSeconds: 1500, elapsedSeconds: 120, running: true, startedAt: 100_000, firstStartedAt: 90_000, sessionId: "session-1" };
 
 test("elapsed focus time is calculated from timestamps, not UI tick counts", () => {
   assert.equal(elapsedFocusSeconds(base, 130_500), 150);
@@ -59,4 +59,106 @@ test("Flowtime recovery excludes an untrusted long app-closed gap", () => {
   assert.equal(recovered.elapsedSeconds, 290);
   assert.equal(recovered.running, false);
   assert.equal(recovered.recoveryGapSeconds, 600);
+});
+
+test("checkpoint preserves the session id", () => {
+  assert.equal(checkpointFocusState(base, 130_500).sessionId, "session-1");
+  // Not running: checkpoint returns the state untouched, id included.
+  assert.equal(checkpointFocusState({ ...base, running: false, startedAt: null }, 130_500).sessionId, "session-1");
+});
+
+test("recovery preserves the session id across short and long gaps", () => {
+  assert.equal(recoverFocusState(base, 130_000).sessionId, "session-1");
+  assert.equal(recoverFocusState(base, 700_000).sessionId, "session-1");
+  // Already paused/recovered state is returned as-is, id included.
+  assert.equal(recoverFocusState({ ...base, running: false, startedAt: null }, 700_000).sessionId, "session-1");
+});
+
+test("legacy state without a session id gets one when the session had begun", () => {
+  const { sessionId: _dropped, ...legacy } = base;
+  let generated = 0;
+  const generate = () => `generated-${++generated}`;
+  // Elapsed time recorded (paused legacy session).
+  assert.equal(ensureFocusSessionId({ ...legacy, running: false, startedAt: null }, generate).sessionId, "generated-1");
+  // No elapsed yet, but a first start was recorded.
+  assert.equal(ensureFocusSessionId({ ...legacy, elapsedSeconds: 0 }, generate).sessionId, "generated-2");
+  // Recovered running legacy session: recovery first, then id assignment.
+  const recovered = recoverFocusState(legacy, 130_000);
+  assert.equal(ensureFocusSessionId(recovered, generate).sessionId, "generated-3");
+});
+
+test("legacy idle state without a session id stays null until it begins", () => {
+  let generated = 0;
+  const idle = { taskId: "", mode: "pomodoro", targetSeconds: 1500, elapsedSeconds: 0, running: false, startedAt: null, firstStartedAt: null };
+  const ensured = ensureFocusSessionId(idle, () => `generated-${++generated}`);
+  assert.equal(ensured.sessionId, null);
+  assert.equal(generated, 0);
+});
+
+test("ensureFocusSessionId preserves an existing id without generating", () => {
+  let generated = 0;
+  const ensured = ensureFocusSessionId(base, () => `generated-${++generated}`);
+  assert.equal(ensured.sessionId, "session-1");
+  assert.equal(generated, 0);
+});
+
+test("pause/resume simulation preserves the session id", () => {
+  // Mirrors App.tsx: pause and resume spread the current state.
+  const paused = { ...base, elapsedSeconds: 150, running: false, startedAt: null };
+  const resumed = { ...paused, running: true, startedAt: 200_000, sessionId: paused.sessionId || "must-not-be-used" };
+  assert.equal(paused.sessionId, "session-1");
+  assert.equal(resumed.sessionId, "session-1");
+  assert.equal(ensureFocusSessionId(resumed, () => "must-not-be-used").sessionId, "session-1");
+});
+
+test("a new session after a finish/discard reset gets a fresh id", () => {
+  let generated = 0;
+  const generate = () => `generated-${++generated}`;
+  // Finish/discard reset in App.tsx: sessionId back to null, nothing begun.
+  const reset = { taskId: "", mode: "pomodoro", targetSeconds: 1500, elapsedSeconds: 0, running: false, startedAt: null, firstStartedAt: null, sessionId: null };
+  assert.equal(ensureFocusSessionId(reset, generate).sessionId, null);
+  // Once the next session begins (first start recorded), it mints a new id
+  // that is never the finished session's id.
+  const begun = { ...reset, running: true, startedAt: 300_000, firstStartedAt: 300_000, elapsedSeconds: 5 };
+  const next = ensureFocusSessionId(begun, generate);
+  assert.equal(next.sessionId, "generated-1");
+  assert.notEqual(next.sessionId, base.sessionId);
+});
+
+
+// --- Confirmation before Rescue/Discard replace a paused session (PR #20) ---
+
+test("paused session with recorded time requires confirmation naming the action and time", () => {
+  const paused = { ...base, elapsedSeconds: 754, running: false, startedAt: null };
+  assert.equal(hasPausedFocusSession(paused), true);
+  const message = pausedFocusReplacementConfirmation(paused, "Rescue Mode");
+  assert.match(message, /paused focus session/);
+  assert.match(message, /12 min 34 sec/);
+  assert.match(message, /Rescue Mode will replace it and that time will be lost/);
+  assert.match(pausedFocusReplacementConfirmation(paused, "Discarding this session"), /Discarding this session will replace it/);
+});
+
+test("recovered/interrupted session counts as paused and requires confirmation", () => {
+  const recovered = { ...recoverFocusState(base, 700_000) };
+  assert.equal(recovered.running, false);
+  assert.equal(hasPausedFocusSession(recovered), true);
+  assert.notEqual(pausedFocusReplacementConfirmation(recovered, "Discarding this session"), null);
+});
+
+test("idle session with no recorded time proceeds without confirmation", () => {
+  const idle = { taskId: "", mode: "pomodoro", targetSeconds: 1500, elapsedSeconds: 0, running: false, startedAt: null, firstStartedAt: null, sessionId: null };
+  assert.equal(hasPausedFocusSession(idle), false);
+  assert.equal(pausedFocusReplacementConfirmation(idle, "Rescue Mode"), null);
+  assert.equal(pausedFocusReplacementConfirmation(null, "Rescue Mode"), null);
+  assert.equal(pausedFocusReplacementConfirmation(undefined, "Discard"), null);
+});
+
+test("running session is not paused but overwriting it still asks first", () => {
+  assert.equal(hasPausedFocusSession(base), false);
+  assert.match(pausedFocusReplacementConfirmation(base, "Rescue Mode"), /running focus session with 2 min recorded/);
+});
+
+test("sub-minute paused session reports seconds", () => {
+  const paused = { ...base, elapsedSeconds: 45, running: false, startedAt: null };
+  assert.match(pausedFocusReplacementConfirmation(paused, "Discarding this session"), /45 sec recorded/);
 });

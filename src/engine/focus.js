@@ -14,6 +14,23 @@ export function elapsedFocusSeconds(state, now = Date.now()) {
   return Math.min(target, elapsed);
 }
 
+/**
+ * Give a recovered/legacy focus state a stable session id.
+ * A state that already carries an id keeps it (pause/resume, checkpoint and
+ * recovery all spread the state, so the id survives them). A legacy state
+ * without one gets an id only when a logical session has actually begun
+ * (elapsed time recorded or a first start timestamp); an idle, never-started
+ * state is normalised to sessionId: null so the id is minted when the
+ * session really begins and is never reused after a finish/discard reset.
+ */
+export function ensureFocusSessionId(state, generate) {
+  if (!state || typeof state !== "object") return state;
+  if (typeof state.sessionId === "string" && state.sessionId) return state;
+  const begun = Math.max(0, Number(state.elapsedSeconds || 0)) > 0
+    || Number.isFinite(state.firstStartedAt);
+  return { ...state, sessionId: begun ? generate() : null };
+}
+
 export function checkpointFocusState(state, now = Date.now()) {
   if (!state.running || !Number.isFinite(state.startedAt)) return state;
   return {
@@ -43,4 +60,38 @@ export function recoverFocusState(state, now = Date.now(), maxTrustedGapSeconds 
     needsRecovery: true,
     recoveryGapSeconds: canTrustGap ? 0 : gapSeconds,
   };
+}
+
+/**
+ * A paused session is one that has begun (recorded elapsed time) but is not
+ * currently running — including a recovered/interrupted session and one that
+ * auto-paused at its target. Replacing or discarding it loses that recorded
+ * time, so those paths must ask first (Mohamed's decision, PR #20 follow-up).
+ * A running session is not "paused": Rescue/Discard are only reachable for it
+ * through the same handlers, and the confirmation message covers it too via
+ * the elapsed check in pausedFocusReplacementConfirmation.
+ */
+export function hasPausedFocusSession(state) {
+  if (!state || typeof state !== "object") return false;
+  return !state.running && Math.max(0, Number(state.elapsedSeconds || 0)) > 0;
+}
+
+/**
+ * Returns the confirmation message to show before `action` (e.g. "Rescue
+ * Mode" / "Discard") overwrites the current focus session, or null when
+ * there is nothing to lose and the action may proceed without asking.
+ * Any begun session with recorded time counts — paused, recovered, or
+ * still running — because overwriting it discards that time either way.
+ */
+export function pausedFocusReplacementConfirmation(state, action) {
+  if (!state || typeof state !== "object") return null;
+  const elapsed = Math.max(0, Math.floor(Number(state.elapsedSeconds || 0)));
+  if (elapsed <= 0) return null;
+  const minutes = Math.floor(elapsed / 60);
+  const seconds = elapsed % 60;
+  const recorded = minutes > 0
+    ? `${minutes} min${seconds ? ` ${seconds} sec` : ""}`
+    : `${seconds} sec`;
+  const status = state.running ? "running" : "paused";
+  return `You have a ${status} focus session with ${recorded} recorded. ${action} will replace it and that time will be lost. Continue?`;
 }
