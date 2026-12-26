@@ -33,7 +33,7 @@ The project is designed to live at `study/StudyFlow/`.
 - Offline one-line Quick Capture on the Dashboard; understands Arabic and English task/date expressions, Arabic-Indic digits, weekdays, and asks AM/PM when a time is ambiguous
 - Focus Room ambient soundscapes (rain, ocean, forest, soft keys, gentle piano, fireplace, slow wind, and quiet night) synthesized locally with volume control; no streaming or downloaded music required
 - Profile & Connections page (no account required) with a probed internet status (Online / network available but no internet / Offline), YouTube Music launch / saved playlist shortcut with validated, tracking-stripped URLs, and a Google Calendar browser shortcut (shortcut only — not synchronized)
-- Habits and daily completion tracking
+- Optional Gemini AI chat (bring your own API key) and a Focus Room translator; online-only, the key is kept in memory for the app session only and never saved to disk or backups
 - Analytics from recorded focus sessions
 - Study rhythm calendar with actual Study days, Planned Rest, Exception, Missed, Today open, and Upcoming states; rest/exception markers preserve streak continuity without adding study time
 - Dark and light themes
@@ -115,7 +115,7 @@ The scheduler is deterministic and runs locally. It ranks unfinished tasks using
 
 ## Privacy
 
-The core app remains local-first and does not require a Google account. Google OAuth sign-in has been removed. StudyFlow does not upload academic records by default. YouTube Music and Google Calendar open in the system browser; the Calendar card is a shortcut only and does not synchronize data. AI integration and cloud calendar synchronization are not part of this build. Future AI/remote connector features are opt-in and are specified in the roadmap.
+The core app remains local-first and does not require a Google account. Google OAuth sign-in has been removed. StudyFlow does not upload academic records by default. YouTube Music and Google Calendar open in the system browser; the Calendar card is a shortcut only and does not synchronize data. The optional Gemini AI chat/translator is opt-in and online-only: prompts go to Google Gemini with your own API key, which is held in memory only for the app session (never written to disk, SQLite, or backups; re-enter it after restarting). API usage may incur charges on your Google account. Only the most recent part of a conversation (last 20 messages / ~24k characters) is sent, to bound cost. Everything else works fully offline. Cloud calendar synchronization is not part of this build.
 
 ## License
 
