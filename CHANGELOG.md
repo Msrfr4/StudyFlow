@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Ambience & My Music Player
+
+- Ambient soundscapes rebuilt for quality: stereo decorrelated pink/brown noise (Paul Kellet pink filter) with seamless loop crossfades instead of mono white noise, a generated-impulse reverb, slowly drifting stereo positions, and richer layers per profile — rain droplets and distant thunder, swelling stereo ocean waves, forest bird chirps, FM Rhodes-style soft keys, multi-harmonic humanized piano, stereo fireplace crackles, drifting wind gusts, and positioned night crickets with a rare distant owl. Starting, stopping and switching profiles now crossfade smoothly (equal-power) instead of cutting.
+- My music: upload your own audio files in Settings (mp3, m4a, wav, ogg, flac, aac, webm; up to 60 MB each) and play them in the Focus Room. Files are stored on this device only (IndexedDB, works offline on Windows and Android) and are not included in the workspace backup — the Settings section says so and shows total storage used, with per-file upload results and delete.
+- Focus Room ambience redesigned like a music app: gradient album tiles with play/pause overlays and animated equalizer bars for the eight soundscapes, track rows for your music, and a now-playing bar (artwork, play/pause, next/previous, seek with times, loop off/all/one, shared volume) that sticks in the panel on desktop and floats above the bottom navigation on phones while playing. Soundscapes and music never play at the same time, and everything still stops when you leave the Focus Room.
+
 ## Unreleased — Focus translator placement + separate floating mini widgets
 
 - Mini timer button now opens two separate picture-in-picture elements: a circular mini timer (same ring design, smaller) and a translator box. Each drags independently, remembers its own position, and has its own small X to close only itself; pressing Mini timer again reopens closed ones (or closes both when both are open).

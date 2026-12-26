@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clampVolume, SOUNDSCAPES } from "../src/engine/soundscape.js";
+import { clampVolume, fadeCurve, SOUNDSCAPES } from "../src/engine/soundscape.js";
 
 test("soundscape volume is clamped to the safe 0-1 range", () => {
   assert.equal(clampVolume(-2), 0);
@@ -12,4 +12,19 @@ test("soundscape volume is clamped to the safe 0-1 range", () => {
 test("ambient library contains eight original offline profiles including piano, fireplace, wind, and night", () => {
   assert.deepEqual(SOUNDSCAPES.map(item => item.id), ["rain", "ocean", "forest", "soft-keys", "piano", "fireplace", "wind", "night"]);
   assert.ok(SOUNDSCAPES.every(item => item.label && item.subtitle));
+});
+
+test("crossfade curve is equal-power: endpoints exact, midpoint keeps loudness", () => {
+  const fadeOut = fadeCurve(0.5, 0);
+  const fadeIn = fadeCurve(0, 0.5);
+  assert.equal(fadeOut[0], 0.5);
+  assert.equal(fadeOut[fadeOut.length - 1], 0);
+  assert.equal(fadeIn[0], 0);
+  assert.equal(fadeIn[fadeIn.length - 1], 0.5);
+  // Halfway through a crossfade the two gains' power sums to the target's,
+  // so perceived loudness does not dip like it would with linear ramps.
+  const mid = Math.floor(fadeOut.length / 2);
+  const power = fadeOut[mid] ** 2 + fadeIn[mid] ** 2;
+  assert.ok(Math.abs(power - 0.25) < 0.02, `midpoint power ${power}`);
+  assert.deepEqual([...fadeCurve(2, -1, 2)], [1, 0]);
 });

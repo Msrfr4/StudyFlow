@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ElementType, FormEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import QuickCapture from "./features/QuickCapture";
 import { AIChatPage, FocusTranslator } from "./features/StudyAI";
+import { FocusAmbience, MyMusicSettings } from "./features/AmbiencePlayer";
 import {
   Activity, AlarmClock, ArrowRight, ArrowUpRight, BookOpen, CalendarDays, Maximize2, Minimize2,
   Check, CheckCircle2, ChevronDown, Circle, Clock3, Download,
-  GraduationCap, GripHorizontal, Headphones, LayoutDashboard, Leaf, LifeBuoy, ListChecks, MessageSquare, Moon, MoreHorizontal, Pencil, PictureInPicture2, Plus, Settings2,
+  GraduationCap, GripHorizontal, LayoutDashboard, Leaf, LifeBuoy, ListChecks, MessageSquare, Moon, MoreHorizontal, Pencil, PictureInPicture2, Plus, Settings2,
   Sparkles, Sun, Target, Trash2, TrendingUp, X, Zap, UserRound, Wifi, WifiOff, ExternalLink, Music,
 } from "lucide-react";
 import {
@@ -15,8 +16,6 @@ import {
   saveSubject, saveTask, saveExamTopic, saveSubtask, setSetting, setTaskStatus, toggleExamTopic, toggleSubtask, saveStudyDayMarker, deleteStudyDayMarker,
 } from "./lib/db";
 import { buildAvailability, generateStudyPlan, generateStudyWeek } from "./engine/scheduler.js";
-import { createSoundscape, SOUNDSCAPES } from "./engine/soundscape.js";
-import type { SoundscapeHandle, SoundscapeProfile } from "./engine/soundscape.js";
 import { buildAutoRestartedFocusState, checkpointFocusState, ensureFocusSessionId, focusPrimaryAction, isFocusSessionComplete, pausedFocusReplacementConfirmation, recoverFocusState, shouldAutoRestartFocus } from "./engine/focus.js";
 import { flowtimeBreakSuggestionMinutes } from "./engine/flowtime.js";
 import { recommendEnergyTasks } from "./engine/energy.js";
@@ -637,11 +636,7 @@ function FocusPage({focus,remaining,tasks,sessions,todaySeconds,todaySessionCoun
  const pct=isFlowtime?(elapsed%3600)/3600*100:Math.min(100,elapsed/focus.targetSeconds*100);
  const task=tasks.find(t=>t.id===focus.taskId);
  const recent=sessions.slice(0,4);
- const audioRef=useRef<SoundscapeHandle|null>(null);
  const [soundOn,setSoundOn]=useState(false);
- const [soundProfile,setSoundProfile]=useState<SoundscapeProfile>(()=>{try{const saved=localStorage.getItem("studyflow-soundscape");return SOUNDSCAPES.some(item=>item.id===saved)?saved as SoundscapeProfile:"rain";}catch{return "rain";}});
- const [volume,setVolume]=useState(()=>{try{const saved=localStorage.getItem("studyflow-sound-volume");if(saved===null)return 0.24;const n=Number(saved);return Number.isFinite(n)?Math.min(0.7,Math.max(0,n)):0.24;}catch{return 0.24;}});
- const [audioError,setAudioError]=useState("");
  const [brainDumpOpen,setBrainDumpOpen]=useState(false);
  const [brainDraft,setBrainDraft]=useState("");
  const [brainSaving,setBrainSaving]=useState(false);
@@ -661,14 +656,6 @@ function FocusPage({focus,remaining,tasks,sessions,todaySeconds,todaySessionCoun
  function onMiniPointerUp(){const drag=miniDragRef.current;if(!drag)return;miniDragRef.current=null;const save=(key:string)=>(pos:{x:number;y:number})=>{try{localStorage.setItem(key,JSON.stringify(pos));}catch{}return pos;};if(drag.kind==="timer")setMiniTimerPos(save("studyflow-mini-timer-pos"));else setMiniTranslatorPos(save("studyflow-mini-translator-pos"));}
  useEffect(()=>{setSuggestedBreakMinutes(breakSuggestion?.minutes||5);},[breakSuggestion]);
  useEffect(()=>{setResumeDraft(task?.resume_point||"");setResumeError("");},[focus.taskId,task?.resume_point]);
- useEffect(()=>()=>{audioRef.current?.stop();audioRef.current=null;},[]);
- function startAmbience(profile=soundProfile){
-   try{audioRef.current?.stop();audioRef.current=createSoundscape(profile,volume);setAudioError("");setSoundOn(true);}
-   catch(error){setSoundOn(false);setAudioError(error instanceof Error?error.message:"Could not start the focus ambience.");}
- }
- function toggleAmbience(){if(soundOn){audioRef.current?.stop();audioRef.current=null;setSoundOn(false);return;}startAmbience();}
- function chooseAmbience(profile:SoundscapeProfile){setSoundProfile(profile);localStorage.setItem("studyflow-soundscape",profile);if(soundOn)startAmbience(profile);}
- function changeVolume(value:number){const next=Math.min(0.7,Math.max(0,value));setVolume(next);localStorage.setItem("studyflow-sound-volume",String(next));audioRef.current?.setVolume(next);}
  async function captureBrainDump(event:FormEvent<HTMLFormElement>){
    event.preventDefault();
    if(!brainDraft.trim()||brainSaving)return;
@@ -717,14 +704,7 @@ function FocusPage({focus,remaining,tasks,sessions,todaySeconds,todaySessionCoun
   {!minimalMode&&<div className="focus-reassurance"><ShieldIcon/> Your progress is saved locally when you finish the session.</div>}
   </section>
   <aside className="focus-side">
-   <section className="panel ambience-panel">
-    <div className="ambience-heading"><div><div className="eyebrow">SET THE ATMOSPHERE</div><h3>Ambient soundscapes</h3></div><div className={`ambience-status ${soundOn?"on":""}`}>{soundOn?"ON":"OFF"}</div></div>
-    <p className="ambience-copy">Original sounds generated on your device, including a gentle piano. No streaming or downloads needed.</p>
-    <div className="soundscape-grid">{SOUNDSCAPES.map(profile=><button key={profile.id} className={`soundscape-choice ${soundProfile===profile.id?"selected":""}`} onClick={()=>chooseAmbience(profile.id)}><span className={`soundscape-art ${profile.id}`}>{profile.id==="rain"?"☔":profile.id==="ocean"?"〰":profile.id==="forest"?"✳":profile.id==="piano"?"♬":profile.id==="fireplace"?"♨":profile.id==="wind"?"≋":profile.id==="night"?"☾":"♫"}</span><strong>{profile.label}</strong><small>{profile.subtitle}</small></button>)}</div>
-    <div className="ambience-controls"><button className={`ambience-toggle ${soundOn?"playing":""}`} onClick={toggleAmbience}>{soundOn?<><span>Ⅱ</span> Stop ambience</>:<><span>▶</span> Play ambience</>}</button><label className="volume-control"><span>Volume</span><input type="range" min="0" max="70" step="1" value={Math.round(volume*100)} onChange={e=>changeVolume(Number(e.target.value)/100)}/><strong>{Math.round(volume*100)}%</strong></label></div>
-    {audioError&&<div className="audio-error">{audioError}</div>}
-    <div className="audio-footnote"><Headphones size={13}/> Sound stops automatically when you leave Focus Room.</div>
-   </section>
+    <FocusAmbience onPlayingChange={setSoundOn}/>
    {!minimalMode&&<FocusTranslator/>}
    <div className="panel session-summary"><div className="eyebrow">TODAY'S FOCUS</div><h3>{formatDuration(Math.floor(todaySeconds/60))}</h3><span>Recorded focus time</span><div className="session-divider"/><div className="session-detail"><span>Sessions completed</span><strong>{todaySessionCount}</strong></div></div>
    <div className="panel recent-sessions"><div className="panel-heading"><div><div className="eyebrow">YOUR HISTORY</div><h3>Recent sessions</h3></div><Clock3 size={16}/></div>{recent.length?recent.map(s=><div className="recent-session-row" key={s.id}><div className="session-bullet"><Check size={13}/></div><div><strong>{s.task_title||s.mode}</strong><span>{formatTime(s.started_at)} · {s.subject_name||"Focus"}</span></div><small>{formatDuration(Math.round(s.elapsed_seconds/60))}</small></div>):<div className="compact-empty">Your completed sessions will show here.</div>}</div>
@@ -792,6 +772,7 @@ function SettingsPage({settings,onUpdate,onDemo,onExport,onImport}:{settings:Set
  return <><PageHeading eyebrow="MAKE STUDYFLOW YOURS" title="Settings" description="Set a study rhythm that fits your real life."/><div className="settings-layout"><section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><Target size={18}/></div><div><h2>Study preferences</h2><p>These values guide your automatic study plans.</p></div></div><div className="settings-row"><div><strong>Daily focus goal</strong><span>Your target for recorded study time.</span></div><select value={settings.daily_goal_minutes} onChange={e=>onUpdate("daily_goal_minutes",e.target.value)}><option value="60">1 hour</option><option value="120">2 hours</option><option value="180">3 hours</option><option value="240">4 hours</option><option value="300">5 hours</option><option value="360">6 hours</option></select></div><div className="settings-row"><div><strong>Preferred focus session</strong><span>How long a typical study block should be.</span></div><select value={settings.preferred_session_minutes} onChange={e=>onUpdate("preferred_session_minutes",e.target.value)}><option value="25">25 minutes</option><option value="40">40 minutes</option><option value="45">45 minutes</option><option value="50">50 minutes</option><option value="60">60 minutes</option></select></div><div className="settings-row"><div><strong>Short break</strong><span>Recovery time between focus blocks.</span></div><select value={settings.short_break_minutes} onChange={e=>onUpdate("short_break_minutes",e.target.value)}><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option></select></div><div className="settings-row"><div><strong>Long break</strong><span>Longer recovery after several sessions.</span></div><select value={settings.long_break_minutes} onChange={e=>onUpdate("long_break_minutes",e.target.value)}><option value="15">15 minutes</option><option value="20">20 minutes</option><option value="30">30 minutes</option></select></div></section>
  <section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><CalendarDays size={18}/></div><div><h2>Available study hours</h2><p>The scheduler will only place sessions inside this window.</p></div></div><div className="settings-row"><div><strong>Start time</strong><span>Your usual earliest study time.</span></div><input type="time" value={settings.availability_start} onChange={e=>onUpdate("availability_start",e.target.value)}/></div><div className="settings-row"><div><strong>End time</strong><span>Your usual latest study time.</span></div><input type="time" value={settings.availability_end} onChange={e=>onUpdate("availability_end",e.target.value)}/></div><div className="settings-row days-setting"><div><strong>Available days</strong><span>Choose the days the planner can use.</span></div><div className="day-toggles">{["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map((day,i)=><button key={day} className={settings.available_days.includes(i)?"selected":""} onClick={()=>{const next=settings.available_days.includes(i)?settings.available_days.filter(x=>x!==i):[...settings.available_days,i].sort();onUpdate("available_days",JSON.stringify(next));}}>{day}</button>)}</div></div></section>
  <section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><Moon size={18}/></div><div><h2>Appearance</h2><p>Choose a comfortable look for your workspace.</p></div></div><div className="theme-choice"><button className={settings.theme==="dark"?"selected":""} onClick={()=>onUpdate("theme","dark")}><Moon size={18}/><strong>Dark</strong><span>Soft contrast for evening study.</span></button><button className={settings.theme==="light"?"selected":""} onClick={()=>onUpdate("theme","light")}><Sun size={18}/><strong>Light</strong><span>Bright and clear during the day.</span></button></div></section>
+ <MyMusicSettings/>
  <section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><Download size={18}/></div><div><h2>Workspace data</h2><p>Your records are stored locally in SQLite on this device.</p></div></div><div className="settings-row"><div><strong>Back up your workspace</strong><span>Export subjects, tasks, exams, sessions, and preferences to a portable JSON file.</span></div><button className="button secondary small" onClick={onExport}><Download size={14}/> Export backup</button></div><div className="settings-row"><div><strong>Restore a backup</strong><span>Restore a previous StudyFlow backup. This replaces the current workspace.</span></div><label className="button secondary small">Import backup<input type="file" accept="application/json,.json" hidden onChange={e=>{const file=e.target.files?.[0];if(file)onImport(file);e.currentTarget.value="";}}/></label></div><div className="settings-row"><div><strong>Explore sample data</strong><span>Add sample subjects and tasks to understand the workflow. Only works when the workspace is empty.</span></div><button className="button secondary small" onClick={onDemo}>Load sample data</button></div><div className="privacy-note"><ShieldIcon/> No account is required. Core planning and focus features work offline.</div></section></div></>;
 }
 
