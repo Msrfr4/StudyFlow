@@ -7,6 +7,10 @@
 - Requests time out (60s chat / 30s translate) with a Cancel button, offline failures show a friendly message, and only the most recent conversation slice (20 messages / ~24k characters) is sent to bound cost and latency; the full conversation stays visible locally.
 - AI replies render a safe Markdown subset (code blocks, lists, bold, inline code) as React elements — model output is never injected as HTML. Streaming was not added; replies arrive whole.
 - Core features remain fully offline; without a key or connection the AI surfaces show an error and nothing else is affected.
+## Unreleased — Focus Complete & Auto-Restart
+
+- When a timed Focus session reaches zero, **Finish session** is now the primary button and the dead Resume button no longer appears in the completed state. Save stopping point, Brain Dump, and discard (with its confirmation) are unchanged.
+- Added an **Auto-restart session** toggle in the Focus Room (off by default, remembered on the device). When on, a completed Pomodoro/Deep session is saved and credited exactly once through the existing idempotent save path, the completion sound still plays, and a fresh session with the same task/mode/duration and a new session ID starts immediately. If saving fails, nothing restarts and the completed session stays for manual retry. Flowtime and breaks never auto-restart.
 
 ## Unreleased — Focus Data Integrity
 

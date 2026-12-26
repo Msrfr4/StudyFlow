@@ -843,3 +843,12 @@ button{transition:transform .16s ease,background .18s ease,border-color .18s eas
 .ai-markdown pre{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px;overflow:auto;margin:0 0 8px}
 .ai-markdown code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}
 .ai-message .ai-markdown strong{display:inline;margin:0}
+.focus-auto-restart{display:flex;align-items:center;justify-content:space-between;gap:16px;width:min(420px,100%);margin-top:16px;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2);cursor:pointer;position:relative;z-index:1;text-align:left}
+.focus-auto-restart strong{display:block;font-size:11px;color:var(--text)}
+.focus-auto-restart small{display:block;margin-top:3px;font-size:9px;line-height:1.5;color:var(--muted)}
+.focus-auto-restart-switch{flex:0 0 auto;width:46px;height:26px;border-radius:999px;border:1px solid var(--border);background:var(--surface-3);padding:2px;cursor:pointer;transition:background .18s}
+.focus-auto-restart-switch span{display:block;width:20px;height:20px;border-radius:50%;background:var(--muted);transition:transform .18s,background .18s}
+.focus-auto-restart-switch.on{background:var(--mint-soft);border-color:rgba(139,215,181,.4)}
+.focus-auto-restart-switch.on span{transform:translateX(20px);background:var(--mint)}
+@media(max-width:700px){.focus-auto-restart-switch{width:52px;height:30px}.focus-auto-restart-switch span{width:24px;height:24px}.focus-auto-restart-switch.on span{transform:translateX(22px)}}
+@media(prefers-reduced-motion:reduce){.focus-auto-restart-switch,.focus-auto-restart-switch span{transition:none}}

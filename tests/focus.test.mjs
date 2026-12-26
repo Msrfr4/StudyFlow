@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkpointFocusState, elapsedFocusSeconds, ensureFocusSessionId, hasPausedFocusSession, pausedFocusReplacementConfirmation, recoverFocusState } from "../src/engine/focus.js";
+import { buildAutoRestartedFocusState, checkpointFocusState, elapsedFocusSeconds, ensureFocusSessionId, focusPrimaryAction, hasPausedFocusSession, isFocusSessionComplete, pausedFocusReplacementConfirmation, recoverFocusState, shouldAutoRestartFocus } from "../src/engine/focus.js";
 
 const base = { taskId: "task-1", mode: "pomodoro", targetSeconds: 1500, elapsedSeconds: 120, running: true, startedAt: 100_000, firstStartedAt: 90_000, sessionId: "session-1" };
 
@@ -161,4 +161,53 @@ test("running session is not paused but overwriting it still asks first", () => 
 test("sub-minute paused session reports seconds", () => {
   const paused = { ...base, elapsedSeconds: 45, running: false, startedAt: null };
   assert.match(pausedFocusReplacementConfirmation(paused, "Discarding this session"), /45 sec recorded/);
+});
+
+// --- Session-complete primary action + auto-restart toggle ---
+
+test("completed timed session makes Finish the primary action, never Resume", () => {
+  const complete = { ...base, elapsedSeconds: 1500, running: false, startedAt: null };
+  assert.equal(isFocusSessionComplete(complete), true);
+  assert.equal(focusPrimaryAction(complete), "finish");
+  assert.equal(focusPrimaryAction({ ...complete, mode: "deep", targetSeconds: 3000, elapsedSeconds: 3000 }), "finish");
+  assert.equal(focusPrimaryAction({ ...complete, mode: "short", targetSeconds: 300, elapsedSeconds: 300 }), "finish");
+});
+
+test("primary action follows running/paused/idle states before completion", () => {
+  assert.equal(focusPrimaryAction(base), "pause");
+  assert.equal(focusPrimaryAction({ ...base, running: false, startedAt: null }), "resume");
+  assert.equal(focusPrimaryAction({ ...base, elapsedSeconds: 0, running: false, startedAt: null }), "start");
+  assert.equal(isFocusSessionComplete({ ...base, elapsedSeconds: 1499, running: false }), false);
+});
+
+test("flowtime is never complete and never auto-restarts", () => {
+  const flow = { ...base, mode: "flowtime", targetSeconds: 0, elapsedSeconds: 7200, running: false, startedAt: null };
+  assert.equal(isFocusSessionComplete(flow), false);
+  assert.equal(focusPrimaryAction(flow), "resume");
+  assert.equal(shouldAutoRestartFocus(flow, true), false);
+});
+
+test("auto-restart only when enabled, timed study mode, and target reached", () => {
+  const complete = { ...base, elapsedSeconds: 1500, running: false, startedAt: null };
+  assert.equal(shouldAutoRestartFocus(complete, true), true);
+  assert.equal(shouldAutoRestartFocus({ ...complete, mode: "deep" }, true), true);
+  assert.equal(shouldAutoRestartFocus(complete, false), false);
+  assert.equal(shouldAutoRestartFocus({ ...complete, elapsedSeconds: 1499 }, true), false);
+  assert.equal(shouldAutoRestartFocus({ ...complete, mode: "short", targetSeconds: 300, elapsedSeconds: 300 }, true), false);
+  assert.equal(shouldAutoRestartFocus({ ...complete, mode: "long", targetSeconds: 900, elapsedSeconds: 900 }, true), false);
+});
+
+test("auto-restarted session keeps task/mode/duration, runs immediately, new id", () => {
+  const complete = { ...base, elapsedSeconds: 1500, running: false, startedAt: null };
+  const next = buildAutoRestartedFocusState(complete, { now: 2_000_000, sessionId: "session-2" });
+  assert.equal(next.taskId, "task-1");
+  assert.equal(next.mode, "pomodoro");
+  assert.equal(next.targetSeconds, 1500);
+  assert.equal(next.elapsedSeconds, 0);
+  assert.equal(next.running, true);
+  assert.equal(next.startedAt, 2_000_000);
+  assert.equal(next.firstStartedAt, 2_000_000);
+  assert.notEqual(next.sessionId, complete.sessionId);
+  assert.equal(isFocusSessionComplete(next), false);
+  assert.equal(focusPrimaryAction(next), "pause");
 });
