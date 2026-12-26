@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — PR #24 second audit + Android first-run tour
+
+- Android first-run tutorial: an 8-step swipeable tour (Welcome, Focus Room/timer, Planner/Tasks, AI chat/translator + Gemini key in Settings, Statistics, Ambience/My music, Mini widgets, Done) shown once on Android only, skippable, replayable from More → App tour. Desktop unchanged.
+- Scheduler/planner fixes: virtual exam-prep topics no longer re-scheduled every day of a week plan (300 min became 1,260), missed virtual prep now triggers replan, tasks due earlier today schedule instead of dropping, past-exam prep and completed/cancelled tasks excluded, today plans clip to now, negative breaks sanitized, future start_at respected, week endDate inclusive, lecture HH:MM:SS busy blocks parse.
+- Timer: corrupt persisted focus state is normalized instead of propagating NaN.
+- DB: failed Database.load no longer poisons the cache, listBlocks 200 cap removed, Brain Dump convert retry is idempotent, numeric CRUD sanitized, invalid availability window falls back to defaults.
+- Backup: non-numeric values in numeric columns rejected pre-restore; Rust settings validation mirrors frontend.
+- Rust: plan apply no longer deletes completed/running generated blocks; replace-apply aborts if a previewed block became locked/completed/running; focus save rejects garbage/backwards timestamps.
+- Stats insights degrade gracefully on invalid input; consistent-weekday dedupes days.
+
 ## Unreleased — PR #24 audit fixes (data safety, mini-window security, mobile UI)
 
 - Database close→Rust→reopen operations (focus save, plan apply, backup restore) and backup export now run on one serialized queue, so concurrent calls wait instead of closing the connection under each other; Rust restore/apply connections set a busy timeout. Restoring a backup clears any locally persisted in-progress focus session instead of resurrecting it against the restored data, and a post-restore refresh/reopen hiccup is no longer reported as a failed restore.

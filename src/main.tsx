@@ -4,6 +4,7 @@ import App from "./App";
 import { MiniTimerWindow, MiniTranslatorWindow } from "./features/MiniWindows";
 import "./styles/app.css";
 import "./styles/mobile.css";
+import "./styles/app-tour.css";
 import { STUDYFLOW_LOGO } from "./assets/logo";
 
 const favicon = document.createElement("link");

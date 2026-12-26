@@ -56,7 +56,9 @@ function sanitizeSettingValue(key, value) {
   if (key === "theme") return text === "dark" || text === "light" ? text : fallback;
   if (NUMERIC_SETTINGS.includes(key)) {
     const number = Number(text);
-    return Number.isFinite(number) && number > 0 && number <= 24 * 60 ? String(number) : fallback;
+    // Whole minutes only: every settings control writes integers, and a
+    // fractional value would produce fractional-minute plan blocks.
+    return Number.isInteger(number) && number > 0 && number <= 24 * 60 ? String(number) : fallback;
   }
   if (key === "available_days") {
     try {
@@ -87,7 +89,57 @@ export function sanitizeBackupSettings(rows) {
   if (!byKey.has("onboarding_complete")) {
     byKey.set("onboarding_complete", { key: "onboarding_complete", value: SETTINGS_DEFAULTS.onboarding_complete });
   }
+  // The availability window is a pair: individually valid clocks with
+  // start >= end (including against the default for a missing side)
+  // would leave the planner with no usable window at all. Repair the
+  // pair to the migration defaults instead of restoring a dead planner.
+  const start = byKey.get("availability_start")?.value ?? SETTINGS_DEFAULTS.availability_start;
+  const end = byKey.get("availability_end")?.value ?? SETTINGS_DEFAULTS.availability_end;
+  if (!(start < end)) {
+    byKey.set("availability_start", { ...(byKey.get("availability_start") || { key: "availability_start" }), value: SETTINGS_DEFAULTS.availability_start });
+    byKey.set("availability_end", { ...(byKey.get("availability_end") || { key: "availability_end" }), value: SETTINGS_DEFAULTS.availability_end });
+  }
   return [...byKey.values()];
+}
+
+// Columns the app does arithmetic on. SQLite type affinity would happily
+// store text like "abc" in an INTEGER column, after which the scheduler
+// and statistics silently treat the row as zero/unschedulable. A backup
+// row carrying a non-numeric value in one of these columns is corrupt
+// and must be rejected before anything is committed. Numeric strings
+// and booleans are accepted: affinity/Rust convert them losslessly.
+export const BACKUP_NUMERIC_COLUMNS = {
+  subjects: ["archived"],
+  tasks: ["estimate_minutes", "actual_minutes", "locked"],
+  subtasks: ["completed", "sort_order"],
+  lectures: ["weekday"],
+  exams: ["difficulty", "importance", "preparation_minutes"],
+  exam_topics: ["estimate_minutes", "difficulty", "importance", "completed"],
+  calendar_events: ["locked"],
+  planned_blocks: ["locked"],
+  focus_sessions: ["target_minutes", "elapsed_seconds"],
+  habits: ["target_per_week", "active"],
+  habit_logs: ["completed"],
+};
+
+function assertNumericColumns(tables) {
+  for (const [table, columns] of Object.entries(BACKUP_NUMERIC_COLUMNS)) {
+    const rows = tables[table];
+    if (!Array.isArray(rows)) continue;
+    rows.forEach((row, index) => {
+      for (const column of columns) {
+        if (!Object.hasOwn(row, column)) continue;
+        const value = row[column];
+        if (value === null || typeof value === "boolean") continue;
+        const number = typeof value === "number" ? value
+          : typeof value === "string" && value.trim() !== "" ? Number(value)
+          : NaN;
+        if (!Number.isFinite(number)) {
+          throw new Error(`Backup table ${table} row ${index} has a non-numeric ${column} value. The backup may be corrupt.`);
+        }
+      }
+    });
+  }
 }
 
 export function prepareWorkspaceBackupForRestore(backup) {
@@ -134,6 +186,7 @@ export function prepareWorkspaceBackupForRestore(backup) {
     if (Array.isArray(rows)) assertTableRows(table, rows);
   }
 
+  assertNumericColumns(tables);
   tables.settings = sanitizeBackupSettings(tables.settings);
 
   return { ...backup, tables };

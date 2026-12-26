@@ -26,7 +26,8 @@ function isRunning(block, now) {
 }
 
 function workKey(item) {
-  return item.exam_topic_id ? "topic:" + item.exam_topic_id : item.task_id ? "task:" + item.task_id : null;
+  const topicId = item.exam_topic_id || item.virtual_exam_topic_id;
+  return topicId ? "topic:" + topicId : item.task_id ? "task:" + item.task_id : null;
 }
 
 function titleForTask(task) {
@@ -75,6 +76,24 @@ export function buildMissedWorkReplan({
     block.block_type === "study" && isActive(block) &&
     validTime(block.ends_at) !== null && validTime(block.starts_at) !== null
   );
+  // Virtual general-preparation topics (exams without chapters) have no
+  // database row, so their generated blocks carry no exam_topic_id. The
+  // only identity a saved block has is its generated title + subject;
+  // match on that, and only when exactly one virtual topic fits, so an
+  // ambiguous title can never steal another exam's block.
+  const virtualTopics = examTopics.filter(topic => topic.virtual && !topic.completed);
+  const matchVirtualTopic = block => {
+    if (!block || block.task_id || block.exam_topic_id || block.source !== "generated") return null;
+    const candidates = virtualTopics.filter(topic =>
+      titleForTopic(topic) === block.title &&
+      (topic.subject_id || null) === (block.subject_id || null));
+    return candidates.length === 1 ? candidates[0] : null;
+  };
+  const blockWorkKey = block => workKey(block) || (() => {
+    const topic = matchVirtualTopic(block);
+    return topic ? "topic:" + topic.id : null;
+  })();
+
   const missedTaskReasons = new Map();
   const missedTopicReasons = new Map();
 
@@ -97,7 +116,8 @@ export function buildMissedWorkReplan({
     const examTime = topic.exam_starts_at ? validTime(topic.exam_starts_at) : null;
     if (examTime !== null && examTime <= currentNow.getTime()) continue;
     const missedBlock = activeStudyBlocks.some(block =>
-      block.exam_topic_id === topic.id && validTime(block.ends_at) < currentNow.getTime()
+      (block.exam_topic_id === topic.id || matchVirtualTopic(block)?.id === topic.id) &&
+      validTime(block.ends_at) < currentNow.getTime()
     );
     if (missedBlock) missedTopicReasons.set(topic.id, "A planned study session was missed");
   }
@@ -113,6 +133,8 @@ export function buildMissedWorkReplan({
   for (const block of generatedStudyBlocksInRange) {
     if (block.task_id) taskIds.add(block.task_id);
     if (block.exam_topic_id) topicIds.add(block.exam_topic_id);
+    const virtualTopic = matchVirtualTopic(block);
+    if (virtualTopic) topicIds.add(virtualTopic.id);
   }
 
   const missedWork = [
@@ -166,10 +188,11 @@ export function buildMissedWorkReplan({
   const replaceableGeneratedBlocks = generatedStudyBlocksInRange.filter(block =>
     !isRunning(block, currentNow) && (
       (block.task_id && candidateTaskIds.has(block.task_id)) ||
-      (block.exam_topic_id && candidateTopicIds.has(block.exam_topic_id))
+      (block.exam_topic_id && candidateTopicIds.has(block.exam_topic_id)) ||
+      (matchVirtualTopic(block) && candidateTopicIds.has(matchVirtualTopic(block).id))
     )
   );
-  const replaceableKeys = new Set(replaceableGeneratedBlocks.map(workKey).filter(Boolean));
+  const replaceableKeys = new Set(replaceableGeneratedBlocks.map(blockWorkKey).filter(Boolean));
   const replaceableBreakEndTimes = new Set(replaceableGeneratedBlocks.map(block => validTime(block.ends_at)).filter(value => value !== null));
   const generatedBreakBlocks = existingBlocks.filter(block => {
     if (block.source !== "generated" || Number(block.locked) === 1 ||
@@ -187,7 +210,7 @@ export function buildMissedWorkReplan({
     const running = isRunning(block, currentNow);
     const unrelatedGeneratedStudy = block.source === "generated" &&
       block.block_type === "study" && isActive(block) && inRange(block) &&
-      !replaceableKeys.has(workKey(block));
+      !replaceableKeys.has(blockWorkKey(block));
     const protectedGeneratedStudy = block.source === "generated" &&
       block.block_type === "study" && isActive(block) && inRange(block) &&
       block.status !== "planned";
@@ -238,7 +261,7 @@ export function buildMissedWorkReplan({
   const studyProposals = safeProposals.filter(block => block.block_type === "study");
   const usedProposalIndexes = new Set();
   const changes = replaceableGeneratedBlocks.map(block => {
-    const key = workKey(block);
+    const key = blockWorkKey(block);
     const options = studyProposals
       .map((proposal, index) => ({ proposal, index }))
       .filter(item => workKey(item.proposal) === key && !usedProposalIndexes.has(item.index));
@@ -270,8 +293,8 @@ export function buildMissedWorkReplan({
     if (!key) return [];
     const missed = missedByKey.get(key);
     return [{
-      id: proposal.task_id || proposal.exam_topic_id || key,
-      kind: proposal.exam_topic_id ? "exam_topic" : "task",
+      id: proposal.task_id || proposal.exam_topic_id || proposal.virtual_exam_topic_id || key,
+      kind: proposal.exam_topic_id || proposal.virtual_exam_topic_id ? "exam_topic" : "task",
       title: proposal.title,
       reason: missed?.reason || "Additional session for remaining estimated work",
       startsAt: proposal.starts_at,

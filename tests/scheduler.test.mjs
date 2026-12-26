@@ -149,3 +149,104 @@ test("weekly planner excludes days outside availability and preserves manual bus
   assert.equal(result.dailySummaries[1].plannedMinutes, 0);
   assert.ok(result.proposals.every(block => !block.starts_at.startsWith("2026-12-25")));
 });
+
+// --- Audit regressions (part A) ---
+
+const weekSettings = { available_days: [0,1,2,3,4,5,6], availability_start: "16:00", availability_end: "22:00", preferred_session_minutes: 45, short_break_minutes: 10, daily_goal_minutes: 180 };
+
+test("weekly planner schedules a virtual general-preparation topic once, not once per day", async () => {
+  const { generateStudyWeek } = await import("../src/engine/scheduler.js");
+  const result = generateStudyWeek({
+    startDate: day, days: 7, tasks: [],
+    examTopics: [{ id: "exam-prep-exam-9", exam_id: "exam-9", exam_title: "AI final", exam_starts_at: "2027-01-05T09:00:00.000Z", title: "General preparation", estimate_minutes: 300, difficulty: 4, importance: 4, completed: 0, virtual: true }],
+    settings: weekSettings, lectures: [], existingBlocks: [],
+  });
+  assert.equal(result.plannedMinutes, 300);
+  assert.equal(result.unscheduledMinutes, 0);
+  assert.equal(result.endDate, "2026-12-30"); // inclusive last day
+  const study = result.proposals.filter(block => block.block_type === "study");
+  assert.ok(study.every(block => block.exam_topic_id === null && block.virtual_exam_topic_id === "exam-prep-exam-9"));
+});
+
+test("a task due earlier today remains schedulable late, like one due yesterday", () => {
+  const result = generateStudyPlan({
+    date: day,
+    tasks: [{ id: "due-9am", title: "Due this morning", status: "not_started", priority: "high", estimate_minutes: 45, due_at: new Date(`${day}T09:00:00`).toISOString() }],
+    availability: [{ start: "16:00", end: "19:00" }],
+  });
+  assert.equal(result.plannedMinutes, 45);
+  assert.equal(result.unscheduledMinutes, 0);
+});
+
+test("preparation for an exam on an earlier day is never scheduled or reported unscheduled", async () => {
+  const pastTopic = { id: "past-topic", exam_id: "past-exam", exam_title: "Old final", exam_starts_at: "2026-12-20T09:00:00.000Z", title: "Chapter", estimate_minutes: 60, completed: 0 };
+  const single = generateStudyPlan({ date: day, tasks: [], examTopics: [pastTopic], availability: [{ start: "16:00", end: "19:00" }] });
+  assert.equal(single.plannedMinutes, 0);
+  const { generateStudyWeek } = await import("../src/engine/scheduler.js");
+  const week = generateStudyWeek({
+    startDate: day, days: 7,
+    tasks: [{ id: "done", title: "Done", status: "completed", estimate_minutes: 90, actual_minutes: 0 }],
+    examTopics: [pastTopic], settings: weekSettings, lectures: [], existingBlocks: [],
+  });
+  assert.equal(week.plannedMinutes, 0);
+  assert.equal(week.unscheduledMinutes, 0);
+  assert.deepEqual(week.remainingTasks, []);
+});
+
+test("a task starting on a later day is not scheduled before its start", async () => {
+  const future = { id: "future-start", title: "Starts Friday", status: "not_started", estimate_minutes: 45, start_at: new Date("2026-12-26T09:00:00").toISOString() };
+  const single = generateStudyPlan({ date: day, tasks: [future], availability: [{ start: "16:00", end: "19:00" }] });
+  assert.equal(single.plannedMinutes, 0);
+  const { generateStudyWeek } = await import("../src/engine/scheduler.js");
+  const week = generateStudyWeek({ startDate: day, days: 7, tasks: [future], examTopics: [], settings: weekSettings, lectures: [], existingBlocks: [] });
+  assert.equal(week.plannedMinutes, 45);
+  const study = week.proposals.filter(block => block.block_type === "study");
+  assert.ok(study.every(block => block.starts_at >= new Date("2026-12-26T00:00:00").toISOString()));
+});
+
+test("corrupt session/break lengths never produce overlapping or backwards blocks", () => {
+  const result = generateStudyPlan({
+    date: day,
+    tasks: [{ id: "huge", title: "Huge", status: "not_started", priority: "critical", estimate_minutes: 500 }],
+    availability: [{ start: "16:00", end: "22:00" }],
+    sessionMinutes: 45, breakMinutes: -30, maxDailyMinutes: 500,
+  });
+  let previousEnd = 0;
+  for (const block of result.proposals) {
+    const start = new Date(block.starts_at).getTime();
+    const end = new Date(block.ends_at).getTime();
+    assert.ok(end > start, `${block.block_type} must end after it starts`);
+    assert.ok(start >= previousEnd, "blocks must not overlap");
+    previousEnd = end;
+  }
+});
+
+test("planning for today never proposes a time that has already passed", () => {
+  const result = generateStudyPlan({
+    date: day,
+    tasks: [{ id: "today-task", title: "Today", status: "not_started", estimate_minutes: 45 }],
+    availability: [{ start: "16:00", end: "22:00" }],
+    now: new Date(`${day}T18:30:20`),
+  });
+  assert.ok(result.proposals.length > 0);
+  for (const block of result.proposals) {
+    assert.ok(new Date(block.starts_at) >= new Date(`${day}T18:31:00`));
+  }
+});
+
+test("a tiny remainder that fits before today's deadline still schedules", () => {
+  const result = generateStudyPlan({
+    date: day,
+    tasks: [{ id: "tiny", title: "Tiny remainder", status: "not_started", estimate_minutes: 10, due_at: new Date(`${day}T16:15:00`).toISOString() }],
+    availability: [{ start: "16:00", end: "19:00" }],
+  });
+  assert.equal(result.plannedMinutes, 10);
+});
+
+test("lecture times stored with seconds still block the planner", async () => {
+  const { buildAvailability } = await import("../src/engine/scheduler.js");
+  // 2026-12-24 is a Thursday (weekday 4).
+  const { busyBlocks } = buildAvailability(day, { available_days: [4], availability_start: "16:00", availability_end: "22:00" },
+    [{ weekday: 4, start_time: "17:00:00", end_time: "18:00:00" }], []);
+  assert.deepEqual(busyBlocks, [{ starts_at: `${day}T17:00:00`, ends_at: `${day}T18:00:00` }]);
+});

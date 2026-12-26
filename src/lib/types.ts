@@ -55,7 +55,7 @@ export interface Settings {
 }
 export interface ScheduleProposal {
   id: string; title: string; block_type: "study" | "break";
-  task_id: string | null; exam_topic_id?: string | null; subject_id: string | null; starts_at: string;
+  task_id: string | null; exam_topic_id?: string | null; virtual_exam_topic_id?: string | null; subject_id: string | null; starts_at: string;
   ends_at: string; locked: number; source: "generated";
 }
 

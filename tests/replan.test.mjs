@@ -315,3 +315,30 @@ test("no task or plan data produces a calm empty state", () => {
   assert.equal(result.proposals.length, 0);
   assert.deepEqual(result.replaceBlockIds, []);
 });
+
+test("a missed virtual general-preparation block is replanned, not ignored", () => {
+  const result = buildMissedWorkReplan({
+    now: localTime(day, 18),
+    horizonDays: 7,
+    tasks: [],
+    examTopics: [{
+      id: "exam-prep-exam-1", exam_id: "exam-1", exam_title: "AI final",
+      exam_starts_at: "2026-12-28T09:00:00.000Z", title: "General preparation",
+      estimate_minutes: 90, difficulty: 4, importance: 4, completed: 0,
+      virtual: true, subject_id: "s1",
+    }],
+    settings: { ...settings, availability_end: "22:00", daily_goal_minutes: 180 },
+    existingBlocks: [block({
+      id: "virtual-block", title: "AI final: General preparation",
+      task_id: null, exam_topic_id: null, subject_id: "s1",
+      starts_at: day + "T16:00:00", ends_at: day + "T16:45:00",
+    })],
+  });
+  assert.equal(result.status, "ready");
+  assert.equal(result.missedWork.length, 1);
+  assert.equal(result.missedWork[0].id, "exam-prep-exam-1");
+  assert.ok(result.replaceBlockIds.includes("virtual-block"));
+  const study = result.proposals.filter(item => item.block_type === "study");
+  assert.equal(study.reduce((sum, item) => sum + (new Date(item.ends_at) - new Date(item.starts_at)) / 60000, 0), 90);
+  assert.ok(study.every(item => item.exam_topic_id === null && item.virtual_exam_topic_id === "exam-prep-exam-1"));
+});

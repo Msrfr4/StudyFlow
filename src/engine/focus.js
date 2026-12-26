@@ -3,15 +3,27 @@
  * Checkpoints keep the recoverable duration current without counting long gaps
  * that may have been caused by Windows sleep or the application being closed.
  */
+// Persisted focus state comes from localStorage, so every numeric field
+// is treated as untrusted: a corrupt value must degrade to 0 / a sane
+// target, never propagate NaN into the timer display or a saved session.
+function safeSeconds(value) {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? Math.floor(number) : 0;
+}
+function safeTargetSeconds(state) {
+  const number = Number(state?.targetSeconds);
+  return Number.isFinite(number) && number > 0 ? Math.floor(number) : 25 * 60;
+}
+
 export function elapsedFocusSeconds(state, now = Date.now()) {
-  const base = Math.max(0, Number(state.elapsedSeconds || 0));
-  const live = state.running && Number.isFinite(state.startedAt)
+  if (!state || typeof state !== "object") return 0;
+  const base = safeSeconds(state.elapsedSeconds);
+  const live = state.running && Number.isFinite(state.startedAt) && Number.isFinite(now)
     ? Math.max(0, Math.floor((now - state.startedAt) / 1000))
     : 0;
   const elapsed = base + live;
   if (state.mode === "flowtime") return elapsed;
-  const target = Math.max(1, Number(state.targetSeconds || 1));
-  return Math.min(target, elapsed);
+  return Math.min(safeTargetSeconds(state), elapsed);
 }
 
 /**
@@ -26,8 +38,8 @@ export function elapsedFocusSeconds(state, now = Date.now()) {
 export function ensureFocusSessionId(state, generate) {
   if (!state || typeof state !== "object") return state;
   if (typeof state.sessionId === "string" && state.sessionId) return state;
-  const begun = Math.max(0, Number(state.elapsedSeconds || 0)) > 0
-    || Number.isFinite(state.firstStartedAt);
+  const begun = safeSeconds(state.elapsedSeconds) > 0
+    || (Number.isFinite(state.firstStartedAt) && state.firstStartedAt > 0);
   return { ...state, sessionId: begun ? generate() : null };
 }
 
@@ -40,20 +52,56 @@ export function checkpointFocusState(state, now = Date.now()) {
   };
 }
 
-export function recoverFocusState(state, now = Date.now(), maxTrustedGapSeconds = 120) {
-  if (!state || typeof state !== "object") return null;
-  if (!state.running) return state;
+const FOCUS_MODES = ["pomodoro", "deep", "flowtime", "short", "long"];
 
-  const lastCheckpoint = Number.isFinite(state.startedAt) ? state.startedAt : now;
-  const gapSeconds = Math.max(0, Math.floor((now - lastCheckpoint) / 1000));
-  const canTrustGap = gapSeconds <= maxTrustedGapSeconds;
-  const recoveredBase = Math.max(0, Number(state.elapsedSeconds || 0)) + (canTrustGap ? gapSeconds : 0);
-  const recoveredElapsed = state.mode === "flowtime"
-    ? recoveredBase
-    : Math.min(Math.max(1, Number(state.targetSeconds || 1)), recoveredBase);
-
+/**
+ * Normalise a persisted focus state to a shape the timer can always
+ * render and finish: known mode, finite non-negative elapsed, a usable
+ * target (0 only for Flowtime), string task/session ids, and timestamps
+ * that are either finite or null. Valid states pass through with their
+ * values unchanged (a paused elapsed beyond a shortened target is real
+ * recorded time and is preserved); only corrupt fields are repaired.
+ * Returns null for anything that is not a plain state object.
+ */
+export function normalizeFocusState(state) {
+  if (!state || typeof state !== "object" || Array.isArray(state)) return null;
+  const mode = FOCUS_MODES.includes(state.mode) ? state.mode : "pomodoro";
+  const timestamp = value => (Number.isFinite(value) && value > 0 ? value : null);
   return {
     ...state,
+    taskId: typeof state.taskId === "string" ? state.taskId : "",
+    mode,
+    targetSeconds: mode === "flowtime" ? safeSeconds(state.targetSeconds) : safeTargetSeconds(state),
+    elapsedSeconds: safeSeconds(state.elapsedSeconds),
+    running: state.running === true && timestamp(state.startedAt) !== null,
+    startedAt: timestamp(state.startedAt),
+    firstStartedAt: timestamp(state.firstStartedAt),
+    sessionId: typeof state.sessionId === "string" && state.sessionId ? state.sessionId : null,
+  };
+}
+
+export function recoverFocusState(state, now = Date.now(), maxTrustedGapSeconds = 120) {
+  const normalized = normalizeFocusState(state);
+  if (!normalized) return null;
+  if (!normalized.running) {
+    // A state that claimed to be running but had no usable start
+    // timestamp is an interrupted session, not a clean pause.
+    if (state.running === true) {
+      return { ...normalized, needsRecovery: true, recoveryGapSeconds: 0 };
+    }
+    return normalized;
+  }
+
+  const gapSeconds = Math.max(0, Math.floor((now - normalized.startedAt) / 1000));
+  const trustedGap = Number.isFinite(maxTrustedGapSeconds) ? Math.max(0, maxTrustedGapSeconds) : 120;
+  const canTrustGap = gapSeconds <= trustedGap;
+  const recoveredBase = normalized.elapsedSeconds + (canTrustGap ? gapSeconds : 0);
+  const recoveredElapsed = normalized.mode === "flowtime"
+    ? recoveredBase
+    : Math.min(normalized.targetSeconds, recoveredBase);
+
+  return {
+    ...normalized,
     elapsedSeconds: recoveredElapsed,
     running: false,
     startedAt: null,
@@ -73,7 +121,7 @@ export function recoverFocusState(state, now = Date.now(), maxTrustedGapSeconds 
  */
 export function hasPausedFocusSession(state) {
   if (!state || typeof state !== "object") return false;
-  return !state.running && Math.max(0, Number(state.elapsedSeconds || 0)) > 0;
+  return !state.running && safeSeconds(state.elapsedSeconds) > 0;
 }
 
 /**
@@ -85,7 +133,7 @@ export function hasPausedFocusSession(state) {
  */
 export function pausedFocusReplacementConfirmation(state, action) {
   if (!state || typeof state !== "object") return null;
-  const elapsed = Math.max(0, Math.floor(Number(state.elapsedSeconds || 0)));
+  const elapsed = safeSeconds(state.elapsedSeconds);
   if (elapsed <= 0) return null;
   const minutes = Math.floor(elapsed / 60);
   const seconds = elapsed % 60;
@@ -113,7 +161,7 @@ export function focusSessionUnchanged(before, after) {
   if (!beforeId || beforeId !== afterId) return false;
   if (before.mode !== after.mode) return false;
   if (!before.running && !after.running) {
-    return Math.floor(Number(before.elapsedSeconds || 0)) === Math.floor(Number(after.elapsedSeconds || 0));
+    return safeSeconds(before.elapsedSeconds) === safeSeconds(after.elapsedSeconds);
   }
   return true;
 }
@@ -126,15 +174,15 @@ export function focusSessionUnchanged(before, after) {
  */
 export function isFocusSessionComplete(state) {
   if (!state || typeof state !== "object" || state.mode === "flowtime") return false;
-  const target = Math.max(0, Number(state.targetSeconds || 0));
-  return target > 0 && Math.max(0, Number(state.elapsedSeconds || 0)) >= target;
+  const target = Number(state.targetSeconds);
+  return Number.isFinite(target) && target > 0 && safeSeconds(state.elapsedSeconds) >= target;
 }
 
 /** Which button the Focus Room should present as the primary action. */
 export function focusPrimaryAction(state) {
   if (isFocusSessionComplete(state)) return "finish";
   if (state && state.running) return "pause";
-  if (state && Math.max(0, Number(state.elapsedSeconds || 0)) > 0) return "resume";
+  if (state && safeSeconds(state.elapsedSeconds) > 0) return "resume";
   return "start";
 }
 
@@ -160,7 +208,7 @@ export function buildAutoRestartedFocusState(state, { now = Date.now(), sessionI
   return {
     taskId: state?.taskId || "",
     mode: state?.mode || "pomodoro",
-    targetSeconds: Math.max(1, Number(state?.targetSeconds || 25 * 60)),
+    targetSeconds: safeTargetSeconds(state),
     elapsedSeconds: 0,
     running: true,
     startedAt: now,

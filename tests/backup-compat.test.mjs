@@ -182,3 +182,41 @@ test("restore rejects settings rows without a key or with nested values", () => 
   nested.tables.settings = [{ key: "theme", value: { mode: "dark" } }];
   assert.throws(() => prepareWorkspaceBackupForRestore(nested), /theme/);
 });
+
+test("restore rejects non-numeric values in numeric columns", () => {
+  const backup = legacyBackup();
+  backup.tables.tasks = [{ id: "task-1", title: "Review", estimate_minutes: "abc" }];
+  assert.throws(() => prepareWorkspaceBackupForRestore(backup), /tasks row 0.*estimate_minutes/);
+  const focus = legacyBackup();
+  focus.tables.focus_sessions = [{ id: "s1", elapsed_seconds: "soon" }];
+  assert.throws(() => prepareWorkspaceBackupForRestore(focus), /focus_sessions row 0.*elapsed_seconds/);
+  // Numeric strings and booleans convert losslessly and stay accepted.
+  const ok = legacyBackup();
+  ok.tables.tasks = [{ id: "task-1", title: "Review", estimate_minutes: "45", locked: true }];
+  assert.equal(prepareWorkspaceBackupForRestore(ok).tables.tasks.length, 1);
+});
+
+test("restore repairs an availability window whose start is not before its end", () => {
+  const backup = legacyBackup();
+  backup.tables.settings = [
+    { key: "onboarding_complete", value: "true" },
+    { key: "availability_start", value: "23:00" },
+    { key: "availability_end", value: "22:00" },
+  ];
+  const settings = Object.fromEntries(prepareWorkspaceBackupForRestore(backup).tables.settings.map(row => [row.key, row.value]));
+  assert.equal(settings.availability_start, "16:00");
+  assert.equal(settings.availability_end, "22:00");
+  // A lone start after the default end is repaired as a pair too.
+  const lone = legacyBackup();
+  lone.tables.settings = [{ key: "availability_start", value: "23:30" }];
+  const loneSettings = Object.fromEntries(prepareWorkspaceBackupForRestore(lone).tables.settings.map(row => [row.key, row.value]));
+  assert.equal(loneSettings.availability_start, "16:00");
+  assert.equal(loneSettings.availability_end, "22:00");
+});
+
+test("restore defaults fractional minute settings", () => {
+  const backup = legacyBackup();
+  backup.tables.settings = [{ key: "preferred_session_minutes", value: "45.5" }];
+  const settings = Object.fromEntries(prepareWorkspaceBackupForRestore(backup).tables.settings.map(row => [row.key, row.value]));
+  assert.equal(settings.preferred_session_minutes, "45");
+});

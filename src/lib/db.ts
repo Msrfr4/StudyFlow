@@ -22,9 +22,35 @@ const id = () => crypto.randomUUID();
 const today = () => { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
 
 export async function database(): Promise<Database> {
-  if (!connection) connection = Database.load("sqlite:studyflow.db");
+  if (!connection) {
+    const loading = Database.load("sqlite:studyflow.db");
+    connection = loading;
+    // A failed load must not poison every later call with the same
+    // rejected promise: clear the cache so the next call retries.
+    loading.catch(() => { if (connection === loading) connection = null; });
+  }
   return connection;
 }
+
+// Close the plugin-sql connection before a Rust command owns the file.
+// The cache is cleared even when close() itself fails, so later calls
+// reopen instead of reusing a half-closed connection forever.
+async function closeDatabaseConnection(): Promise<void> {
+  const db = await database();
+  try { await db.close(); } finally { connection = null; }
+}
+
+// Numeric fields arriving from forms/imports are untrusted: NaN or a
+// fraction must never reach SQLite (bind errors, CHECK failures, or
+// fractional minutes the scheduler then has to guess at).
+const wholeMinutes = (value: number | undefined, fallback: number): number => {
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.max(0, Math.round(number)) : fallback;
+};
+const rating = (value: number | undefined): number => {
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.min(5, Math.max(1, Math.round(number))) : 3;
+};
 
 export async function initializeDatabase(): Promise<void> {
   const db = await database();
@@ -77,7 +103,7 @@ export async function saveTask(input: Partial<Task> & Pick<Task, "title">): Prom
     category=excluded.category,priority=excluded.priority,status=excluded.status,due_at=excluded.due_at,
     start_at=excluded.start_at,estimate_minutes=excluded.estimate_minutes,actual_minutes=excluded.actual_minutes,
     locked=excluded.locked,notes=excluded.notes,completed_at=excluded.completed_at,updated_at=CURRENT_TIMESTAMP`,
-    [taskId,input.title,input.description||"",input.subject_id||null,input.category||"Study",input.priority||"medium",input.status||"not_started",input.due_at||null,input.start_at||null,Math.max(0,input.estimate_minutes||45),Math.max(0,input.actual_minutes||0),input.locked||0,input.notes||"",input.status==="completed"?(input.completed_at||new Date().toISOString()):null]);
+    [taskId,input.title,input.description||"",input.subject_id||null,input.category||"Study",input.priority||"medium",input.status||"not_started",input.due_at||null,input.start_at||null,wholeMinutes(input.estimate_minutes,45),wholeMinutes(input.actual_minutes,0),input.locked?1:0,input.notes||"",input.status==="completed"?(input.completed_at||new Date().toISOString()):null]);
   return taskId;
 }
 
@@ -136,11 +162,25 @@ export async function convertBrainDumpItemToTask(itemId: string): Promise<string
 
   // A stable task ID makes retries idempotent if the app closes between the task save and item update.
   const taskId = item.created_task_id || `brain-dump-${item.id}`;
-  await saveTask({ id: taskId, title: item.content, description: "Captured from Brain Dump" });
-  await db.execute(
-    "UPDATE brain_dump_items SET state='converted',created_task_id=$1,updated_at=CURRENT_TIMESTAMP WHERE id=$2 AND state='open'",
+  // Never overwrite the task on a retry: it may already exist (created by
+  // an earlier attempt whose item update was lost) and carry user edits
+  // and recorded actual_minutes that saveTask would reset.
+  const existing = await db.select<{ id: string }[]>("SELECT id FROM tasks WHERE id=$1", [taskId]);
+  if (!existing.length) {
+    await saveTask({ id: taskId, title: item.content, description: "Captured from Brain Dump" });
+  }
+  const updated = await db.execute(
+    "UPDATE brain_dump_items SET state='converted',created_task_id=$1,updated_at=CURRENT_TIMESTAMP WHERE id=$2 AND (state='open' OR (state='converted' AND created_task_id IS NULL))",
     [taskId, itemId],
   );
+  if (!updated.rowsAffected) {
+    // The item was resolved/converted by someone else while we worked;
+    // the task exists under the stable id either way, so report honestly
+    // instead of pretending this call converted it.
+    const current = await db.select<BrainDumpItem[]>("SELECT * FROM brain_dump_items WHERE id=$1", [itemId]);
+    if (current[0]?.state === "converted" && current[0].created_task_id) return current[0].created_task_id;
+    throw new Error("This Brain Dump item changed while it was being converted.");
+  }
   return taskId;
 }
 
@@ -150,9 +190,11 @@ export async function setTaskStatus(taskId: string, status: Task["status"]): Pro
 export async function deleteTask(taskId: string): Promise<void> { const db=await database(); await db.execute("DELETE FROM tasks WHERE id=$1",[taskId]); }
 export async function listSubtasks(): Promise<Subtask[]> { const db=await database(); return db.select<Subtask[]>("SELECT * FROM subtasks ORDER BY sort_order,created_at"); }
 export async function saveSubtask(taskId:string,title:string):Promise<void> {
+  const normalized=String(title||"").trim();
+  if(!normalized)throw new Error("Write a step before saving it.");
   const db=await database();
   const row=await db.select<{count:number}[]>("SELECT COUNT(*) AS count FROM subtasks WHERE task_id=$1",[taskId]);
-  await db.execute("INSERT INTO subtasks(id,task_id,title,sort_order) VALUES($1,$2,$3,$4)",[id(),taskId,title.trim(),row[0]?.count||0]);
+  await db.execute("INSERT INTO subtasks(id,task_id,title,sort_order) VALUES($1,$2,$3,$4)",[id(),taskId,normalized,row[0]?.count||0]);
 }
 export async function toggleSubtask(subtaskId:string,completed:boolean):Promise<void> { const db=await database(); await db.execute("UPDATE subtasks SET completed=$1 WHERE id=$2",[completed?1:0,subtaskId]); }
 export async function deleteSubtask(subtaskId:string):Promise<void> { const db=await database(); await db.execute("DELETE FROM subtasks WHERE id=$1",[subtaskId]); }
@@ -165,14 +207,14 @@ export async function saveExam(input: Partial<Exam> & Pick<Exam,"title"|"starts_
   await db.execute(`INSERT INTO exams(id,subject_id,title,starts_at,difficulty,importance,preparation_minutes,notes,updated_at)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET subject_id=excluded.subject_id,title=excluded.title,
     starts_at=excluded.starts_at,difficulty=excluded.difficulty,importance=excluded.importance,preparation_minutes=excluded.preparation_minutes,notes=excluded.notes,updated_at=CURRENT_TIMESTAMP`,
-    [examId,input.subject_id||null,input.title,input.starts_at,input.difficulty||3,input.importance||3,input.preparation_minutes||300,input.notes||""]);
+    [examId,input.subject_id||null,input.title,input.starts_at,rating(input.difficulty),rating(input.importance),wholeMinutes(input.preparation_minutes,300),input.notes||""]);
   return examId;
 }
 export async function listExamTopics(examId: string): Promise<ExamTopic[]> { const db=await database(); return db.select<ExamTopic[]>("SELECT * FROM exam_topics WHERE exam_id=$1 ORDER BY title",[examId]); }
 export async function saveExamTopic(input: Partial<ExamTopic> & Pick<ExamTopic,"exam_id"|"title">): Promise<void> {
   const db=await database(); await db.execute(`INSERT INTO exam_topics(id,exam_id,title,estimate_minutes,difficulty,importance,completed,notes) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
-    ON CONFLICT(id) DO UPDATE SET title=excluded.title,estimate_minutes=excluded.estimate_minutes,difficulty=excluded.difficulty,importance=excluded.importance,completed=excluded.completed,notes=excluded.notes`,
-    [input.id||id(),input.exam_id,input.title,input.estimate_minutes||45,input.difficulty||3,input.importance||3,input.completed||0,input.notes||""]);
+    ON CONFLICT(id) DO UPDATE SET exam_id=excluded.exam_id,title=excluded.title,estimate_minutes=excluded.estimate_minutes,difficulty=excluded.difficulty,importance=excluded.importance,completed=excluded.completed,notes=excluded.notes`,
+    [input.id||id(),input.exam_id,input.title,wholeMinutes(input.estimate_minutes,45),rating(input.difficulty),rating(input.importance),input.completed?1:0,input.notes||""]);
 }
 export async function toggleExamTopic(topicId:string, completed:boolean):Promise<void>{const db=await database();await db.execute("UPDATE exam_topics SET completed=$1 WHERE id=$2",[completed?1:0,topicId]);}
 
@@ -180,14 +222,17 @@ export async function listLectures(): Promise<Lecture[]> { const db=await databa
 export async function saveLecture(input: Partial<Lecture> & Pick<Lecture,"subject_id"|"weekday"|"start_time"|"end_time">):Promise<void>{
   const db=await database();await db.execute(`INSERT INTO lectures(id,subject_id,title,weekday,start_time,end_time,location,cycle) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
   ON CONFLICT(id) DO UPDATE SET subject_id=excluded.subject_id,title=excluded.title,weekday=excluded.weekday,start_time=excluded.start_time,end_time=excluded.end_time,location=excluded.location,cycle=excluded.cycle`,
-  [input.id||id(),input.subject_id,input.title||"Lecture",input.weekday,input.start_time,input.end_time,input.location||"",input.cycle||"every_week"]);
+  [input.id||id(),input.subject_id,input.title||"Lecture",Number.isFinite(Number(input.weekday))?Math.min(6,Math.max(0,Math.round(Number(input.weekday)))):1,input.start_time,input.end_time,input.location||"",input.cycle||"every_week"]);
 }
 export async function deleteLecture(lectureId:string):Promise<void>{const db=await database();await db.execute("DELETE FROM lectures WHERE id=$1",[lectureId]);}
 
 export async function listBlocks(from?:string,to?:string):Promise<PlannedBlock[]>{
   const db=await database();
   if(from&&to) return db.select<PlannedBlock[]>(`SELECT b.*,s.name AS subject_name,s.color AS subject_color FROM planned_blocks b LEFT JOIN subjects s ON s.id=b.subject_id WHERE b.starts_at < $1 AND b.ends_at > $2 ORDER BY b.starts_at`,[to,from]);
-  return db.select<PlannedBlock[]>(`SELECT b.*,s.name AS subject_name,s.color AS subject_color FROM planned_blocks b LEFT JOIN subjects s ON s.id=b.subject_id ORDER BY b.starts_at DESC LIMIT 200`);
+  // No row cap: the planner/replan treat this as the full block list, so
+  // a LIMIT silently dropped busy/missed blocks once enough future or
+  // historical blocks existed and proposals overlapped them.
+  return db.select<PlannedBlock[]>(`SELECT b.*,s.name AS subject_name,s.color AS subject_color FROM planned_blocks b LEFT JOIN subjects s ON s.id=b.subject_id ORDER BY b.starts_at DESC`);
 }
 export async function saveBlock(input: Partial<PlannedBlock> & Pick<PlannedBlock,"title"|"starts_at"|"ends_at">):Promise<void>{
   const db=await database();await db.execute(`INSERT INTO planned_blocks(id,title,block_type,task_id,exam_topic_id,subject_id,starts_at,ends_at,status,locked,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
@@ -196,9 +241,8 @@ export async function saveBlock(input: Partial<PlannedBlock> & Pick<PlannedBlock
 }
 export function applyGeneratedBlocks(startDate:string, endDate:string, proposals:ScheduleProposal[], replaceBlockIds?:string[]):Promise<void>{
   return runExclusive(async()=>{
-    const db=await database();
-    await db.close();
-    connection=null;
+    try{await closeDatabaseConnection();}
+    catch(error){await initializeDatabase().catch(()=>{});throw error;}
     try{await invoke("apply_generated_plan",{startDate,endDate,proposals,replaceBlockIds:replaceBlockIds??null});}
     finally{await initializeDatabase();}
   });
@@ -207,7 +251,7 @@ export function applyGeneratedBlocks(startDate:string, endDate:string, proposals
 export async function deleteBlock(blockId:string):Promise<void>{const db=await database();await db.execute("DELETE FROM planned_blocks WHERE id=$1 AND locked=0",[blockId]);}
 
 export async function listHabits():Promise<Habit[]>{const db=await database();return db.select<Habit[]>(`SELECT h.*,COALESCE((SELECT completed FROM habit_logs l WHERE l.habit_id=h.id AND l.log_date=$1),0) AS completed_today FROM habits h WHERE active=1 ORDER BY title`,[today()]);}
-export async function saveHabit(input:Partial<Habit>&Pick<Habit,"title">):Promise<void>{const db=await database();await db.execute(`INSERT INTO habits(id,title,frequency,target_per_week,active) VALUES($1,$2,$3,$4,1) ON CONFLICT(id) DO UPDATE SET title=excluded.title,frequency=excluded.frequency,target_per_week=excluded.target_per_week`,[input.id||id(),input.title,input.frequency||"daily",input.target_per_week||7]);}
+export async function saveHabit(input:Partial<Habit>&Pick<Habit,"title">):Promise<void>{const db=await database();await db.execute(`INSERT INTO habits(id,title,frequency,target_per_week,active) VALUES($1,$2,$3,$4,1) ON CONFLICT(id) DO UPDATE SET title=excluded.title,frequency=excluded.frequency,target_per_week=excluded.target_per_week`,[input.id||id(),input.title,input.frequency||"daily",wholeMinutes(input.target_per_week,7)]);}
 export async function toggleHabit(habitId:string,completed:boolean):Promise<void>{const db=await database();if(completed){await db.execute("INSERT INTO habit_logs(id,habit_id,log_date,completed) VALUES($1,$2,$3,1) ON CONFLICT(habit_id,log_date) DO UPDATE SET completed=1",[id(),habitId,today()]);}else{await db.execute("DELETE FROM habit_logs WHERE habit_id=$1 AND log_date=$2",[habitId,today()]);}}
 
 export async function listFocusSessions():Promise<FocusSession[]>{const db=await database();return db.select<FocusSession[]>(`SELECT f.*,t.title AS task_title,s.name AS subject_name FROM focus_sessions f LEFT JOIN tasks t ON t.id=f.task_id LEFT JOIN subjects s ON s.id=f.subject_id ORDER BY f.started_at DESC LIMIT 100`);}
@@ -225,9 +269,8 @@ export function saveFocusSession(input:Partial<FocusSession>&Pick<FocusSession,"
 async function saveFocusSessionExclusive(input:Partial<FocusSession>&Pick<FocusSession,"started_at"|"elapsed_seconds">):Promise<boolean>{
   if(!Number.isFinite(input.elapsed_seconds)||input.elapsed_seconds<0)throw new Error("Focus session elapsed time must be a non-negative number of seconds.");
   const sessionId=input.id||id();
-  const db=await database();
-  await db.close();
-  connection=null;
+  try{await closeDatabaseConnection();}
+  catch(error){await initializeDatabase().catch(()=>{});throw error;}
   let inserted:boolean;
   try{
     inserted=await invoke<boolean>("save_focus_session",{
@@ -235,10 +278,12 @@ async function saveFocusSessionExclusive(input:Partial<FocusSession>&Pick<FocusS
       taskId:input.task_id||null,
       subjectId:input.subject_id||null,
       mode:input.mode||"pomodoro",
-      targetMinutes:input.target_minutes??25,
+      targetMinutes:wholeMinutes(input.target_minutes,25),
       startedAt:input.started_at,
       endedAt:input.ended_at||new Date().toISOString(),
-      elapsedSeconds:input.elapsed_seconds,
+      // Rust takes i64 seconds; a fractional value would fail to
+      // deserialize and lose the session instead of saving it.
+      elapsedSeconds:Math.floor(input.elapsed_seconds),
       status:input.status||"completed",
       notes:input.notes||"",
     });
@@ -255,12 +300,17 @@ export async function getSettings():Promise<Settings>{const db=await database();
   // Defensive parse: a corrupt/hand-edited settings value must degrade to
   // the migration default, never throw (available_days) or propagate NaN
   // into the scheduler. Backup restore sanitizes the same keys up front.
-  const minutes=(value:string|undefined,fallback:number)=>{const n=Number(value);return Number.isFinite(n)&&n>0?n:fallback;};
+  const minutes=(value:string|undefined,fallback:number)=>{const n=Number(value);return Number.isInteger(n)&&n>0&&n<=24*60?n:fallback;};
   let availableDays=[1,2,3,4,5,6];
   try{const parsed=JSON.parse(values.available_days||"null");if(Array.isArray(parsed)&&parsed.every(d=>Number.isInteger(d)&&d>=0&&d<=6))availableDays=[...new Set(parsed)].sort((a,b)=>a-b);}catch{/* keep default */}
   const clock=(value:string|undefined,fallback:string)=>value&&/^([01]\d|2[0-3]):[0-5]\d$/.test(value)?value:fallback;
+  let availabilityStart=clock(values.availability_start,"16:00");
+  let availabilityEnd=clock(values.availability_end,"22:00");
+  // A window with start >= end gives the planner no usable time; fall
+  // back to the default pair rather than silently planning nothing.
+  if(!(availabilityStart<availabilityEnd)){availabilityStart="16:00";availabilityEnd="22:00";}
   return {
-  theme:(values.theme==="light"?"light":"dark"),daily_goal_minutes:minutes(values.daily_goal_minutes,180),preferred_session_minutes:minutes(values.preferred_session_minutes,45),short_break_minutes:minutes(values.short_break_minutes,10),long_break_minutes:minutes(values.long_break_minutes,20),available_days:availableDays,availability_start:clock(values.availability_start,"16:00"),availability_end:clock(values.availability_end,"22:00")
+  theme:(values.theme==="light"?"light":"dark"),daily_goal_minutes:minutes(values.daily_goal_minutes,180),preferred_session_minutes:minutes(values.preferred_session_minutes,45),short_break_minutes:minutes(values.short_break_minutes,10),long_break_minutes:minutes(values.long_break_minutes,20),available_days:availableDays,availability_start:availabilityStart,availability_end:availabilityEnd
 };}
 export async function setSetting(key:string,value:string):Promise<void>{const db=await database();await db.execute("INSERT INTO settings(key,value,updated_at) VALUES($1,$2,CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP",[key,value]);}
 
@@ -363,9 +413,12 @@ export function restoreWorkspace(backup: unknown): Promise<void> {
   // safely defaulted) without touching the current workspace.
   const compatibleBackup = prepareWorkspaceBackupForRestore(backup);
   return runExclusive(async () => {
-    const db = await database();
-    await db.close();
-    connection = null;
+    try {
+      await closeDatabaseConnection();
+    } catch (error) {
+      await initializeDatabase().catch(() => {});
+      throw error;
+    }
     let restoreError: unknown = null;
     try {
       await invoke("restore_backup", { backupJson: JSON.stringify(compatibleBackup) });

@@ -75,6 +75,10 @@ function pctChange(current, previous) {
 
 /** Rolling last-7-days vs the 7 days before, matching the daily chart. */
 export function weeklyComparison(dailyRows, today) {
+  if (!parseDayKey(today)) {
+    const empty = { seconds: 0, sessions: 0, avgSeconds: 0 };
+    return { thisWeek: empty, lastWeek: { ...empty }, changes: { seconds: 0, sessions: 0, avgSeconds: null } };
+  }
   const map = normalizeDaily(dailyRows);
   const thisWeek = windowTotals(map, today, -6, 0);
   const lastWeek = windowTotals(map, today, -13, -7);
@@ -96,9 +100,11 @@ export function weeklyComparison(dailyRows, today) {
  * Covers the last 12 weeks ending today; future cells are null.
  */
 export function buildHeatmap(dailyRows, today, weeks = 12) {
+  if (!parseDayKey(today)) return { weeks: [], maxSeconds: 0, totalSeconds: 0 };
+  const weekCount = Math.floor(Number(weeks));
+  if (!Number.isFinite(weekCount) || weekCount <= 0) return { weeks: [], maxSeconds: 0, totalSeconds: 0 };
   const map = normalizeDaily(dailyRows);
-  const todayDate = parseDayKey(today);
-  const totalDays = weeks * 7;
+  const totalDays = Math.min(weekCount, 52) * 7;
   // Start on the Sunday on/before (today - totalDays + 1) so columns align.
   let start = addDays(today, -(totalDays - 1));
   start = addDays(start, -parseDayKey(start).getDay());
@@ -124,7 +130,6 @@ export function buildHeatmap(dailyRows, today, weeks = 12) {
     }
     columns.push(column);
   }
-  void todayDate;
   return { weeks: columns, maxSeconds, totalSeconds };
 }
 
@@ -268,11 +273,14 @@ export function buildInsights({ today, daily = [], hourly = [], bySubjectWeek = 
 
   // Most consistent weekday: the weekday with the most actual study days.
   const weekdayCounts = new Map();
+  const countedDates = new Set();
   for (const item of studyDays || []) {
     const date = typeof item === "string" ? item : item?.date;
     const seconds = typeof item === "string" ? 1 : num(item?.seconds);
     const parsed = parseDayKey(date);
-    if (!parsed || seconds <= 0) continue;
+    // One calendar day counts once, however many rows describe it.
+    if (!parsed || seconds <= 0 || countedDates.has(date)) continue;
+    countedDates.add(date);
     weekdayCounts.set(parsed.getDay(), (weekdayCounts.get(parsed.getDay()) || 0) + 1);
   }
   const totalStudyDays = [...weekdayCounts.values()].reduce((a, b) => a + b, 0);

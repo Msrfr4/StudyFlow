@@ -5,7 +5,8 @@
  * This is a gentle suggestion, never an automatic interruption.
  */
 export function flowtimeBreakSuggestionMinutes(elapsedSeconds) {
-  const minutes = Math.max(0, Math.floor(Number(elapsedSeconds || 0) / 60));
+  const seconds = Number(elapsedSeconds);
+  const minutes = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds / 60) : 0;
   if (minutes < 15) return 0;
   return Math.min(20, Math.max(5, Math.floor(minutes / 25) * 5));
 }

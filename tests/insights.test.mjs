@@ -155,3 +155,17 @@ test("exam countdowns sort by days left and attach studied seconds", () => {
   assert.equal(rows[1].studiedSeconds, 0);
   assert.equal(dayDiff("2026-12-26", "2027-01-13"), 18);
 });
+
+test("invalid today and week counts degrade to empty instead of throwing", () => {
+  assert.equal(weeklyComparison([], "not-a-date").thisWeek.seconds, 0);
+  assert.deepEqual(buildHeatmap([], "2026-02-31"), { weeks: [], maxSeconds: 0, totalSeconds: 0 });
+  assert.deepEqual(buildHeatmap([], TODAY, 0), { weeks: [], maxSeconds: 0, totalSeconds: 0 });
+  assert.deepEqual(buildHeatmap([], TODAY, NaN), { weeks: [], maxSeconds: 0, totalSeconds: 0 });
+});
+
+test("consistent-weekday insight counts each calendar day once", () => {
+  // Seven rows, all the same Saturday: one study day, not a pattern.
+  const duplicated = Array.from({ length: 7 }, () => ({ date: TODAY, seconds: 1500 }));
+  const insights = buildInsights({ today: TODAY, studyDays: duplicated });
+  assert.ok(!insights.some(item => item.id === "consistent-day"));
+});

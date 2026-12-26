@@ -82,3 +82,8 @@ test("invalid energy levels and task collections are rejected", () => {
   assert.throws(() => recommendEnergyTasks({ tasks: [], energyLevel: "exhausted", now }), /Energy level/);
   assert.throws(() => recommendEnergyTasks({ tasks: null, now }), /array of tasks/);
 });
+
+test("tasks that have not started yet are not recommended", () => {
+  const tasks = [makeTask("future", 45, { start_at: "2027-01-10T10:00:00.000Z" })];
+  assert.deepEqual(recommendEnergyTasks({ tasks, energyLevel: "medium", now }), []);
+});

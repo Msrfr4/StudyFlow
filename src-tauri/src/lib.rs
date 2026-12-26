@@ -50,6 +50,11 @@ struct PlanBlockInput {
     block_type: String,
     task_id: Option<String>,
     exam_topic_id: Option<String>,
+    // Identity of a virtual general-preparation topic (no database row).
+    // Accepted so the planner can track that work, never persisted: the
+    // saved block keeps exam_topic_id NULL.
+    #[serde(default)]
+    virtual_exam_topic_id: Option<String>,
     subject_id: Option<String>,
     starts_at: String,
     ends_at: String,
@@ -57,20 +62,30 @@ struct PlanBlockInput {
     source: String,
 }
 
-#[tauri::command]
-fn apply_generated_plan(app: AppHandle, window: tauri::WebviewWindow, start_date: String, end_date: String, proposals: Vec<PlanBlockInput>, replace_block_ids: Option<Vec<String>>) -> Result<(), String> {
-    require_main(&window)?;
+/// Applies a generated plan in one transaction.
+///
+/// Only unlocked, still-planned, not-currently-running generated blocks
+/// are ever deleted: completed/cancelled generated blocks are history,
+/// and a running block is a session in progress. When the caller names
+/// the blocks to replace (missed-work replan), a named block that still
+/// exists but is no longer deletable (locked, completed, or running
+/// since the preview) aborts the whole apply instead of inserting a
+/// duplicate next to it; a named block that is already gone is fine.
+fn apply_generated_plan_in(
+    connection: &mut Connection,
+    start_date: &str,
+    end_date: &str,
+    proposals: &[PlanBlockInput],
+    replace_block_ids: Option<&[String]>,
+    now_local: &str,
+) -> Result<(), String> {
     let valid_shape = |value: &str| value.len() == 10 && value.chars().all(|c| c.is_ascii_digit() || c == '-');
-    if !valid_shape(&start_date) || !valid_shape(&end_date) || start_date > end_date {
+    if !valid_shape(start_date) || !valid_shape(end_date) || start_date > end_date {
         return Err("The planning date range is invalid.".into());
     }
-
-    let data_dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
-    fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
-    let mut connection = Connection::open(data_dir.join("studyflow.db")).map_err(|e| e.to_string())?;
-    connection.pragma_update(None, "foreign_keys", "ON").map_err(|e| e.to_string())?;
-    connection.pragma_update(None, "busy_timeout", 5000).map_err(|e| e.to_string())?;
-
+    if proposals.len() > 1000 {
+        return Err("The proposed plan contains too many blocks.".into());
+    }
     let dates_are_real: i64 = connection.query_row(
         "SELECT CASE WHEN date(?1)=?1 AND date(?2)=?2 THEN 1 ELSE 0 END",
         rusqlite::params![start_date, end_date],
@@ -86,29 +101,47 @@ fn apply_generated_plan(app: AppHandle, window: tauri::WebviewWindow, start_date
             return Err("The replan contains too many existing blocks to replace.".into());
         }
         for block_id in ids {
-            transaction.execute(
-                "DELETE FROM planned_blocks WHERE id=?1 AND source='generated' AND locked=0 AND status='planned' AND NOT (datetime(starts_at,'localtime') <= datetime('now','localtime') AND datetime(ends_at,'localtime') > datetime('now','localtime')) AND date(starts_at,'localtime') BETWEEN date(?2) AND date(?3)",
-                rusqlite::params![block_id, start_date, end_date],
+            let exists: i64 = transaction.query_row(
+                "SELECT COUNT(*) FROM planned_blocks WHERE id=?1",
+                rusqlite::params![block_id],
+                |row| row.get(0),
             ).map_err(|e| e.to_string())?;
+            if exists == 0 { continue; }
+            let deleted = transaction.execute(
+                "DELETE FROM planned_blocks WHERE id=?1 AND source='generated' AND locked=0 AND status='planned' AND NOT (datetime(starts_at,'localtime') <= datetime(?4) AND datetime(ends_at,'localtime') > datetime(?4)) AND date(starts_at,'localtime') BETWEEN date(?2) AND date(?3)",
+                rusqlite::params![block_id, start_date, end_date, now_local],
+            ).map_err(|e| e.to_string())?;
+            if deleted == 0 {
+                return Err("A block in this plan changed since the preview was generated (it may be locked, completed, or running now). Generate a fresh preview before applying.".into());
+            }
         }
     } else {
         transaction.execute(
-            "DELETE FROM planned_blocks WHERE source='generated' AND locked=0 AND date(starts_at,'localtime') BETWEEN date(?1) AND date(?2)",
-            rusqlite::params![start_date, end_date],
+            "DELETE FROM planned_blocks WHERE source='generated' AND locked=0 AND status='planned' AND NOT (datetime(starts_at,'localtime') <= datetime(?3) AND datetime(ends_at,'localtime') > datetime(?3)) AND date(starts_at,'localtime') BETWEEN date(?1) AND date(?2)",
+            rusqlite::params![start_date, end_date, now_local],
         ).map_err(|e| e.to_string())?;
     }
 
     for block in proposals {
-        if block.ends_at <= block.starts_at {
-            return Err("A proposed study block has an invalid time range.".into());
+        if block.title.trim().is_empty()
+            || !matches!(block.block_type.as_str(), "study" | "break")
+            || block.source != "generated"
+            || !matches!(block.locked, 0 | 1)
+            || (block.exam_topic_id.is_some() && block.virtual_exam_topic_id.is_some())
+        {
+            return Err("A proposed study block is invalid.".into());
         }
-        let block_is_in_range: i64 = transaction.query_row(
-            "SELECT CASE WHEN date(?1,'localtime') BETWEEN date(?2) AND date(?3) AND date(?4,'localtime') BETWEEN date(?2) AND date(?3) THEN 1 ELSE 0 END",
+        // Compare as instants, not strings, so timezone offsets in a
+        // hand-built proposal cannot smuggle in a backwards range. An
+        // end exactly at local midnight after the last day still belongs
+        // to that last day.
+        let block_is_valid: i64 = transaction.query_row(
+            "SELECT CASE WHEN datetime(?1) IS NOT NULL AND datetime(?4) IS NOT NULL AND datetime(?4) > datetime(?1) AND date(?1,'localtime') BETWEEN date(?2) AND date(?3) AND (date(?4,'localtime') BETWEEN date(?2) AND date(?3) OR (date(?4,'localtime') = date(?3,'+1 day') AND time(?4,'localtime') = '00:00:00')) THEN 1 ELSE 0 END",
             rusqlite::params![block.starts_at, start_date, end_date, block.ends_at],
             |row| row.get(0),
         ).map_err(|e| e.to_string())?;
-        if block_is_in_range != 1 {
-            return Err("A proposed study block falls outside the selected planning range.".into());
+        if block_is_valid != 1 {
+            return Err("A proposed study block has an invalid time range or falls outside the selected planning range.".into());
         }
         transaction.execute(
             "INSERT INTO planned_blocks(id,title,block_type,task_id,exam_topic_id,subject_id,starts_at,ends_at,status,locked,source) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,'planned',?9,?10)",
@@ -118,6 +151,22 @@ fn apply_generated_plan(app: AppHandle, window: tauri::WebviewWindow, start_date
 
     transaction.commit().map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[tauri::command]
+fn apply_generated_plan(app: AppHandle, window: tauri::WebviewWindow, start_date: String, end_date: String, proposals: Vec<PlanBlockInput>, replace_block_ids: Option<Vec<String>>) -> Result<(), String> {
+    require_main(&window)?;
+    let data_dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
+    let mut connection = Connection::open(data_dir.join("studyflow.db")).map_err(|e| e.to_string())?;
+    connection.pragma_update(None, "foreign_keys", "ON").map_err(|e| e.to_string())?;
+    connection.pragma_update(None, "busy_timeout", 5000).map_err(|e| e.to_string())?;
+    let now_local: String = connection.query_row(
+        "SELECT datetime('now','localtime')",
+        [],
+        |row| row.get(0),
+    ).map_err(|e| e.to_string())?;
+    apply_generated_plan_in(&mut connection, &start_date, &end_date, &proposals, replace_block_ids.as_deref(), &now_local)
 }
 
 struct FocusSessionInput {
@@ -147,6 +196,9 @@ fn save_focus_session_in(connection: &mut Connection, input: &FocusSessionInput)
     if input.elapsed_seconds < 0 {
         return Err("The focus session elapsed time cannot be negative.".into());
     }
+    if !(0..=7 * 24 * 60).contains(&input.target_minutes) {
+        return Err("The focus session target is out of range.".into());
+    }
     if !matches!(input.mode.as_str(), "pomodoro" | "deep" | "flowtime" | "short" | "long") {
         return Err(format!("Unknown focus session mode: {}.", input.mode));
     }
@@ -158,6 +210,18 @@ fn save_focus_session_in(connection: &mut Connection, input: &FocusSessionInput)
     let task_id = input.task_id.as_deref().map(str::trim).filter(|value| !value.is_empty());
     let subject_id = input.subject_id.as_deref().map(str::trim).filter(|value| !value.is_empty());
     let ended_at = input.ended_at.as_deref().map(str::trim).filter(|value| !value.is_empty());
+
+    // Timestamps must be real instants in order: statistics group by
+    // date(started_at), so a garbage start time would insert a session
+    // that is credited to the task but invisible to every total.
+    let timestamps_valid: i64 = connection.query_row(
+        "SELECT CASE WHEN datetime(?1) IS NOT NULL AND (?2 IS NULL OR (datetime(?2) IS NOT NULL AND datetime(?2) >= datetime(?1))) THEN 1 ELSE 0 END",
+        rusqlite::params![input.started_at, ended_at],
+        |row| row.get(0),
+    ).map_err(|e| e.to_string())?;
+    if timestamps_valid != 1 {
+        return Err("The focus session timestamps are invalid.".into());
+    }
 
     let transaction = connection.transaction().map_err(|e| e.to_string())?;
     // INSERT OR IGNORE makes retries idempotent on the session id. It does not
@@ -175,8 +239,9 @@ fn save_focus_session_in(connection: &mut Connection, input: &FocusSessionInput)
     {
         if let Some(task_id) = task_id {
             // Round half up to whole minutes, matching Math.round(elapsed/60)
-            // from the previous frontend implementation.
-            let minutes = (input.elapsed_seconds + 30) / 60;
+            // from the previous frontend implementation. Written without
+            // an addition that could overflow on an absurd elapsed value.
+            let minutes = input.elapsed_seconds / 60 + i64::from(input.elapsed_seconds % 60 >= 30);
             transaction.execute(
                 "UPDATE tasks SET actual_minutes=actual_minutes+?1, updated_at=CURRENT_TIMESTAMP WHERE id=?2",
                 rusqlite::params![minutes, task_id],
@@ -230,6 +295,8 @@ fn validate_backup_settings(tables: &serde_json::Map<String, Value>) -> Result<(
     let rows = tables.get("settings").and_then(Value::as_array)
         .ok_or("The backup is missing the settings table.")?;
     let mut seen_onboarding = false;
+    let mut availability_start: Option<String> = None;
+    let mut availability_end: Option<String> = None;
     for row in rows {
         let object = row.as_object().ok_or("An invalid row was found in settings.")?;
         let key = object.get("key").and_then(Value::as_str)
@@ -254,15 +321,38 @@ fn validate_backup_settings(tables: &serde_json::Map<String, Value>) -> Result<(
             "daily_goal_minutes" | "preferred_session_minutes" | "short_break_minutes" | "long_break_minutes" => {
                 let number: f64 = value.parse()
                     .map_err(|_| format!("The {key} setting in the backup is not a number."))?;
-                if !number.is_finite() || number <= 0.0 || number > 24.0 * 60.0 {
+                if !number.is_finite() || number.fract() != 0.0 || number <= 0.0 || number > 24.0 * 60.0 {
                     return Err(format!("The {key} setting in the backup is out of range."));
                 }
+            }
+            "theme" => {
+                if !matches!(value, "dark" | "light") {
+                    return Err("The theme setting in the backup is invalid.".into());
+                }
+            }
+            "availability_start" | "availability_end" => {
+                let valid_clock = value.len() == 5
+                    && value.as_bytes().get(2) == Some(&b':')
+                    && value[..2].parse::<u32>().is_ok_and(|hour| hour <= 23)
+                    && value[3..].parse::<u32>().is_ok_and(|minute| minute <= 59);
+                if !valid_clock {
+                    return Err(format!("The {key} setting in the backup is not a valid time."));
+                }
+                if key == "availability_start" { availability_start = Some(value.to_string()); }
+                else { availability_end = Some(value.to_string()); }
             }
             _ => {}
         }
     }
     if !seen_onboarding {
         return Err("The backup is missing the onboarding_complete setting.".into());
+    }
+    // The window is a pair, judged against the defaults getSettings uses
+    // for a missing side: start >= end leaves the planner no usable time.
+    let start = availability_start.as_deref().unwrap_or("16:00");
+    let end = availability_end.as_deref().unwrap_or("22:00");
+    if start >= end {
+        return Err("The availability window in the backup is invalid (start must be before end).".into());
     }
     Ok(())
 }
@@ -790,6 +880,114 @@ mod tests {
         assert_eq!(task_actual_minutes(&connection), 10);
     }
 
+    // --- apply_generated_plan core ---
+    const BLOCKS_SCHEMA: &str = "
+        CREATE TABLE planned_blocks (
+          id TEXT PRIMARY KEY NOT NULL,
+          title TEXT NOT NULL,
+          block_type TEXT NOT NULL DEFAULT 'study',
+          task_id TEXT,
+          exam_topic_id TEXT,
+          subject_id TEXT,
+          starts_at TEXT NOT NULL,
+          ends_at TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'planned',
+          locked INTEGER NOT NULL DEFAULT 0,
+          source TEXT NOT NULL DEFAULT 'manual'
+        );
+    ";
+
+    fn blocks_connection() -> Connection {
+        let connection = Connection::open_in_memory().unwrap();
+        connection.execute_batch(BLOCKS_SCHEMA).unwrap();
+        connection
+    }
+
+    fn insert_block(connection: &Connection, id: &str, status: &str, locked: i64, source: &str, starts: &str, ends: &str) {
+        connection.execute(
+            "INSERT INTO planned_blocks(id,title,block_type,starts_at,ends_at,status,locked,source) VALUES(?1,'Block','study',?2,?3,?4,?5,?6)",
+            rusqlite::params![id, starts, ends, status, locked, source],
+        ).unwrap();
+    }
+
+    fn proposal(id: &str, starts: &str, ends: &str) -> PlanBlockInput {
+        PlanBlockInput {
+            id: id.into(),
+            title: "Study".into(),
+            block_type: "study".into(),
+            task_id: None,
+            exam_topic_id: None,
+            virtual_exam_topic_id: None,
+            subject_id: None,
+            starts_at: starts.into(),
+            ends_at: ends.into(),
+            locked: 0,
+            source: "generated".into(),
+        }
+    }
+
+    fn block_ids(connection: &Connection) -> Vec<String> {
+        let mut statement = connection.prepare("SELECT id FROM planned_blocks ORDER BY id").unwrap();
+        statement.query_map([], |row| row.get(0)).unwrap().map(|row| row.unwrap()).collect()
+    }
+
+    #[test]
+    fn apply_plan_preserves_completed_and_running_generated_blocks() {
+        let mut connection = blocks_connection();
+        // now = 2026-12-24 17:00 local. Completed history and the running
+        // session survive; the plain planned generated block is replaced.
+        insert_block(&connection, "completed", "completed", 0, "generated", "2026-12-24T13:00:00", "2026-12-24T13:45:00");
+        insert_block(&connection, "running", "planned", 0, "generated", "2026-12-24T16:30:00", "2026-12-24T17:30:00");
+        insert_block(&connection, "planned", "planned", 0, "generated", "2026-12-24T19:00:00", "2026-12-24T19:45:00");
+        insert_block(&connection, "manual", "planned", 0, "manual", "2026-12-24T20:00:00", "2026-12-24T20:45:00");
+        let proposals = vec![proposal("new-1", "2026-12-24T18:00:00", "2026-12-24T18:45:00")];
+        apply_generated_plan_in(&mut connection, "2026-12-24", "2026-12-24", &proposals, None, "2026-12-24 17:00:00").unwrap();
+        assert_eq!(block_ids(&connection), vec!["completed", "manual", "new-1", "running"]);
+    }
+
+    #[test]
+    fn apply_replan_aborts_when_a_named_block_changed_since_preview() {
+        let mut connection = blocks_connection();
+        insert_block(&connection, "locked-now", "planned", 1, "generated", "2026-12-24T19:00:00", "2026-12-24T19:45:00");
+        let proposals = vec![proposal("new-1", "2026-12-24T18:00:00", "2026-12-24T18:45:00")];
+        let replace = vec!["locked-now".to_string(), "already-gone".to_string()];
+        let result = apply_generated_plan_in(&mut connection, "2026-12-24", "2026-12-24", &proposals, Some(&replace), "2026-12-24 17:00:00");
+        assert!(result.is_err());
+        // Rolled back: nothing inserted, the locked block untouched.
+        assert_eq!(block_ids(&connection), vec!["locked-now"]);
+    }
+
+    #[test]
+    fn apply_plan_rejects_invalid_proposals_and_allows_midnight_end() {
+        let mut connection = blocks_connection();
+        let backwards = vec![proposal("bad", "2026-12-24T18:45:00", "2026-12-24T18:00:00")];
+        assert!(apply_generated_plan_in(&mut connection, "2026-12-24", "2026-12-24", &backwards, None, "2026-12-24 17:00:00").is_err());
+        let mut manual = proposal("bad-2", "2026-12-24T18:00:00", "2026-12-24T18:45:00");
+        manual.source = "manual".into();
+        assert!(apply_generated_plan_in(&mut connection, "2026-12-24", "2026-12-24", &[manual], None, "2026-12-24 17:00:00").is_err());
+        assert!(block_ids(&connection).is_empty());
+        // Ending exactly at midnight after the last day belongs to that day.
+        let midnight = vec![proposal("late", "2026-12-24T23:15:00", "2026-12-25T00:00:00")];
+        apply_generated_plan_in(&mut connection, "2026-12-24", "2026-12-24", &midnight, None, "2026-12-24 17:00:00").unwrap();
+        assert_eq!(block_ids(&connection), vec!["late"]);
+    }
+
+    #[test]
+    fn focus_session_with_garbage_timestamps_is_rejected() {
+        let mut connection = test_connection();
+        let mut garbage = session_input();
+        garbage.started_at = "not-a-time".into();
+        assert!(save_focus_session_in(&mut connection, &garbage).is_err());
+        let mut backwards = session_input();
+        backwards.ended_at = Some("2026-12-25T09:00:00.000Z".into());
+        assert!(save_focus_session_in(&mut connection, &backwards).is_err());
+        let mut bad_target = session_input();
+        bad_target.target_minutes = -5;
+        assert!(save_focus_session_in(&mut connection, &bad_target).is_err());
+        assert_eq!(session_count(&connection), 0);
+        assert_eq!(task_actual_minutes(&connection), 10);
+    }
+
     #[test]
     fn ai_session_write_is_main_window_only() {
         assert!(ai_session_write_allowed("main"));
@@ -884,6 +1082,28 @@ mod tests {
         ]))).is_err());
         assert!(validate_backup_settings(&settings_tables(json!([
             {"key": "onboarding_complete", "value": true}
+        ]))).is_err());
+        // Availability window must be a usable pair, judged against defaults.
+        assert!(validate_backup_settings(&settings_tables(json!([
+            {"key": "onboarding_complete", "value": "false"},
+            {"key": "availability_start", "value": "23:00"},
+            {"key": "availability_end", "value": "22:00"}
+        ]))).is_err());
+        assert!(validate_backup_settings(&settings_tables(json!([
+            {"key": "onboarding_complete", "value": "false"},
+            {"key": "availability_start", "value": "23:30"}
+        ]))).is_err());
+        assert!(validate_backup_settings(&settings_tables(json!([
+            {"key": "onboarding_complete", "value": "false"},
+            {"key": "availability_start", "value": "25:00"}
+        ]))).is_err());
+        assert!(validate_backup_settings(&settings_tables(json!([
+            {"key": "onboarding_complete", "value": "false"},
+            {"key": "theme", "value": "neon"}
+        ]))).is_err());
+        assert!(validate_backup_settings(&settings_tables(json!([
+            {"key": "onboarding_complete", "value": "false"},
+            {"key": "preferred_session_minutes", "value": "45.5"}
         ]))).is_err());
     }
 

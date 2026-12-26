@@ -6,6 +6,8 @@ import { ConfirmHost, alertDialog, confirmDialog } from "./features/ConfirmDialo
 import { defaultDueDateKey } from "./engine/date-picker.js";
 import { AIChatPage, FocusTranslator, GeminiSettings } from "./features/StudyAI";
 import { FocusAmbience, MyMusicSettings } from "./features/AmbiencePlayer";
+import { AppTour } from "./features/AppTour";
+import { shouldShowTour } from "./engine/app-tour.js";
 import {
   Activity, AlarmClock, ArrowRight, ArrowUpRight, BookOpen, CalendarDays, Maximize2, Minimize2,
   Check, CheckCircle2, ChevronDown, Circle, Clock3, Download,
@@ -165,6 +167,7 @@ export default function App() {
   const [dailySummaries,setDailySummaries]=useState<{date:string;plannedMinutes:number;sessionCount:number;unscheduledMinutes:number}[]>([]);
   const [connectivity,setConnectivity]=useState<ConnectivityState>("checking");
   const [moreOpen,setMoreOpen]=useState(false);
+  const [tourOpen,setTourOpen]=useState(()=>shouldShowTour());
   const moreSheetRef=useDialogFocus(moreOpen,()=>setMoreOpen(false));
   const navigateMobile=(next:Page)=>{setPage(next);setMoreOpen(false);document.querySelector(".page-scroll")?.scrollTo({top:0});};
 
@@ -542,6 +545,7 @@ export default function App() {
           {NAV.filter(item=>!MOBILE_PRIMARY_IDS.includes(item.id)).map(item=>{const Icon=item.icon;return <button key={item.id} className={`more-sheet-item ${page===item.id?"active":""}`} aria-current={page===item.id?"page":undefined} onClick={()=>navigateMobile(item.id as Page)}><Icon size={19}/><span>{item.label}</span></button>;})}
           <button className={`more-sheet-item ${page==="profile"?"active":""}`} aria-current={page==="profile"?"page":undefined} onClick={()=>navigateMobile("profile")}><UserRound size={19}/><span>Profile &amp; connections</span></button>
           <button className={`more-sheet-item ${page==="settings"?"active":""}`} aria-current={page==="settings"?"page":undefined} onClick={()=>navigateMobile("settings")}><Settings2 size={19}/><span>Settings</span></button>
+          <button className="more-sheet-item" onClick={()=>{setMoreOpen(false);setTourOpen(true);}}><LifeBuoy size={19}/><span>App tour</span></button>
         </div>
         <div className="more-sheet-foot"><span className="status-dot"/> All data stays on this device</div>
       </div>
@@ -553,6 +557,7 @@ export default function App() {
       {modal==="lecture"&&<LectureForm subjects={subjects} onSave={handleSaveLecture} onCancel={()=>setModal(null)}/>}
       {modal==="topic"&&<TopicForm examId={selectedExamId} onSave={handleSaveTopic} onCancel={()=>setModal(null)}/> }
     </Modal>}
+    <AppTour open={tourOpen} onClose={()=>setTourOpen(false)}/>
   </div>;
 }
 

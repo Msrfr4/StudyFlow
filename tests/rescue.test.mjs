@@ -147,3 +147,11 @@ test("falls back to a smaller task when the highest-ranked task cannot fit", () 
   assert.equal(result.action.task.id, "small-step");
   assert.equal(result.action.durationMinutes, 8);
 });
+
+test("rescue never proposes a task that has not started yet", () => {
+  const result = recommendRescueAction({
+    tasks: [task("future", { start_at: "2027-01-10T10:00:00.000" })],
+    now, availability,
+  });
+  assert.equal(result.status, "no_tasks");
+});

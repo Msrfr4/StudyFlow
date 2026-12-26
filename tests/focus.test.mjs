@@ -225,3 +225,30 @@ test("focusSessionUnchanged guards the confirm-then-replace race", () => {
   assert.equal(focusSessionUnchanged(running, { ...running, elapsedSeconds: 999 }), true);
   assert.equal(focusSessionUnchanged(null, paused), false);
 });
+
+test("corrupt persisted focus state is repaired instead of propagating NaN", async () => {
+  const { normalizeFocusState } = await import("../src/engine/focus.js");
+  const repaired = recoverFocusState(
+    { taskId: 42, mode: "bogus", targetSeconds: "x", elapsedSeconds: "abc", running: true, startedAt: null, firstStartedAt: "y", sessionId: 7 },
+    100_000,
+  );
+  assert.equal(repaired.mode, "pomodoro");
+  assert.equal(repaired.targetSeconds, 1500);
+  assert.equal(repaired.elapsedSeconds, 0);
+  assert.equal(repaired.running, false);
+  assert.equal(repaired.needsRecovery, true);
+  assert.equal(repaired.taskId, "");
+  assert.equal(repaired.sessionId, null);
+  assert.equal(normalizeFocusState([]), null);
+  assert.equal(recoverFocusState("nope", 100_000), null);
+  assert.equal(elapsedFocusSeconds({ mode: "pomodoro", targetSeconds: NaN, elapsedSeconds: "abc", running: false }, 100_000), 0);
+  assert.equal(pausedFocusReplacementConfirmation({ mode: "pomodoro", elapsedSeconds: NaN, running: false }, "Discard"), null);
+});
+
+test("normalization preserves a valid paused session, including elapsed beyond a shortened target", () => {
+  const paused = { taskId: "t", mode: "pomodoro", targetSeconds: 1500, elapsedSeconds: 2000, running: false, startedAt: null, firstStartedAt: 5000, sessionId: "s1" };
+  const recovered = recoverFocusState(paused, 100_000);
+  assert.equal(recovered.elapsedSeconds, 2000);
+  assert.equal(recovered.sessionId, "s1");
+  assert.equal(recovered.firstStartedAt, 5000);
+});
