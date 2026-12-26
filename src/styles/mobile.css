@@ -1,0 +1,299 @@
+/* Mobile-first redesign layer (phones, <=720px).
+   Imported after app.css so these rules win at equal specificity.
+   Desktop (>720px) is unchanged except the new persona-prompt settings
+   block, which is a feature, not part of the redesign.
+   Patterns: Forest (timer hero, one primary action), Structured/TickTick
+   (cards, generous radius/spacing, thumb-zone actions), ChatGPT mobile
+   (bubbles + sticky composer, settings in a sheet), Spotify/Headspace
+   (bottom sheets, horizontal chips, calm dark surfaces). */
+
+/* ---- Persona prompt settings (all sizes; new feature) ---- */
+.ai-settings .ai-persona{grid-column:1/-1;border-top:1px solid var(--border);padding-top:13px;display:grid;gap:8px}
+.ai-persona-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ai-persona-head svg{color:var(--mint)}
+.ai-persona-chip{font-size:10px;font-weight:700;color:var(--mint-2);background:var(--mint-soft);border:1px solid rgba(139,215,181,.3);border-radius:999px;padding:3px 9px}
+.ai-persona-copy{margin:0;color:var(--muted);font-size:11px;line-height:1.6;overflow-wrap:anywhere}
+.ai-persona-copy code{font-size:10px;background:var(--surface-3);border-radius:5px;padding:1px 5px}
+.ai-persona-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+
+/* Mobile-only chat chrome stays hidden on desktop. */
+.ai-heading-actions{display:none}
+.ai-empty-state{display:none}
+
+@media(max-width:720px){
+  :root{--m-nav-clear:calc(94px + env(safe-area-inset-bottom))}
+
+  /* ---- Global: spacing, type, safe areas, touch ---- */
+  .page-scroll{
+    padding:16px max(16px,env(safe-area-inset-right)) var(--m-nav-clear) max(16px,env(safe-area-inset-left));
+    overflow-x:hidden;
+  }
+  .page-heading{margin-bottom:16px;gap:10px}
+  .page-heading h1{font-size:26px;letter-spacing:-.6px}
+  .panel{border-radius:20px;padding:18px}
+  .panel-heading h2{font-size:17px}
+  .button{border-radius:14px;min-height:48px}
+  .button.small{min-height:48px}
+  .icon-button,.avatar-button{width:48px;height:48px;border-radius:14px}
+  .check-button,.task-edit-button,.subtask-delete{min-width:48px;min-height:48px;width:48px;height:48px}
+  .day-toggles button{min-height:48px}
+  .color-options button{width:48px;height:48px}
+  input,select,textarea{border-radius:12px}
+  .metric-card{border-radius:18px;padding:16px}
+  .metrics-grid{gap:12px}
+  .dashboard-banner{border-radius:22px;padding:22px}
+  .task-group{border-radius:20px;padding:16px}
+  .exam-card,.subject-card,.integration-card{border-radius:20px}
+  .quick-capture{border-radius:18px;padding:14px}
+  .modal{border-radius:24px}
+  .more-sheet{border-radius:26px 26px 0 0;padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+  .more-sheet-item{min-height:60px;border-radius:16px}
+
+  /* Floating pill bottom navigation (thumb zone, safe-area aware). */
+  .bottom-nav{
+    left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right));
+    bottom:calc(10px + env(safe-area-inset-bottom));
+    border:1px solid var(--border-strong);border-radius:24px;
+    background:color-mix(in srgb,var(--sidebar) 88%,transparent);
+    backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+    padding:6px;box-shadow:0 14px 36px rgba(0,0,0,.28);
+  }
+  .bottom-nav-item{min-height:56px;border-radius:18px;font-size:11px}
+  .bottom-nav-item.active{background:var(--mint-soft)}
+
+  /* ---- Focus Room: timer hero, chips, one thumb-zone action ---- */
+  .page-scroll:has(.focus-layout) .page-heading{
+    flex-direction:row;align-items:center;justify-content:space-between;margin-bottom:12px;
+  }
+  .page-scroll:has(.focus-layout) .page-heading .eyebrow,
+  .page-scroll:has(.focus-layout) .page-heading p{display:none}
+  .page-scroll:has(.focus-layout) .page-heading h1{font-size:24px;margin:0}
+  .page-scroll:has(.focus-layout) .heading-action .button{width:auto;min-height:48px}
+
+  .focus-layout{display:flex;flex-direction:column;gap:16px}
+  .focus-console{
+    overflow:visible;align-items:stretch;
+    padding:18px 16px 20px;border-radius:24px;min-height:0;
+  }
+  .focus-room-topline{display:none} /* status lives in the timer centre; no truncated labels */
+  .focus-console>*{order:5}
+  .focus-console>.recovery-banner,.focus-console>.flowtime-break-suggestion{order:0;margin-bottom:14px}
+  .focus-console>.focus-mode-switch{order:1}
+  .focus-console>.flowtime-mode-hint{order:2}
+  .focus-console>.timer-stage{order:3}
+  .focus-console>.focus-duration-picker{order:4}
+  .focus-console>.timer-task-select,.focus-console>.focus-minimal-task{order:6}
+  .focus-console>.timer-actions{order:7}
+  .focus-console>.focus-auto-restart{order:8}
+  .focus-console>.focus-resume-point{order:9}
+  .focus-console>.focus-brain-dump{order:10}
+  .focus-console>.focus-translator{order:11}
+  .focus-console>.focus-reassurance{order:12}
+
+  .focus-mode-switch{
+    width:100%;gap:6px;padding:5px;border-radius:999px;
+    overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;
+  }
+  .focus-mode-switch::-webkit-scrollbar{display:none}
+  .focus-mode-switch button{
+    flex:1 0 auto;min-height:48px;padding:10px 16px;border-radius:999px;
+    font-size:13px;font-weight:600;white-space:nowrap;
+  }
+  .flowtime-mode-hint{margin:12px auto 0;font-size:13px;text-align:center}
+
+  .timer-stage{width:min(80vw,340px);height:min(80vw,340px);margin:22px auto 10px}
+  .timer-center strong{font-size:clamp(54px,15vw,66px);letter-spacing:-2px}
+  .timer-state{font-size:10px}
+  .timer-center>span:last-child{font-size:10px}
+
+  .focus-duration-picker{
+    flex-wrap:nowrap;justify-content:flex-start;gap:8px;margin:8px 0 4px;
+    overflow-x:auto;scrollbar-width:none;padding-bottom:2px;
+  }
+  .focus-duration-picker::-webkit-scrollbar{display:none}
+  .focus-duration-picker>span{flex:0 0 auto;font-size:10px;margin:0 2px 0 0}
+  .focus-duration-picker button{
+    flex:1 0 auto;min-width:68px;min-height:48px;border-radius:999px;font-size:14px;padding:10px 14px;
+  }
+
+  .timer-task-select{width:100%;margin:14px auto 4px;align-items:stretch}
+  .timer-task-select label{text-align:center;font-size:10px}
+  .timer-task-select select{max-width:none;width:100%;min-height:52px;height:52px;border-radius:14px;text-align:center}
+  .timer-task-select>span{text-align:center;font-size:12px}
+
+  /* One primary action, sticky in the thumb zone above the bottom nav. */
+  .timer-actions{
+    position:sticky;bottom:var(--m-nav-clear);z-index:20;width:100%;
+    flex-wrap:nowrap;gap:8px;margin-top:16px;padding:8px;border-radius:20px;
+    background:color-mix(in srgb,var(--surface) 90%,transparent);
+    backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    border:1px solid var(--border);box-shadow:0 12px 32px rgba(0,0,0,.24);
+  }
+  .timer-actions .button{min-height:56px;border-radius:15px;font-size:15px}
+  .timer-actions .button.primary,.timer-actions .button.secondary.large{flex:1 1 auto}
+  .timer-actions .button.ghost{flex:0 1 auto;padding:12px 14px}
+
+  .focus-auto-restart{
+    width:100%;min-height:64px;margin-top:14px;padding:14px 16px;border-radius:16px;
+  }
+  .focus-auto-restart strong{font-size:14px}
+  .focus-auto-restart small{font-size:12px;line-height:1.5}
+  .focus-auto-restart-switch{width:56px;height:32px}
+  .focus-auto-restart-switch span{width:26px;height:26px}
+  .focus-auto-restart-switch.on span{transform:translateX(24px)}
+
+  /* Secondary tools: full-width accordion cards below the action. */
+  .focus-resume-point,.focus-brain-dump,.focus-translator{
+    width:100%;max-width:none;margin:12px 0 0;padding:14px 16px;border-radius:16px;
+  }
+  .focus-resume-point>label{font-size:13px}
+  .focus-resume-point textarea{font-size:16px;border-radius:12px;padding:11px 12px}
+  .focus-resume-footer{flex-direction:row;align-items:center}
+  .focus-resume-footer>span{font-size:11px}
+  .brain-dump-toggle{min-height:48px;font-size:14px;gap:10px}
+  .brain-dump-toggle>span{font-size:12px;line-height:1.45}
+  .brain-dump-capture{flex-direction:column}
+  .brain-dump-capture input{min-height:48px;font-size:16px;border-radius:12px;padding:11px 12px}
+  .brain-dump-capture .button{align-self:stretch}
+  .focus-translator .ai-panel{padding:12px 0 2px}
+  .focus-reassurance{justify-content:center;text-align:center;font-size:12px;margin-top:16px}
+
+  /* Soundscapes: horizontal chip rail + volume, never a dominating grid. */
+  .focus-side{display:flex;flex-direction:column;gap:16px}
+  .ambience-panel{border-radius:20px;padding:18px}
+  .ambience-heading h3{font-size:17px}
+  .ambience-copy{font-size:12px}
+  .soundscape-grid{
+    display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;
+    scrollbar-width:none;padding:2px 2px 8px;margin:0 -2px;
+  }
+  .soundscape-grid::-webkit-scrollbar{display:none}
+  .soundscape-choice{
+    flex:0 0 116px;scroll-snap-align:start;min-height:104px;
+    display:flex;flex-direction:column;align-items:flex-start;gap:5px;
+    padding:14px;border-radius:18px;text-align:left;
+  }
+  .soundscape-choice .soundscape-art{font-size:22px;line-height:1}
+  .soundscape-choice strong{font-size:13px;white-space:normal;overflow:visible}
+  .soundscape-choice small{font-size:11px;white-space:normal;overflow:visible;line-height:1.4}
+  .ambience-controls{flex-wrap:wrap;gap:10px}
+  .ambience-toggle{flex:1 1 100%;min-height:52px;justify-content:center;border-radius:14px;font-size:14px}
+  .volume-control{flex:1 1 100%;min-height:48px}
+  .volume-control>span,.volume-control strong{font-size:12px}
+  .volume-control input{height:48px}
+  .session-summary,.recent-sessions{border-radius:20px}
+  .recent-session-row strong{font-size:13px;white-space:normal;overflow:visible}
+  .recent-session-row span{font-size:11px}
+
+  /* ---- AI Chat: bubbles, sticky composer, settings sheet ---- */
+  .ai-page{
+    display:flex;flex-direction:column;gap:0;max-width:none;margin:0;
+    height:calc(100dvh - 56px - env(safe-area-inset-top) - 16px - var(--m-nav-clear));
+    min-height:0;
+  }
+  .ai-page-heading{
+    flex-direction:row;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;
+  }
+  .ai-page-heading .eyebrow{display:none}
+  .ai-page-heading h1{font-size:24px;margin:0}
+  .ai-page-heading p{font-size:12px;margin-top:3px}
+  .ai-heading-actions{display:flex;gap:6px;flex:0 0 auto}
+  .ai-heading-actions .button{min-height:48px;padding:10px 12px}
+  .ai-clear-desktop{display:none}
+  .ai-chat-heading{display:none}
+
+  /* API key / model / persona: collapsed bottom sheet, not half the screen. */
+  .ai-settings-panel{
+    display:none;position:fixed;left:0;right:0;bottom:0;z-index:45;
+    max-height:86dvh;overflow-y:auto;border-radius:26px 26px 0 0;
+    padding:20px max(18px,env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));
+    box-shadow:0 -18px 48px rgba(0,0,0,.4);
+  }
+  .ai-settings-panel.open{display:block}
+  .ai-settings{grid-template-columns:1fr;gap:14px}
+  .ai-settings small{font-size:12px}
+  .ai-persona-copy{font-size:12px}
+  .ai-persona-actions .button{min-height:48px}
+
+  .ai-chat-panel{
+    flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;
+    padding:14px;border-radius:22px;
+  }
+  .ai-messages{
+    flex:1;min-height:0;max-height:none;overflow-y:auto;
+    display:flex;flex-direction:column;gap:10px;padding:2px;
+  }
+  .ai-empty-copy{display:none}
+  .ai-empty-state{
+    display:flex;flex-direction:column;align-items:center;text-align:center;
+    gap:8px;margin:auto 0;padding:24px 8px;
+  }
+  .ai-empty-icon{
+    width:56px;height:56px;border-radius:18px;display:grid;place-items:center;
+    background:var(--mint-soft);color:var(--mint);
+  }
+  .ai-empty-state strong{font-size:17px}
+  .ai-empty-state p{margin:0;color:var(--muted);font-size:13px;line-height:1.55}
+  .ai-suggestions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:10px}
+  .ai-suggestion-chip{
+    min-height:48px;padding:11px 16px;border-radius:999px;cursor:pointer;
+    border:1px solid var(--border-strong);background:var(--surface-2);
+    color:var(--text);font-size:13px;font-weight:600;text-align:center;
+  }
+  .ai-suggestion-chip:active{background:var(--mint-soft)}
+
+  .ai-message{max-width:88%;padding:12px 16px;font-size:15px;line-height:1.6}
+  .ai-message>strong{display:none}
+  .ai-message.user{
+    align-self:flex-end;border:0;border-radius:20px 20px 6px 20px;
+    background:var(--mint);color:#0e2019;
+  }
+  .ai-message.model{
+    align-self:flex-start;border-radius:20px 20px 20px 6px;background:var(--surface-2);
+  }
+  .ai-thinking{align-self:flex-start;color:var(--muted);font-size:14px;margin:0;padding:6px 4px}
+
+  /* Composer pinned to the bottom of the chat card, above the bottom nav. */
+  .ai-chat-panel .ai-compose{
+    display:flex;align-items:flex-end;gap:8px;flex:0 0 auto;
+    padding:6px;border:1px solid var(--border-strong);border-radius:26px;
+    background:var(--surface-2);
+  }
+  .ai-chat-panel .ai-compose textarea{
+    flex:1;min-width:0;min-height:48px;max-height:120px;resize:none;
+    border:0;background:transparent;padding:13px 12px;font-size:16px;line-height:1.45;
+  }
+  .ai-chat-panel .ai-compose textarea:focus{outline:none}
+  .ai-send-button{
+    flex:0 0 auto;width:48px;height:48px;min-height:48px;padding:0;border-radius:50%;
+  }
+  .ai-send-label{display:none}
+  .ai-chat-panel .quick-capture-message{font-size:12px;margin:0 4px}
+
+  /* Translator composer keeps its stacked form inside the accordion. */
+  .focus-translator .ai-compose{display:grid;gap:10px}
+  .focus-translator .ai-compose textarea{min-height:0;max-height:none;resize:vertical;border:1px solid var(--border);background:var(--surface)}
+  .focus-translator .ai-message{max-width:100%}
+}
+
+@media(max-width:400px){
+  .timer-stage{width:min(82vw,320px);height:min(82vw,320px)}
+  .focus-mode-switch button{padding:10px 13px;font-size:12px}
+  .soundscape-choice{flex-basis:106px}
+  .ai-message{max-width:92%}
+  .bottom-nav-item{font-size:10px}
+}
+
+/* Light theme: softer shadows, readable user bubble. */
+@media(max-width:720px){
+  :root[data-theme="light"] .bottom-nav{box-shadow:0 14px 36px rgba(33,54,47,.16)}
+  :root[data-theme="light"] .timer-actions{box-shadow:0 12px 32px rgba(33,54,47,.14)}
+  :root[data-theme="light"] .ai-message.user{color:#fff}
+  :root[data-theme="light"] .ai-settings-panel{box-shadow:0 -18px 48px rgba(33,54,47,.22)}
+}
+
+@media(prefers-reduced-motion:reduce){
+  .focus-console.sound-active:after{animation:none!important}
+  .timer-progress{transition:none!important}
+  .soundscape-grid,.focus-mode-switch,.focus-duration-picker{scroll-behavior:auto}
+}

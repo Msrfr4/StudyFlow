@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Mobile UI Redesign & Persona Prompt Import
+
+- Phone layout (<=720px) redesigned as a mobile-native layer (`src/styles/mobile.css`); desktop layout and all functionality are unchanged, and there are no database schema changes.
+- Focus Room on phones: large centred timer ring, scrollable mode chips (Pomodoro/Deep work/Flowtime/Short break/Long break), session-length chips, one primary Start/Pause/Resume/Finish action sticky in the thumb zone above the bottom navigation (Finish stays primary when a session completes), visible Auto-restart toggle, soundscapes as a horizontal chip rail with volume instead of a dominating grid, and Brain Dump / stopping point / translator as secondary accordion cards. The truncated focus-space topline is gone on phones.
+- AI chat on phones is chat-first: message bubbles, a sticky pill composer above the bottom navigation, suggestion chips in the empty state, Clear in the header, and the API key/model settings collapsed into a bottom sheet. The key remains memory-only; cost and offline warnings are preserved.
+- Persona prompt import in AI settings: import a JSON file (`name`, `description`, `system_prompt`; unknown fields such as `version` are ignored) with type, non-empty prompt, and 64 KB size validation. The persona is stored only on this device (localStorage), applied as the system instruction for AI chat (the translator keeps its strict translation-only instruction), shown with an honest "persona prompt" label — it runs on the configured Gemini model and is not the real person or assistant it may be named after — and can be removed at any time.
+- Global phone polish: floating pill bottom navigation (Dashboard/Planner/Tasks/Focus/More), larger card radius and spacing, safe-area insets, 48px minimum touch targets, refined dark theme with a working light theme, and reduced-motion support.
+
 ## Unreleased — Gemini AI Chat & Focus Translator
 
 - Replaced the Habits page with an optional Gemini AI chat (Flash/Pro, bring your own API key) and added an AI translator inside Focus Room. Habits tables, data, and backup compatibility are preserved; only the page and its dead UI styles were removed.
