@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Focus lengths, dashboard cleanup, custom date picker
+
+- Focus Room session lengths are now 25 min, 60 min, and Custom: enter any whole number of minutes from 1 to 480 with inline validation. The chosen length persists with the focus state and auto-restart reuses it; Deep work now defaults to 60 minutes. Saved sessions and history are unaffected.
+- Dashboard: the Quick Capture section was removed. Task creation elsewhere (New task, Tasks page) is unchanged.
+- All date fields (task due date, exam date, planner date, study-day marker date) now use a custom calendar picker in the app's design instead of the native browser picker: month navigation, today highlighted, selected day filled, Clear/Cancel where applicable, keyboard/ARIA basics, and a bottom-sheet presentation on phones. Stored dates remain local `YYYY-MM-DD` keys; no database change.
+- Creating a task now defaults the due date to today — computed dynamically at creation time, so opening the form tomorrow defaults to tomorrow. It can still be changed or cleared in the picker.
+
 ## Unreleased — Statistics smart insights
 
 - Statistics page revived with smart insights computed only from real recorded sessions (completed pomodoro/deep/flowtime, local-day buckets): best focus time window, top subject share this week, average-session trend, most consistent weekday, and a neglected-subject warning when an exam is within 30 days. Insights only appear when the data supports them; otherwise a graceful empty state explains what unlocks them.

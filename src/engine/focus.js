@@ -148,3 +148,29 @@ export function buildAutoRestartedFocusState(state, { now = Date.now(), sessionI
     recoveryGapSeconds: 0,
   };
 }
+
+/** Focus Room session-length presets; anything else is a custom length. */
+export const FOCUS_DURATION_PRESETS = [25, 60];
+export const CUSTOM_DURATION_MIN_MINUTES = 1;
+export const CUSTOM_DURATION_MAX_MINUTES = 480;
+
+/**
+ * Validate a user-entered custom session length in minutes.
+ * Returns { ok: true, minutes } or { ok: false, error }.
+ */
+export function validateCustomDurationMinutes(input) {
+  const text = String(input ?? "").trim();
+  if (!text) return { ok: false, error: "Enter a length in minutes." };
+  const minutes = Number(text);
+  if (!Number.isFinite(minutes) || !Number.isInteger(minutes)) {
+    return { ok: false, error: "Use a whole number of minutes." };
+  }
+  if (minutes < CUSTOM_DURATION_MIN_MINUTES || minutes > CUSTOM_DURATION_MAX_MINUTES) {
+    return { ok: false, error: `Choose between ${CUSTOM_DURATION_MIN_MINUTES} and ${CUSTOM_DURATION_MAX_MINUTES} minutes.` };
+  }
+  return { ok: true, minutes };
+}
+
+export function isPresetDurationMinutes(minutes) {
+  return FOCUS_DURATION_PRESETS.includes(minutes);
+}

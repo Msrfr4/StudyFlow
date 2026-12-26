@@ -326,3 +326,17 @@
   .range-toggle button{min-height:40px;padding:8px 14px}
   .heatmap{min-width:320px}
 }
+
+/* Date picker as a bottom sheet on phones */
+@media(max-width:720px){
+  .date-picker-backdrop{background:rgba(0,0,0,.45)}
+  .date-picker-popover{left:0!important;right:0;top:auto!important;bottom:0;width:100%!important;border-radius:22px 22px 0 0;padding:18px 16px calc(16px + env(safe-area-inset-bottom));animation:date-sheet-in .22s ease-out}
+  @keyframes date-sheet-in{from{transform:translateY(24px);opacity:.6}to{transform:none;opacity:1}}
+  .date-picker-day{min-height:46px;font-size:15px;border-radius:12px}
+  .date-picker-head .icon-button{width:44px;height:44px}
+  .date-picker-foot .text-button{min-height:44px;padding:10px 6px;font-size:14px}
+  .date-field-trigger{min-height:48px;font-size:15px}
+  .focus-custom-duration input{min-height:48px;width:110px;font-size:16px}
+  .focus-custom-duration .button{min-height:48px;padding:10px 18px}
+}
+@media(max-width:720px) and (prefers-reduced-motion:reduce){.date-picker-popover{animation:none}}
