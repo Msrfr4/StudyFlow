@@ -9,6 +9,15 @@ export const HISTORY_MAX_CHARS = 24000;
 export const CHAT_TIMEOUT_MS = 60000;
 export const TRANSLATE_TIMEOUT_MS = 30000;
 
+// Current stable Gemini model IDs. The previous gemini-2.5-flash/pro IDs
+// were deprecated and return 404 ("no longer available to new users") for
+// newly created projects/keys, so keep this list on current models.
+export const GEMINI_MODELS = [
+  { id: "gemini-3.5-flash-lite", label: "Gemini Flash-Lite · fast" },
+  { id: "gemini-3.8-flash", label: "Gemini Flash · advanced" },
+];
+export const DEFAULT_GEMINI_MODEL = GEMINI_MODELS[0].id;
+
 /**
  * Return the most recent messages that fit the message/char budget.
  * The final message is always included, even if it alone exceeds the
@@ -35,11 +44,40 @@ export function buildRequestBody(messages, instruction) {
   };
 }
 
-export function mapHttpError(status) {
-  if (status === 400 || status === 403) return "Check your API key and model access.";
-  if (status === 429) return "Rate limit or quota reached. Try again later.";
-  if (status >= 500) return "Gemini is having trouble right now. Try again in a moment.";
-  return `Gemini request failed (${status}).`;
+/**
+ * Extract a safe, short detail string from a Gemini error body.
+ * Accepts the parsed JSON body (or a raw string) and returns "" when there
+ * is nothing usable. The detail is sanitized: control characters removed,
+ * whitespace collapsed, anything key-shaped redacted, length capped — it is
+ * shown to the user, never logged with the API key.
+ */
+export function extractErrorDetail(body) {
+  let message = "";
+  if (typeof body === "string") message = body;
+  else if (body && typeof body === "object") {
+    message = body.error?.message ?? body.message ?? "";
+  }
+  if (typeof message !== "string") return "";
+  const clean = message
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/AIza[0-9A-Za-z_-]{10,}/g, "[redacted]")
+    .replace(/([?&]key=)[^&\s]+/gi, "$1[redacted]")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!clean) return "";
+  return clean.length > 200 ? `${clean.slice(0, 197).trimEnd()}…` : clean;
+}
+
+export function mapHttpError(status, body) {
+  const detail = extractErrorDetail(body);
+  const suffix = detail ? ` (${detail})` : "";
+  if (status === 400 || status === 403) return `Check your API key and model access.${suffix}`;
+  if (status === 404) {
+    return `That Gemini model is not available for your API key/project. Pick the other model in AI settings, or check model access in Google AI Studio.${suffix}`;
+  }
+  if (status === 429) return `Rate limit or quota reached. Try again later.${suffix}`;
+  if (status >= 500) return `Gemini is having trouble right now. Try again in a moment.${suffix}`;
+  return `Gemini request failed (${status}).${suffix}`;
 }
 
 /**

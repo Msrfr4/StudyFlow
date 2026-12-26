@@ -5,7 +5,11 @@ export const CHAT_TIMEOUT_MS: number;
 export const TRANSLATE_TIMEOUT_MS: number;
 export function capHistory(messages: AIMessage[], maxMessages?: number, maxChars?: number): AIMessage[];
 export function buildRequestBody(messages: AIMessage[], instruction: string): unknown;
-export function mapHttpError(status: number): string;
+export interface GeminiModelOption { id: string; label: string }
+export const GEMINI_MODELS: GeminiModelOption[];
+export const DEFAULT_GEMINI_MODEL: string;
+export function extractErrorDetail(body: unknown): string;
+export function mapHttpError(status: number, body?: unknown): string;
 export function describeRequestError(error: unknown, kind?: "timeout" | "cancelled" | "network" | "other"): string;
 export function extractReplyText(data: unknown): string;
 export type MarkdownBlock =

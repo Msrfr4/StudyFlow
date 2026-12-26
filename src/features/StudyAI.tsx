@@ -4,6 +4,7 @@ import { MessageSquare, Languages, Send, Settings2, Trash2, Upload, UserRound, X
 import {
   buildRequestBody, describeRequestError, extractReplyText, mapHttpError,
   parseInline, parseMarkdownLite, CHAT_TIMEOUT_MS, TRANSLATE_TIMEOUT_MS,
+  GEMINI_MODELS, DEFAULT_GEMINI_MODEL,
 } from "../engine/study-ai.js";
 import type { AIMessage } from "../engine/study-ai.js";
 import {
@@ -12,12 +13,11 @@ import {
 import type { Persona } from "../engine/persona.js";
 
 type Message = AIMessage;
-const models = ["gemini-2.5-flash", "gemini-2.5-pro"] as const;
-type Model = typeof models[number];
+type Model = string;
 // Kept only in the running app's memory; never written to disk or backups.
 // OS-keychain storage is a deliberate future decision, not plaintext storage.
 let sessionKey = "";
-let sessionModel: Model = "gemini-2.5-flash";
+let sessionModel: Model = DEFAULT_GEMINI_MODEL;
 let conversation: Message[] = [];
 
 const BASE_INSTRUCTION = "You are a helpful study tutor. Explain clearly, use examples, and respond in the user's language unless asked otherwise.";
@@ -70,14 +70,17 @@ async function generate(
       body: JSON.stringify(buildRequestBody(messages, instruction)),
       signal: controller.signal,
     });
-    if (!response.ok) throw new Error(mapHttpError(response.status));
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      throw new Error(mapHttpError(response.status, body));
+    }
     const result = extractReplyText(await response.json());
     if (!result) throw new Error("No response returned. Try rephrasing your request.");
     return result;
   } catch (error) {
     if (timedOut) throw new Error(describeRequestError(error, "timeout"));
     if (externalSignal?.aborted) throw new Error(describeRequestError(error, "cancelled"));
-    if (error instanceof Error && /^(Check your|Rate limit|Gemini|No response|Enter your)/.test(error.message)) throw error;
+    if (error instanceof Error && /^(Check your|Rate limit|Gemini|That Gemini|No response|Enter your)/.test(error.message)) throw error;
     throw new Error(describeRequestError(error));
   } finally {
     clearTimeout(timer);
@@ -163,8 +166,7 @@ function AISettings() {
     </label>
     <label className="form-field"><span>Model</span>
       <select value={model} onChange={e => {const m=e.target.value as Model; setModel(m); sessionModel=m;}}>
-        <option value="gemini-2.5-flash">Gemini 2.5 Flash · fast</option>
-        <option value="gemini-2.5-pro">Gemini 2.5 Pro · advanced</option>
+        {GEMINI_MODELS.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
       </select>
     </label>
     <small>Online feature. Your prompts and key are sent to Google Gemini. API usage may incur charges. The key is kept in memory only and is not saved to disk, so you will re-enter it after restarting the app. Everything else in StudyFlow works offline.</small>

@@ -2,6 +2,8 @@
 
 ## Unreleased — Mobile UI Redesign & Persona Prompt Import
 
+- Fixed Gemini AI chat/translator returning 404 for new API keys/projects: the hardcoded `gemini-2.5-flash`/`gemini-2.5-pro` model IDs were deprecated ("no longer available to new users"). Model options are now `gemini-3.5-flash-lite` (fast, default) and `gemini-3.8-flash` (advanced). Gemini error responses now surface the API's own message (sanitized, key-redacted, truncated) with model-availability guidance on 404 instead of a bare status code.
+
 - Phone layout (<=720px) redesigned as a mobile-native layer (`src/styles/mobile.css`); desktop layout and all functionality are unchanged, and there are no database schema changes.
 - Focus Room on phones: large centred timer ring, scrollable mode chips (Pomodoro/Deep work/Flowtime/Short break/Long break), session-length chips, one primary Start/Pause/Resume/Finish action sticky in the thumb zone above the bottom navigation (Finish stays primary when a session completes), visible Auto-restart toggle, soundscapes as a horizontal chip rail with volume instead of a dominating grid, and Brain Dump / stopping point / translator as secondary accordion cards. The truncated focus-space topline is gone on phones.
 - AI chat on phones is chat-first: message bubbles, a sticky pill composer above the bottom navigation, suggestion chips in the empty state, Clear in the header, and the API key/model settings collapsed into a bottom sheet. The key remains memory-only; cost and offline warnings are preserved.
