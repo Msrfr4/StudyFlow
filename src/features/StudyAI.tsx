@@ -19,6 +19,27 @@ type Model = string;
 let sessionKey = "";
 let sessionModel: Model = DEFAULT_GEMINI_MODEL;
 let conversation: Message[] = [];
+const sessionListeners = new Set<() => void>();
+function notifySession() { sessionListeners.forEach(listener => listener()); }
+// Mirror key+model into Rust in-memory state so the native mini-translator
+// window (separate webview) can use them. Memory only: never disk, never
+// localStorage, never logged. No-op outside Tauri / on Android fallback.
+function syncSessionToRust() {
+  void import("@tauri-apps/api/core")
+    .then(({ invoke }) => invoke("set_ai_session", { key: sessionKey, model: sessionModel }))
+    .catch(() => undefined);
+}
+export function setSessionAI(key: string, model?: string) {
+  sessionKey = key;
+  if (model) sessionModel = model;
+  notifySession();
+}
+export function useHasSessionKey(): boolean {
+  return useSyncExternalStore(
+    listener => { sessionListeners.add(listener); return () => { sessionListeners.delete(listener); }; },
+    () => sessionKey.trim().length > 0,
+  );
+}
 
 const BASE_INSTRUCTION = "You are a helpful study tutor. Explain clearly, use examples, and respond in the user's language unless asked otherwise.";
 
@@ -157,15 +178,15 @@ function PersonaSettings() {
   </div>;
 }
 
-function AISettings() {
+export function GeminiSettings() {
   const [key, setKey] = useState(sessionKey);
   const [model, setModel] = useState<Model>(sessionModel);
   return <div className="ai-settings">
     <label className="form-field"><span>Gemini API key (this app session only)</span>
-      <input type="password" autoComplete="off" value={key} onChange={e => {setKey(e.target.value); sessionKey=e.target.value;}} placeholder="Enter API key"/>
+      <input type="password" autoComplete="off" value={key} onChange={e => {setKey(e.target.value); sessionKey=e.target.value; notifySession(); syncSessionToRust();}} placeholder="Enter API key"/>
     </label>
     <label className="form-field"><span>Model</span>
-      <select value={model} onChange={e => {const m=e.target.value as Model; setModel(m); sessionModel=m;}}>
+      <select value={model} onChange={e => {const m=e.target.value as Model; setModel(m); sessionModel=m; syncSessionToRust();}}>
         {GEMINI_MODELS.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
       </select>
     </label>
@@ -181,12 +202,11 @@ const SUGGESTIONS = [
   "Make a 25-minute study plan for today",
 ];
 
-export function AIChatPage() {
+export function AIChatPage({onOpenSettings}:{onOpenSettings?:()=>void}={}) {
   const [messages, setMessages] = useState<Message[]>(conversation);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const persona = usePersona();
   const abortRef = useRef<AbortController | null>(null);
   const messagesRef = useRef<HTMLDivElement | null>(null);
@@ -208,7 +228,7 @@ export function AIChatPage() {
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || !draft.trim()) return;
-    if (!sessionKey.trim()) { setError("Enter your Gemini API key first."); setSettingsOpen(true); return; }
+    if (!sessionKey.trim()) { setError("Add your Gemini API key in Settings first — it applies to AI chat, the translator, and the mini widgets."); return; }
     const next: Message[] = [...messages, {role:"user", text:draft.trim()}];
     const controller = new AbortController();
     abortRef.current = controller;
@@ -227,11 +247,10 @@ export function AIChatPage() {
         <p>{persona ? "Persona prompt · runs on Gemini" : "Study assistant · Gemini"}</p>
       </div>
       <div className="ai-heading-actions">
-        <button type="button" className="ai-icon-btn" aria-label="AI settings" title="AI settings" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(value => !value)}><Settings2 size={17}/></button>
+        <button type="button" className="ai-icon-btn" aria-label="Gemini settings" title="Gemini settings (in Settings)" onClick={() => onOpenSettings?.()}><Settings2 size={17}/></button>
         <button type="button" className="ai-icon-btn" aria-label="Clear conversation" title="Clear conversation" disabled={busy || !messages.length} onClick={()=>{conversation=[];setMessages([]);setError("");}}><Trash2 size={16}/></button>
       </div>
     </div>
-    <section className={`panel ai-panel ai-settings-panel ${settingsOpen ? "open" : ""}`} aria-label="AI settings"><AISettings/></section>
     <section className="ai-chat-panel" aria-label="Conversation">
       <div className="ai-messages" aria-live="polite" ref={messagesRef}>
         {!messages.length && <div className="ai-empty-state">
@@ -261,7 +280,7 @@ export function AIChatPage() {
   </div>;
 }
 
-export function FocusTranslator({compact=false}:{compact?:boolean}={}) {
+export function FocusTranslator({compact=false,onOpenSettings}:{compact?:boolean;onOpenSettings?:()=>void}={}) {
   const [open,setOpen]=useState(compact);
   const [source,setSource]=useState("");
   const [target,setTarget]=useState("Arabic");
@@ -269,6 +288,7 @@ export function FocusTranslator({compact=false}:{compact?:boolean}={}) {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const abortRef = useRef<AbortController | null>(null);
+  const hasKey = useHasSessionKey();
   const sourceLanguage = target==="Arabic" ? "English" : "Arabic";
   function swapDirection(){
     // PiP translator flips English<->Arabic; current result becomes the new input.
@@ -294,8 +314,7 @@ export function FocusTranslator({compact=false}:{compact?:boolean}={}) {
   return <section className={`focus-translator ${compact?"compact":""}`}>
     {!compact&&<button type="button" className="brain-dump-toggle" aria-expanded={open} onClick={()=>setOpen(!open)}><Languages size={16}/> AI translator <span>Translate study notes without leaving focus</span></button>}
     {open&&<div className="ai-panel">
-      {!compact&&<AISettings/>}
-      {compact&&!sessionKey.trim()&&<p className="mini-translator-hint">Add your Gemini API key in the AI translator or AI chat settings first — it is shared for this app session.</p>}
+      {!hasKey&&<p className="mini-translator-hint">Add your Gemini API key in Settings — it applies everywhere in the app for this session.{onOpenSettings&&<> <button type="button" className="text-button" onClick={onOpenSettings}>Open Settings</button></>}</p>}
       <form className="ai-compose" onSubmit={translate}>
         {compact&&<div className="mini-translator-direction"><span>{sourceLanguage}</span>
           <button type="button" className="mini-swap-button" onClick={swapDirection} aria-label={`Swap translation direction to ${target} to ${sourceLanguage}`} title="Swap direction"><ArrowLeftRight size={14}/></button>

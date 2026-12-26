@@ -10,6 +10,7 @@ import {
   stripExtension,
   totalTrackBytes,
   validateAudioFile,
+  audioMimeType,
 } from "../src/engine/music.js";
 
 test("validateAudioFile accepts audio MIME types and known extensions", () => {
@@ -72,4 +73,17 @@ test("loop mode cycles off -> all -> one and total bytes sums the library", () =
   assert.equal(nextLoopMode("one"), "off");
   assert.equal(totalTrackBytes([{ size: 100 }, { size: 250 }, {}]), 350);
   assert.equal(totalTrackBytes(null), 0);
+});
+
+test("audioMimeType normalizes missing/generic types from the extension", () => {
+  // The real-device bug: MP3 stored with empty/octet-stream type was
+  // refused by WebView2 despite valid bytes.
+  assert.equal(audioMimeType("019 - سورة مريم.mp3", ""), "audio/mpeg");
+  assert.equal(audioMimeType("song.mp3", "application/octet-stream"), "audio/mpeg");
+  assert.equal(audioMimeType("song.mp3", "audio/mp3"), "audio/mpeg");
+  assert.equal(audioMimeType("song.m4a", "audio/x-m4a"), "audio/mp4");
+  assert.equal(audioMimeType("song.flac", undefined), "audio/flac");
+  assert.equal(audioMimeType("song.wav", "audio/wav; codecs=1"), "audio/wav");
+  assert.equal(audioMimeType("voice-note", "audio/webm"), "audio/webm");
+  assert.equal(audioMimeType("mystery.xyz", ""), "application/octet-stream");
 });

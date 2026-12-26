@@ -13,6 +13,25 @@ export function fileExtension(name) {
   return match ? match[1].toLowerCase() : "";
 }
 
+const AUDIO_MIME_BY_EXTENSION = {
+  mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav", ogg: "audio/ogg",
+  flac: "audio/flac", aac: "audio/aac", webm: "audio/webm",
+};
+
+// Canonical MIME for playback. Pickers/IndexedDB can hand back an empty or
+// generic type (application/octet-stream); WebView2 then refuses the blob
+// even though the bytes are a perfectly good MP3. Extension wins over a
+// generic/missing type; a specific audio/* type is kept (codecs params cut).
+export function audioMimeType(name, type) {
+  const declared = String(type || "").toLowerCase().split(";")[0].trim();
+  const byExtension = AUDIO_MIME_BY_EXTENSION[fileExtension(name)];
+  if (byExtension && (!declared.startsWith("audio/") || declared === "audio/mp3" || declared === "audio/x-m4a")) {
+    return byExtension;
+  }
+  if (declared.startsWith("audio/")) return declared;
+  return byExtension || "application/octet-stream";
+}
+
 export function stripExtension(name) {
   const text = String(name || "").trim();
   const stripped = text.replace(/\.[^.]+$/, "").trim();

@@ -7,7 +7,7 @@
 // on this device only and is intentionally NOT part of the workspace
 // backup export — the Settings UI says so next to the upload control.
 
-import { stripExtension, validateAudioFile } from "../engine/music.js";
+import { audioMimeType, stripExtension, validateAudioFile } from "../engine/music.js";
 
 export interface MusicTrackRecord {
   id: string;
@@ -106,6 +106,13 @@ function toMeta(record: MusicTrackRecord): MusicTrackMeta {
  * Resolves to null (never rejects) when the format is unreadable here —
  * the track is still stored and may play fine.
  */
+// Re-wrap a blob with its canonical audio MIME type so the WebView accepts
+// it for playback/metadata even when the picker or IndexedDB lost the type.
+export function typedAudioBlob(name: string, blob: Blob): Blob {
+  const type = audioMimeType(name, blob.type);
+  return blob.type === type ? blob : new Blob([blob], { type });
+}
+
 export function probeDuration(blob: Blob): Promise<number | null> {
   return new Promise((resolve) => {
     let url = "";
@@ -149,13 +156,18 @@ export async function getTrack(id: string): Promise<MusicTrackRecord | null> {
   const record = await withStore("readonly", (store) =>
     requestToPromise(store.get(id) as IDBRequest<MusicTrackRecord | undefined>),
   );
-  return record ?? null;
+  if (!record) return null;
+  // Tracks stored before MIME normalization may carry an empty/generic
+  // blob type; repair it on read so existing uploads play without re-upload.
+  const blob = typedAudioBlob(record.name, record.blob);
+  return { ...record, type: blob.type, blob };
 }
 
 export async function addTrack(file: File): Promise<MusicTrackMeta> {
   const validation = validateAudioFile(file);
   if (!validation.ok) throw new Error(validation.error);
-  const duration = await probeDuration(file);
+  const typed = typedAudioBlob(file.name, file);
+  const duration = await probeDuration(typed);
   const record: MusicTrackRecord = {
     id: typeof crypto !== "undefined" && "randomUUID" in crypto
       ? crypto.randomUUID()
@@ -163,10 +175,10 @@ export async function addTrack(file: File): Promise<MusicTrackMeta> {
     name: file.name,
     title: stripExtension(file.name),
     size: file.size,
-    type: file.type || "",
+    type: typed.type,
     duration,
     addedAt: Date.now(),
-    blob: file,
+    blob: typed,
   };
   try {
     await withStore("readwrite", (store) => requestToPromise(store.put(record)));

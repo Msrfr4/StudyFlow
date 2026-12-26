@@ -1,7 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default desktop capability for StudyFlow",
-  "windows": ["main"],
-  "permissions": ["core:default", "sql:default", "sql:allow-execute"]
+  "description": "Default capability for StudyFlow main and mini windows",
+  "windows": ["main", "mini-timer", "mini-translator"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-close",
+    "core:event:allow-listen",
+    "sql:default",
+    "sql:allow-execute"
+  ]
 }

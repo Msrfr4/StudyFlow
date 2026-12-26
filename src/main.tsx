@@ -1,14 +1,18 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import { MiniTimerWindow, MiniTranslatorWindow } from "./features/MiniWindows";
 import "./styles/app.css";
 import "./styles/mobile.css";
 
-const mount = document.getElementById("root");
-if (!mount) throw new Error("StudyFlow could not find its application mount point.");
+// Native mini windows load the same bundle with ?mini=timer|translator and
+// render only that widget, so they stay floating when the main window is
+// minimized. Everything else renders the full app.
+const mini = new URLSearchParams(window.location.search).get("mini");
+if (mini) document.documentElement.dataset.miniWindow = mini;
 
-createRoot(mount).render(
+createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    {mini === "timer" ? <MiniTimerWindow/> : mini === "translator" ? <MiniTranslatorWindow/> : <App/>}
   </StrictMode>,
 );

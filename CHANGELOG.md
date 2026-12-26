@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — MP3 playback fix, native mini windows, Gemini key in Settings
+
+- Fixed uploaded MP3s failing with "could not be played" on Windows: the CSP now allows `media-src 'self' blob:` (blob media was blocked by `default-src 'self'`), and audio MIME types are normalized from the file extension when the picker/IndexedDB reports an empty or generic type (`audio/mp3`/`audio/x-m4a` canonicalized too). Existing uploads are repaired on read, so no re-upload is needed.
+- Mini timer on desktop now opens two native always-on-top windows (circular timer + translator, each draggable with its own X) that stay visible when StudyFlow is minimized. The main window remains the single timer source of truth and pushes state through Rust; the Gemini key/model are shared via Rust in-memory session state only — never disk, localStorage, backups, or logs. Android keeps the in-app floating panels (native overlay would need a special permission).
+- The Gemini API key now has a single home: Settings → Gemini AI (key, model, persona import). The key field was removed from AI chat and the translator; both show a hint linking to Settings when no key is set, and the key applies app-wide including the mini widgets. It remains memory-only for the app session.
+- Focus Room right rail: the AI translator now sits above Ambience & music.
+
 ## Unreleased — Focus lengths, dashboard cleanup, custom date picker
 
 - Focus Room session lengths are now 25 min, 60 min, and Custom: enter any whole number of minutes from 1 to 480 with inline validation. The chosen length persists with the focus state and auto-restart reuses it; Deep work now defaults to 60 minutes. Saved sessions and history are unaffected.

@@ -12,6 +12,7 @@ export const MAX_TRACK_BYTES: number;
 export const AUDIO_EXTENSIONS: readonly string[];
 export const LOOP_MODES: readonly LoopMode[];
 export function fileExtension(name: string): string;
+export function audioMimeType(name: string, type?: string): string;
 export function stripExtension(name: string): string;
 export function validateAudioFile(file: AudioFileLike | null | undefined): AudioFileValidation;
 export function formatBytes(bytes: number): string;

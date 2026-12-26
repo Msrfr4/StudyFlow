@@ -4,7 +4,8 @@ use rusqlite::{params_from_iter, types::Value as SqlValue, Connection};
 use serde::Deserialize;
 use serde_json::Value;
 use std::fs;
-use tauri::{AppHandle, Manager};
+use std::sync::Mutex;
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_sql::{Migration, MigrationKind};
 
 fn json_to_sql(value: &Value) -> Result<SqlValue, String> {
@@ -269,6 +270,126 @@ fn restore_backup(app: AppHandle, backup_json: String) -> Result<(), String> {
     Ok(())
 }
 
+
+// --- Native mini windows (desktop picture-in-picture) ----------------------
+// Two separate always-on-top windows (circular timer + translator) so they
+// stay visible when the main StudyFlow window is minimized. The Gemini key
+// lives only in this in-memory state for the app session: never written to
+// disk, localStorage, backups, or logs. Android has no equivalent without
+// a special overlay permission, so the frontend falls back to in-app
+// panels there (toggle returns an error on mobile).
+#[derive(Default)]
+struct MiniShared {
+    key: String,
+    model: String,
+    timer: String,
+}
+
+#[derive(serde::Serialize)]
+struct AiSession {
+    key: String,
+    model: String,
+}
+
+#[tauri::command]
+fn set_ai_session(state: State<'_, Mutex<MiniShared>>, key: String, model: String) {
+    if let Ok(mut shared) = state.lock() {
+        shared.key = key;
+        shared.model = model;
+    }
+}
+
+#[tauri::command]
+fn get_ai_session(
+    window: tauri::WebviewWindow,
+    state: State<'_, Mutex<MiniShared>>,
+) -> Result<AiSession, String> {
+    // Only our own windows may read the session key back.
+    if !matches!(window.label(), "main" | "mini-translator") {
+        return Err("Not available in this window.".into());
+    }
+    let shared = state.lock().map_err(|_| "Session state unavailable.".to_string())?;
+    Ok(AiSession { key: shared.key.clone(), model: shared.model.clone() })
+}
+
+#[tauri::command]
+fn set_mini_timer_state(app: AppHandle, state: State<'_, Mutex<MiniShared>>, payload: String) {
+    if payload.len() > 4096 {
+        return;
+    }
+    if let Ok(mut shared) = state.lock() {
+        shared.timer = payload.clone();
+    }
+    let _ = app.emit("mini-timer-state", payload);
+}
+
+#[tauri::command]
+fn get_mini_timer_state(state: State<'_, Mutex<MiniShared>>) -> String {
+    state.lock().map(|shared| shared.timer.clone()).unwrap_or_default()
+}
+
+#[cfg(desktop)]
+fn build_mini_window(app: &AppHandle, label: &str) -> Result<(), String> {
+    let (route, title, width, height, x, y) = if label == "mini-timer" {
+        ("index.html?mini=timer", "StudyFlow timer", 204.0, 204.0, 24.0, 24.0)
+    } else {
+        ("index.html?mini=translator", "StudyFlow translator", 330.0, 320.0, 24.0, 244.0)
+    };
+    tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App(route.into()))
+        .title(title)
+        .inner_size(width, height)
+        .position(x, y)
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .focused(false)
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Opens both mini windows (reopening whichever was closed); pressing again
+/// while both are open closes both. Returns true when they are now open.
+/// Async because building a window from a synchronous command can deadlock
+/// on Windows.
+#[tauri::command]
+async fn toggle_mini_windows(app: AppHandle) -> Result<bool, String> {
+    #[cfg(mobile)]
+    {
+        let _ = app;
+        Err("Native mini windows are desktop-only.".into())
+    }
+    #[cfg(desktop)]
+    {
+        let timer = app.get_webview_window("mini-timer");
+        let translator = app.get_webview_window("mini-translator");
+        if timer.is_some() && translator.is_some() {
+            if let Some(window) = timer { let _ = window.close(); }
+            if let Some(window) = translator { let _ = window.close(); }
+            return Ok(false);
+        }
+        if timer.is_none() {
+            build_mini_window(&app, "mini-timer")?;
+        }
+        if translator.is_none() {
+            build_mini_window(&app, "mini-translator")?;
+        }
+        Ok(true)
+    }
+}
+
+#[tauri::command]
+fn close_mini_window(app: AppHandle, label: String) -> Result<(), String> {
+    if !matches!(label.as_str(), "mini-timer" | "mini-translator") {
+        return Err("Unknown mini window.".into());
+    }
+    if let Some(window) = app.get_webview_window(&label) {
+        window.close().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let migrations = vec![
@@ -305,12 +426,19 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_opener::init())
+        .manage(Mutex::new(MiniShared::default()))
         .invoke_handler(tauri::generate_handler![
             restore_backup,
             apply_generated_plan,
             save_focus_session,
             connections::open_external_url,
-            connections::check_connectivity
+            connections::check_connectivity,
+            set_ai_session,
+            get_ai_session,
+            set_mini_timer_state,
+            get_mini_timer_state,
+            toggle_mini_windows,
+            close_mini_window
         ])
         .run(tauri::generate_context!())
         .expect("error while running StudyFlow");
