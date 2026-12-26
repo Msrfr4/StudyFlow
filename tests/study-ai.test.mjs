@@ -1,0 +1,88 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  capHistory, buildRequestBody, mapHttpError, describeRequestError,
+  extractReplyText, parseMarkdownLite, parseInline,
+  HISTORY_MAX_MESSAGES, HISTORY_MAX_CHARS,
+} from "../src/engine/study-ai.js";
+
+const msg = (role, text) => ({ role, text });
+
+test("history cap keeps only the most recent messages", () => {
+  const many = Array.from({ length: 50 }, (_, i) => msg(i % 2 ? "model" : "user", `m${i}`));
+  const capped = capHistory(many);
+  assert.equal(capped.length, HISTORY_MAX_MESSAGES);
+  assert.equal(capped.at(-1).text, "m49");
+  assert.equal(capped[0].text, `m${50 - HISTORY_MAX_MESSAGES}`);
+});
+
+test("history cap enforces the character budget", () => {
+  const big = [msg("user", "a".repeat(20000)), msg("model", "b".repeat(20000)), msg("user", "hi")];
+  const capped = capHistory(big);
+  assert.deepEqual(capped.map((m) => m.text.length), [20000, 2].slice(-capped.length));
+  assert.ok(capped.reduce((n, m) => n + m.text.length, 0) <= HISTORY_MAX_CHARS || capped.length === 1);
+  assert.equal(capped.at(-1).text, "hi");
+});
+
+test("history cap always keeps the final message even if oversized", () => {
+  const capped = capHistory([msg("user", "x".repeat(HISTORY_MAX_CHARS + 5000))]);
+  assert.equal(capped.length, 1);
+});
+
+test("request body caps history and carries the instruction", () => {
+  const body = buildRequestBody([msg("user", "q1"), msg("model", "a1"), msg("user", "q2")], "Be helpful.");
+  assert.equal(body.systemInstruction.parts[0].text, "Be helpful.");
+  assert.deepEqual(body.contents.map((c) => c.role), ["user", "model", "user"]);
+  assert.equal(body.contents[2].parts[0].text, "q2");
+});
+
+test("HTTP errors map to friendly messages", () => {
+  assert.match(mapHttpError(400), /API key/);
+  assert.match(mapHttpError(403), /API key/);
+  assert.match(mapHttpError(429), /quota/i);
+  assert.match(mapHttpError(503), /try again/i);
+  assert.match(mapHttpError(404), /404/);
+});
+
+test("network failures never surface the raw browser message", () => {
+  const message = describeRequestError(new TypeError("Failed to fetch"));
+  assert.doesNotMatch(message, /Failed to fetch/);
+  assert.match(message, /internet connection/);
+});
+
+test("timeout and cancel have distinct messages", () => {
+  assert.match(describeRequestError(new Error("aborted"), "timeout"), /timed out/);
+  assert.match(describeRequestError(new Error("aborted"), "cancelled"), /cancelled/);
+});
+
+test("reply extraction skips thought parts and handles empty responses", () => {
+  const data = { candidates: [{ content: { parts: [{ text: "thinking", thought: true }, { text: "Answer" }] } }] };
+  assert.equal(extractReplyText(data), "Answer");
+  assert.equal(extractReplyText({}), "");
+  assert.equal(extractReplyText(null), "");
+});
+
+test("markdown lite parses code blocks, lists, and paragraphs as data", () => {
+  const blocks = parseMarkdownLite("Intro **bold**\n\n- one\n- two\n\n```js\nconst x = 1;\n```\n\n1. first\n2. second");
+  assert.deepEqual(blocks.map((b) => b.type), ["paragraph", "list", "code", "list"]);
+  assert.equal(blocks[1].ordered, false);
+  assert.deepEqual(blocks[1].items, ["one", "two"]);
+  assert.equal(blocks[2].lang, "js");
+  assert.equal(blocks[2].text, "const x = 1;");
+  assert.equal(blocks[3].ordered, true);
+});
+
+test("markdown lite never produces HTML — markup stays literal text", () => {
+  const blocks = parseMarkdownLite('<script>alert(1)</script> and <img src=x onerror=alert(1)>');
+  assert.equal(blocks.length, 1);
+  assert.equal(blocks[0].type, "paragraph");
+  assert.match(blocks[0].text, /<script>/);
+});
+
+test("inline parser handles bold and code, leaves the rest literal", () => {
+  const tokens = parseInline("Use **recursion** with `base case` <b>now</b>");
+  assert.deepEqual(tokens.map((t) => t.type), ["text", "bold", "text", "code", "text"]);
+  assert.equal(tokens[1].text, "recursion");
+  assert.equal(tokens[3].text, "base case");
+  assert.match(tokens[4].text, /<b>now<\/b>/);
+});
