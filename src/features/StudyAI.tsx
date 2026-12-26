@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ChangeEvent, FormEvent, ReactNode } from "react";
 import { ArrowLeftRight, Check, Copy, Eye, EyeOff, MessageSquare, Languages, Send, Settings2, Square, Trash2, Upload, UserRound, X } from "lucide-react";
 import { createRequestGate } from "../engine/ai-request.js";
+import SelectField from "./SelectField";
 import {
   buildRequestBody, describeRequestError, extractReplyText, mapHttpError,
   parseInline, parseMarkdownLite, CHAT_TIMEOUT_MS, TRANSLATE_TIMEOUT_MS,
@@ -301,11 +302,10 @@ export function GeminiSettings() {
           onClick={() => setShowKey(value => !value)}>{showKey ? <EyeOff size={17}/> : <Eye size={17}/>}</button>
       </div>
     </div>
-    <label className="form-field"><span>Model</span>
-      <select value={draftModel} onChange={e => setDraftModel(e.target.value as Model)}>
-        {GEMINI_MODELS.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
-      </select>
-    </label>
+    <div className="form-field"><span>Model</span>
+      <SelectField ariaLabel="Model" value={draftModel} onChange={value => setDraftModel(value as Model)}
+        options={GEMINI_MODELS.map(m => ({value: m.id, label: m.label}))}/>
+    </div>
     <div className="ai-settings-actions">
       <button type="button" className="button primary" disabled={!dirty} onClick={() => void save()}>
         <Check size={15}/> {session.key.trim() ? "Update" : "Save"}
@@ -346,6 +346,7 @@ export function GeminiSettingsSheet({ onClose, onOpenSettings }: { onClose: () =
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKey = (event: KeyboardEvent) => {
+      if ((event.target as HTMLElement).closest?.(".select-field-panel,.date-picker-popover")) return;
       if (event.key === "Escape") { event.preventDefault(); onCloseRef.current(); return; }
       if (event.key !== "Tab" || !sheetRef.current) return;
       const focusable = Array.from(sheetRef.current.querySelectorAll<HTMLElement>(
@@ -361,6 +362,7 @@ export function GeminiSettingsSheet({ onClose, onOpenSettings }: { onClose: () =
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     };
     const onFocusIn = (event: FocusEvent) => {
+      if ((event.target as HTMLElement).closest?.(".select-field-panel,.date-picker-popover")) return;
       if (sheetRef.current && !sheetRef.current.contains(event.target as Node)) {
         closeRef.current?.focus();
       }
@@ -565,9 +567,8 @@ export function FocusTranslator({compact=false,onOpenSettings}:{compact?:boolean
           <button type="button" className="mini-swap-button" onClick={swapDirection} aria-label={`Swap translation direction to ${target} to ${sourceLanguage}`} title="Swap direction"><ArrowLeftRight size={14}/></button>
           <span>{target}</span></div>}
         <label className="form-field"><span>{compact?`${sourceLanguage} text`:"Text to translate"}</span><textarea value={source} onChange={e=>setSource(e.target.value)} maxLength={12000} rows={compact?2:4} placeholder={compact?"Type or paste…":"Paste a passage…"} dir="auto"/></label>
-        {!compact&&<label className="form-field"><span>Translate to</span><select value={target} onChange={e=>setTarget(e.target.value)}>
-          {["Arabic","English","French","Spanish","German","Turkish"].map(l=><option key={l}>{l}</option>)}
-        </select></label>}
+        {!compact&&<div className="form-field"><span>Translate to</span><SelectField ariaLabel="Translate to" value={target} onChange={setTarget}
+          options={["Arabic","English","French","Spanish","German","Turkish"].map(l=>({value:l,label:l}))}/></div>}
         {busy
           ? <button type="button" className="button secondary small" onClick={()=>gate.cancel()}><X size={14}/> Cancel</button>
           : <button className="button secondary small" disabled={!source.trim()}>Translate</button>}

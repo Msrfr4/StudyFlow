@@ -675,10 +675,10 @@ button{transition:transform .16s ease,background .18s ease,border-color .18s eas
 .flowtime-break-suggestion{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 16px;margin:0 0 18px;border:1px solid var(--line);border-radius:14px;background:var(--panel-soft,rgba(127,139,151,.08))}
 .flowtime-break-copy{display:flex;flex:1 1 190px;flex-direction:column;gap:4px}
 .flowtime-break-copy strong{font-size:13px}
-.flowtime-break-copy span,.flowtime-break-suggestion label span{font-size:11px;color:var(--muted)}
-.flowtime-break-suggestion label{display:flex;align-items:center;gap:8px;font-size:12px}
+.flowtime-break-copy span,.flowtime-break-suggestion label span,.flowtime-break-length>span{font-size:11px;color:var(--muted)}
+.flowtime-break-suggestion label,.flowtime-break-length{display:flex;align-items:center;gap:8px;font-size:12px}
 .flowtime-break-suggestion select{max-width:120px}
-@media(max-width:640px){.flowtime-break-suggestion{align-items:stretch}.flowtime-break-suggestion label{justify-content:space-between}.flowtime-break-suggestion .button{flex:1}}
+@media(max-width:640px){.flowtime-break-suggestion{align-items:stretch}.flowtime-break-suggestion label,.flowtime-break-length{justify-content:space-between}.flowtime-break-suggestion .button{flex:1}}
 
 /* Energy-aware recommendations */
 .energy-panel{margin-bottom:15px}
@@ -793,7 +793,7 @@ button{transition:transform .16s ease,background .18s ease,border-color .18s eas
 .rhythm-editor-heading h3{font:700 12px var(--font-display);margin:4px 0 0}
 .rhythm-existing-label{padding:5px 8px;border:1px solid var(--border);border-radius:20px;color:var(--muted);font-size:8px}
 .rhythm-editor-fields{display:grid;grid-template-columns:minmax(150px,.8fr) minmax(150px,.8fr) minmax(220px,1.4fr);gap:10px}
-.rhythm-editor-fields label{display:flex;flex-direction:column;gap:5px;min-width:0;color:var(--subtle);font-size:8px}
+.rhythm-editor-fields label,.rhythm-editor-field{display:flex;flex-direction:column;gap:5px;min-width:0;color:var(--subtle);font-size:8px}
 .rhythm-editor-fields input,.rhythm-editor-fields select{width:100%;min-width:0;min-height:35px;padding:7px 9px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);color:var(--text);font:inherit;font-size:9px}
 .rhythm-helper{font-size:8px;color:var(--mint);margin:9px 0 0;line-height:1.45}
 .rhythm-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
@@ -1148,6 +1148,54 @@ button{transition:transform .16s ease,background .18s ease,border-color .18s eas
 .date-picker-foot .text-button{font-size:12px;font-weight:700;color:var(--mint-2)}
 .planner-date-field .date-field-trigger{min-height:36px;border-radius:999px;padding:7px 12px;font-size:12px;width:auto}
 .marker-date-field .date-field-trigger{min-height:36px;font-size:12px}
+
+/* Custom select picker (replaces native select element everywhere).
+   Trigger matches the app fields; desktop panel is an anchored
+   dropdown, phones get a bottom sheet (mobile.css). Palette comes
+   from the theme variables, so dark/light both work. */
+.select-field{display:block;min-width:0}
+.select-field-trigger{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;padding:9px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2);color:var(--text);font-size:13px;text-align:left;transition:border-color .15s,background .15s}
+.select-field-trigger:hover:not(:disabled){border-color:var(--border-strong)}
+.select-field-trigger.is-empty{color:var(--subtle)}
+.select-field-trigger:disabled{opacity:.45;cursor:not-allowed}
+.select-field-value{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.select-field-chevron{color:var(--subtle);flex:0 0 auto}
+.select-field-center .select-field-value{text-align:center;padding-left:15px}
+.select-field-backdrop{position:fixed;inset:0;z-index:230;background:transparent}
+.select-field-panel{position:fixed;z-index:231;display:flex;flex-direction:column;padding:10px;border:1px solid var(--border-strong);border-radius:18px;background:var(--surface);color:var(--text);box-shadow:var(--shadow);animation:select-field-in .16s ease-out}
+@keyframes select-field-in{from{opacity:0;transform:translateY(4px) scale(.98)}to{opacity:1;transform:none}}
+.select-field-grab{display:none}
+.select-field-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:2px 4px 8px}
+.select-field-head strong{font-size:13px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.select-field-head .icon-button{width:32px;height:32px;border-radius:9px;flex:0 0 auto}
+.select-field-search{display:flex;align-items:center;gap:8px;margin:0 2px 8px;padding:0 12px;min-height:44px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2);color:var(--subtle)}
+.select-field-search input{flex:1;min-width:0;border:0;background:transparent;color:var(--text);font-size:14px;padding:10px 0}
+.select-field-search input:focus{outline:none}
+.select-field-search:focus-within{border-color:rgba(139,215,181,.5)}
+.select-field-list{display:flex;flex-direction:column;gap:2px;overflow-y:auto;overscroll-behavior:contain;min-height:0;padding:2px}
+.select-field-option{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:9px 12px;border:0;border-radius:12px;background:transparent;color:var(--text);font-size:14px;text-align:left;cursor:pointer}
+.select-field-option:hover:not(:disabled),.select-field-option.is-active:not(:disabled){background:var(--surface-3)}
+.select-field-option.is-selected{background:var(--mint-soft);color:var(--mint-2);font-weight:700}
+.select-field-option.is-selected:hover,.select-field-option.is-selected.is-active{background:var(--mint-soft);box-shadow:inset 0 0 0 1px rgba(139,215,181,.35)}
+.select-field-option:disabled{opacity:.4;cursor:not-allowed}
+.select-field-option-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.select-field-option-label{overflow-wrap:anywhere;line-height:1.35}
+.select-field-option-text small{color:var(--muted);font-size:11.5px;font-weight:500;overflow-wrap:anywhere;line-height:1.35}
+.select-field-check{color:var(--mint);flex:0 0 auto}
+.select-field-empty{margin:0;padding:18px 12px;color:var(--muted);font-size:13px;text-align:center;line-height:1.5}
+@media(prefers-reduced-motion:reduce){.select-field-panel{animation:none}.select-field-trigger{transition:none}}
+/* SelectField in the places native selects used to sit. */
+.form-field .select-field-trigger{min-height:40px;font-size:13px}
+.settings-row .select-field{min-width:170px;flex:0 0 auto}
+.settings-row .select-field-trigger{min-height:40px;font-size:13px}
+.timer-task-select .select-field{width:100%;max-width:340px}
+.timer-task-select .select-field-trigger{min-height:44px;border-color:var(--border-strong);font-size:13.5px}
+.focus-minimal-task .select-field{width:min(100%,360px)}
+.focus-minimal-task .select-field-trigger{min-height:48px;font-size:14px}
+.flowtime-break-suggestion .select-field{min-width:132px}
+.flowtime-break-suggestion .select-field-trigger{min-height:44px}
+.rhythm-editor-fields .select-field-trigger{min-height:36px;padding:7px 10px;border-radius:9px;font-size:12px}
+.ai-settings .select-field-trigger{min-height:44px;font-size:13px}
 
 /* Custom focus session length */
 .focus-custom-duration{display:flex;align-items:center;justify-content:center;gap:8px;margin:12px 0 -4px;position:relative;z-index:2;flex-wrap:wrap}

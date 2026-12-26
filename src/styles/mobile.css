@@ -574,3 +574,106 @@
   button:active{transform:none}
   .subtask-progress span{transition:none}
 }
+
+/* ============================================================
+   Custom select picker + AI composer anchoring (2026-12-26).
+   Native select elements are gone app-wide; SelectField is a bottom
+   sheet on phones. AI chat: composer sits in normal flow at
+   the bottom of a flex column — never sticky over the
+   suggestions, never floating with a gap above the nav.
+   ============================================================ */
+@media(max-width:720px){
+  /* ---- SelectField as a bottom sheet ---- */
+  .select-field-backdrop{background:rgba(0,0,0,.45)}
+  .select-field-panel{
+    left:0!important;right:0;top:auto!important;bottom:0;width:100%!important;
+    max-height:min(86dvh,640px)!important;border-radius:24px 24px 0 0;
+    padding:10px max(16px,env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
+    animation:select-sheet-in .22s ease-out;
+  }
+  @keyframes select-sheet-in{from{transform:translateY(28px);opacity:.6}to{transform:none;opacity:1}}
+  .select-field-grab{display:block;width:42px;height:5px;border-radius:999px;background:var(--surface-3);margin:2px auto 10px;flex:0 0 auto}
+  .select-field-head{padding:0 2px 10px}
+  .select-field-head strong{font-size:16px}
+  .select-field-head .icon-button{width:44px;height:44px;border-radius:12px}
+  .select-field-search{min-height:52px;border-radius:14px;margin-bottom:10px}
+  .select-field-search input{font-size:16px;padding:12px 0}
+  .select-field-option{min-height:54px;padding:11px 14px;border-radius:14px;font-size:15.5px}
+  .select-field-option-text small{font-size:12.5px}
+  .select-field-trigger{min-height:52px;border-radius:14px;font-size:15.5px;padding:12px 14px}
+  .form-field .select-field-trigger,.ai-settings .select-field-trigger{min-height:52px;font-size:15.5px}
+  .settings-row .select-field{width:100%;min-width:0}
+  .settings-row .select-field-trigger{min-height:52px;font-size:15.5px}
+  .timer-task-select .select-field{max-width:none}
+  .timer-task-select .select-field-trigger{min-height:54px}
+  .focus-minimal-task .select-field-trigger{min-height:54px}
+  .rhythm-editor-fields .select-field-trigger{min-height:52px;font-size:15px;border-radius:12px;padding:12px 14px}
+  .flowtime-break-length{width:100%}
+  .flowtime-break-length .select-field{flex:1 1 auto;max-width:190px}
+  .flowtime-break-length .select-field-trigger{min-height:50px}
+
+  /* ---- AI chat: composer anchored just above the bottom nav ----
+     The page is a flex column filling the scroll area exactly:
+     heading, scrolling messages (suggestions live inside, so they
+     can never be covered), then the composer in flow. The scroll
+     area's bottom padding clears the fixed nav (top edge ~82px +
+     safe area) with a small breathing gap — no sticky offset
+     double-counting it into a large empty gap. */
+  .page-scroll:has(.ai-page){
+    display:flex;flex-direction:column;overflow:hidden;
+    padding:12px 14px calc(90px + env(safe-area-inset-bottom));
+  }
+  .ai-page{flex:1 1 auto;min-height:0;height:auto;max-height:none;padding-bottom:0}
+  .ai-chat-panel{flex:1 1 auto;min-height:0;gap:0}
+  .ai-messages{
+    flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+    padding:10px 2px 14px;scroll-padding-bottom:14px;
+  }
+  .ai-empty-state{margin:auto 0;padding:18px 4px}
+  .ai-suggestions{margin-top:14px}
+  .ai-chat-panel .ai-compose{
+    position:relative;bottom:auto;flex:0 0 auto;margin-top:8px;
+    /* Overlay keyboards report --ai-keyboard-offset without resizing
+       the layout viewport: lift only by the part of the keyboard
+       that reaches past the nav clearance, so the composer rests
+       just above the keyboard. Resizing viewports report ~0 here
+       and the flex layout already lifted it — no double lift. */
+    margin-bottom:max(0px,calc(var(--ai-keyboard-offset,0px) - 82px - env(safe-area-inset-bottom)));
+  }
+  .ai-error{margin-top:8px}
+
+  /* ---- Editor sheet: header always fully visible ----
+     Safe-area top padding on the backdrop, max-height inside the
+     dynamic viewport, and a sticky heading so the title/close
+     stay on screen while the form scrolls under them. */
+  .modal-backdrop{
+    padding:calc(12px + env(safe-area-inset-top)) 0 0;
+    align-items:end;
+  }
+  .modal{
+    width:100%;max-width:100%;
+    max-height:calc(100dvh - env(safe-area-inset-top) - 12px);
+    border-radius:24px 24px 0 0;
+    padding:0 16px calc(16px + env(safe-area-inset-bottom));
+    overscroll-behavior:contain;
+  }
+  .modal-heading{
+    position:sticky;top:0;z-index:2;background:var(--surface);
+    padding:18px 0 12px;margin-bottom:10px;
+  }
+}
+@media(max-width:720px) and (max-height:700px){
+  /* Short screens: shrink the empty state so all four suggestion
+     chips fit above the composer without scrolling. */
+  .ai-empty-state{padding:8px 4px;gap:6px}
+  .ai-empty-icon{width:44px;height:44px;border-radius:14px}
+  .ai-empty-state strong{font-size:17px}
+  .ai-suggestions{gap:7px;margin-top:8px}
+  .ai-suggestion-chip{min-height:46px;padding:9px 13px}
+}
+@media(max-width:720px) and (prefers-reduced-motion:reduce){
+  .select-field-panel{animation:none}
+}
+@media(max-width:720px){
+  :root[data-theme="light"] .select-field-panel{box-shadow:0 -18px 48px rgba(33,54,47,.22)}
+}
