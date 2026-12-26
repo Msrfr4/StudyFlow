@@ -1,122 +1,198 @@
-# StudyFlow
+<p align="center">
+  <img src="assets/studyflow-logo.png" alt="StudyFlow logo" width="120" />
+</p>
 
-StudyFlow is a local-first application for academic planning, tasks, focus sessions, habits, and study analytics — Windows desktop first, with an Android build from the same codebase.
+<h1 align="center">StudyFlow</h1>
 
-> **Current status:** StudyFlow v0.5.0 remains the current app version. The `main` branch includes Flowtime, Energy Levels, Rescue Mode, preview-first missed-work replanning, and Planned Rest / Exception Day continuity. Windows x64 installer and Android ARM64 debug APK are built by GitHub Actions. The app is local-first and does not require Google sign-in. Focus and break timers play an in-app completion chime while the app audio context is active; guaranteed background/closed-app alarms are not included.
+<p align="center">
+  <strong>Calm focus, smart planning — offline-first study companion for Windows &amp; Android</strong>
+</p>
 
-## Technology
+<p align="center">
+  <a href="https://github.com/Msrfr4/StudyFlow/actions/workflows/windows-release.yml"><img src="https://github.com/Msrfr4/StudyFlow/actions/workflows/windows-release.yml/badge.svg" alt="Windows CI" /></a>
+  <a href="https://github.com/Msrfr4/StudyFlow/actions/workflows/android-build.yml"><img src="https://github.com/Msrfr4/StudyFlow/actions/workflows/android-build.yml/badge.svg" alt="Android CI" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white" alt="Tauri 2" />
+  <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" alt="React 19" />
+  <img src="https://img.shields.io/badge/Rust-stable-DEA584?logo=rust&logoColor=black" alt="Rust" />
+  <img src="https://img.shields.io/badge/SQLite-local--first-003B57?logo=sqlite&logoColor=white" alt="SQLite" />
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Android-lightgrey" alt="Windows and Android" />
+</p>
 
-- Tauri 2 desktop shell
-- React + TypeScript frontend
-- Rust native layer
-- SQLite via the official Tauri SQL plugin
-- Local deterministic study scheduling engine
+<p align="center">
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#download">Download</a> ·
+  <a href="#build-from-source">Build from source</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#privacy">Privacy</a> ·
+  <a href="#contributing">Contributing</a> ·
+  <a href="#license">License</a>
+</p>
 
-## Workspace
+---
 
-The project is designed to live at `study/StudyFlow/`.
+StudyFlow helps you decide what to study, start without friction, and see your
+progress add up. It combines a deterministic study planner, a calm focus room,
+and honest statistics in one app — with your data stored locally in SQLite, so
+the core experience works fully offline and needs no account.
 
-## Features in this build
+One codebase (Tauri 2 + React + TypeScript + Rust) ships as a Windows desktop
+app and an Android app. Data is **not** synced between devices; each device
+keeps its own local database, and you can move a workspace manually with the
+built-in JSON backup/restore.
 
-- Dashboard with live task, subject, exam, and focus summaries
-- Subject management and task create/edit/complete/delete, including expandable subtasks with add/toggle/delete
-- Exam date tracking with chapter/topic preparation tracking
-- Exam topics participate directly in daily scheduling and stay linked to their calendar blocks
-- Weekly timetable entries
-- Daily and seven-day study planner with availability windows, busy-time exclusion, task priority, session splitting, breaks, and daily capacity limits
-- Rolling weekly planning that carries unfinished task and exam-topic time forward across days
-- Atomic multi-day plan application that preserves manual and locked calendar blocks
-- Focus timer with pause/resume, selectable 25/40/50/60-minute focus presets, open-ended Flowtime sessions, timestamp-based recovery, and an in-app completion chime for countdown modes (not a guaranteed background/closed-app alarm)
-- Per-task Resume Points: save where you stopped from task details or Focus Room, see the latest stopping point on Dashboard, and keep notes in local backup/restore
-- Focus Room Brain Dump: capture a thought without pausing the timer, then resolve it or convert it into a task from Dashboard
-- Minimal Focus: hide navigation, backlog, soundscape controls, and analytics while keeping the active task, shared timer, Resume Point, and Brain Dump available; exit with the on-screen button or Esc on desktop
-- Offline one-line Quick Capture on the Dashboard; understands Arabic and English task/date expressions, Arabic-Indic digits, weekdays, and asks AM/PM when a time is ambiguous
-- Focus Room ambience & music player: eight locally synthesized soundscapes (rain, ocean, forest, soft keys, gentle piano, fireplace, slow wind, and quiet night) with stereo pink/brown noise, reverb and crossfades, plus your own uploaded music (Settings → My music; mp3/m4a/wav/ogg/flac/aac/webm up to 60 MB per file, stored on this device only in IndexedDB and not included in workspace backups) with seek, loop modes and a now-playing bar; no streaming required
-- Profile & Connections page (no account required) with a probed internet status (Online / network available but no internet / Offline), YouTube Music launch / saved playlist shortcut with validated, tracking-stripped URLs, and a Google Calendar browser shortcut (shortcut only — not synchronized)
-- Optional Gemini AI chat (bring your own API key) and a Focus Room translator; online-only, the key is kept in memory for the app session only and never saved to disk or backups
-- Analytics from recorded focus sessions
-- Study rhythm calendar with actual Study days, Planned Rest, Exception, Missed, Today open, and Upcoming states; rest/exception markers preserve streak continuity without adding study time
-- Dark and light themes
-- JSON workspace backup and transactional restore
-- Offline-first local SQLite storage
+## Screenshots
 
+| Dashboard | Focus Room |
+| --- | --- |
+| ![StudyFlow dashboard](docs/assets/dashboard.png) | ![StudyFlow focus room](docs/assets/focus-room.png) |
 
-## Version\n\nCurrent app version: **0.5.0 — Focus & Flow**. See [CHANGELOG.md](CHANGELOG.md) for shipped changes and [the test report](docs/TEST_REPORT.md) for CI verification and remaining manual checks.\n\n## Product direction
+| Statistics | AI Chat |
+| --- | --- |
+| ![StudyFlow statistics](docs/assets/statistics.png) | ![StudyFlow AI chat](docs/assets/ai-chat.png) |
 
-The next milestones are documented in:
-- [Product requirements](docs/PRODUCT_REQUIREMENTS.md)
-- [Technical roadmap](docs/TECHNICAL_ROADMAP.md)
+| Android — Focus | Android — AI Chat |
+| --- | --- |
+| ![StudyFlow focus on Android](docs/assets/mobile-focus.png) | ![StudyFlow AI chat on Android](docs/assets/mobile-ai-chat.png) |
 
-These are plans, not claims that future features are already implemented.
+## Features
 
-## Build on GitHub Actions (recommended)
+| Area | What you get |
+| --- | --- |
+| **Focus** | 25-minute and 60-minute presets plus a custom duration; open-ended Flowtime sessions; pause/resume with timestamp-based recovery after a restart; a minimal focus mode; resume points and a brain-dump capture so interruptions don't lose your place. On Windows, floating mini windows keep the timer and controls visible while you work in other apps. On Android, a persistent notification shows the running session and lets you control it from the background. A guided spotlight tour introduces the main screens on first run. |
+| **Ambience** | Locally synthesized soundscapes (rain, ocean, forest, piano, fireplace, and more) with crossfades — no streaming required — plus **My music**: play your own audio files from inside the focus room, stored on-device only. |
+| **Plan** | Subjects, tasks with subtasks, and exams with chapter/topic preparation tracking. A deterministic, explainable scheduler proposes a daily and seven-day plan inside your availability windows, respecting busy blocks, breaks, and a daily capacity cap. It proposes and waits for your approval — it never silently overwrites locked or manually placed blocks, and missed work is replanned without shaming. |
+| **Insights** | Statistics built from your recorded focus sessions: daily and weekly totals, streaks and planned-rest/exception days that preserve continuity, per-subject breakdowns, an activity heatmap, and plain-language insights into your study rhythm. |
+| **AI (optional)** | An optional Gemini-powered study chat and translator, **bring your own API key**. Your key is held in memory for the app session only — never written to disk, SQLite, or backups — so you re-enter it after restarting. You can also import a persona (a JSON file with a name and system prompt) to shape how the assistant talks to you. AI is online-only and entirely opt-in; everything else works offline. |
+| **Privacy & data** | Offline-first local SQLite storage; no account and no sign-in required. Export a versioned JSON workspace backup and restore it transactionally from Settings. Dark and light themes. |
 
-You can build the Windows installer in GitHub Actions without installing Visual Studio or the MSVC linker on your own PC. Follow [docs/BUILD_WITH_GITHUB.md](docs/BUILD_WITH_GITHUB.md).
+## Download
 
-## Android
+Grab the latest build from the
+[**Releases**](https://github.com/Msrfr4/StudyFlow/releases) page.
 
-The same Tauri codebase builds for Android (minimum Android 7.0 / API 24). The **Build StudyFlow for Android** workflow (`.github/workflows/android-build.yml`) runs for pull requests targeting `main`, pushes to `main` and `upgrade/**`, and manual dispatch. CI produces an ARM64 debug-signed APK and uploads it as the `StudyFlow-Android-APK` artifact. It targets 64-bit ARM phones; older 32-bit-only Android devices are not supported by this CI package.
+### Windows (x64)
 
-To install it on your phone:
+Download the NSIS installer (`StudyFlow-Setup-x64.exe` or similar) and run it.
 
-1. Open the workflow run in GitHub Actions and download the **StudyFlow-Android-APK** artifact (a zip containing the `.apk`).
-2. Copy the APK to your phone (or download it directly on the phone) and tap it.
-3. Android will ask to allow installing unknown apps for your browser/file manager — allow it for this install, then confirm **Install**.
+> **SmartScreen note:** the installer is currently **unsigned**, so Windows
+> SmartScreen may show a "Windows protected your PC" prompt. If you downloaded
+> the installer from this repository's Releases page, choose **More info →
+> Run anyway**. Only do this for builds you trust and obtained from the
+> official Releases page.
 
-Notes and differences from Windows:
+Requires Windows 10/11 (x64) with Microsoft Edge WebView2 (preinstalled on
+current Windows versions).
 
-- The APK is **debug-signed** (installable for personal/sideload use, no Play Store). A public/Play release needs a release keystore owned by Mohamed; see the signing note at the top of the workflow file. CI debug signing keys may differ between runs; updating over an older APK requires the same signing key. Back up your data before uninstalling.
-- Data is **not synced** between Windows and Android; each device has its own local database. Use Settings → Workspace data backup/restore to move a workspace manually.
-- **iOS is out of scope for now**: building for iOS requires macOS with Xcode, which the current CI does not provide.
+### Android (ARM64)
 
-To build the ARM64 APK locally, install JDK 17, the Android SDK + NDK (set `ANDROID_HOME` and `NDK_HOME`), and the Rust Android target (`rustup target add aarch64-linux-android`), then run `npm run tauri:android:build`. The generated Android Gradle project is created by `npm run tauri:android:init`; it is not committed, and the CI workflow initializes it automatically on each clean runner.
+Download the APK from Releases (or from the **Build StudyFlow for Android**
+workflow artifact) and install it on a 64-bit ARM phone running Android 7.0
+(API 24) or newer. Android will ask you to allow installing unknown apps for
+your browser/file manager — allow it for this install, then confirm
+**Install**.
 
-## Development
+> **Signing note:** the APK is **debug-signed** for personal/sideload use and
+> is not distributed through the Play Store. Because CI debug signing keys may
+> differ between builds, updating over an older APK can require uninstalling
+> first — export a workspace backup before uninstalling so you can restore
+> your data afterwards.
 
-Requirements:
+## Build from source
 
-- Node.js 20 or newer (Node 22 recommended)
-- Current stable Rust toolchain (MSVC target on Windows)
-- Windows: Microsoft C++ Build Tools with **Desktop development with C++**, plus Microsoft Edge WebView2
-- npm
+### Prerequisites
 
-Install dependencies and start the desktop development shell:
+- Node.js 20 or newer (Node 22 recommended) and npm
+- Current stable Rust toolchain
+- **Windows:** Microsoft C++ Build Tools with *Desktop development with C++*,
+  plus Microsoft Edge WebView2
+- **Android:** JDK 17, Android SDK + NDK (`ANDROID_HOME` / `NDK_HOME` set),
+  and the Rust Android target: `rustup target add aarch64-linux-android`
 
-```powershell
+### Run in development
+
+```bash
 npm install
 npm run tauri:dev
 ```
 
-Build the frontend only:
+### Build
 
-```powershell
+```bash
+# Frontend only
 npm run build
+
+# Windows installer (NSIS)
+npm run tauri:build
+
+# Android APK (debug-signed, ARM64)
+npm run tauri:android:init   # first time only — generates the Gradle project
+npm run tauri:android:build
 ```
 
-Build the Windows installer locally (run this on Windows with the C++ desktop build tools and WebView2 available):
+The generated Android Gradle project (`src-tauri/gen/android`) is not
+committed; CI initializes it on each clean runner. You can also build both
+platforms in GitHub Actions without a local toolchain — see
+[docs/BUILD_WITH_GITHUB.md](docs/BUILD_WITH_GITHUB.md).
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1
+### Tests
+
+```bash
+npm test
 ```
 
-The script copies the generated NSIS setup and, when present, the app executable into `releases/`. It checks that a setup file exists; still install and test it manually before distribution.
+## Architecture
 
-## Data location
+StudyFlow is a single Tauri 2 application:
 
-The SQLite database is stored relative to Tauri's `AppConfig` directory for `com.studyflow.desktop` (the identifier is kept on Android too, where it becomes the application ID, so desktop update identity is unchanged). On Windows, this is under the current user's roaming application data directory; on Android it is inside the app's private internal storage. The Rust scheduling and restore commands intentionally resolve that same directory so all components operate on one database file.
+- **Frontend** — React + TypeScript (`src/`). Presentation and interaction
+  state, plus pure, independently testable engine modules (`src/engine/`) for
+  scheduling, focus timing, replanning, insights, soundscapes, and AI request
+  handling. Engine logic is covered by Node's built-in test runner (`tests/`).
+- **Native layer** — Rust (`src-tauri/`). Registers the SQL plugin and its
+  versioned schema migrations, and provides native commands such as
+  transactional backup restore (with hardcoded table/column allowlists) and
+  platform notification support. A small Tauri plugin crate
+  (`crates/tauri-plugin-studyflow-service`) backs the Android background focus
+  notification.
+- **Storage** — SQLite via the official Tauri SQL plugin, stored in Tauri's
+  app-config directory for `com.studyflow.desktop` (roaming app data on
+  Windows, private internal storage on Android). All queries are
+  parameterized.
+- **Scheduler** — deterministic and local: it ranks unfinished tasks and exam
+  topics by priority, urgency, and remaining work, places sessions only inside
+  configured availability and outside busy blocks, respects the daily focus
+  cap, and reports whatever could not fit instead of dropping it silently.
 
-## Backup and restore
-
-Open **Settings → Workspace data**. Export creates a versioned JSON snapshot. Restore validates the format, then replaces the current local workspace in a SQLite transaction. Export a fresh backup first if you need to preserve current records.
-
-## Scheduling behavior
-
-The scheduler is deterministic and runs locally. It ranks unfinished tasks using priority, due-date urgency, category, and remaining work; then places sessions only inside configured availability and outside supplied busy blocks. It respects the daily focus cap and reports work that could not fit. It does not silently move locked events.
+More detail lives in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Privacy
 
-The core app remains local-first and does not require a Google account. Google OAuth sign-in has been removed. StudyFlow does not upload academic records by default. YouTube Music and Google Calendar open in the system browser; the Calendar card is a shortcut only and does not synchronize data. The optional Gemini AI chat/translator is opt-in and online-only: prompts go to Google Gemini with your own API key, which is held in memory only for the app session (never written to disk, SQLite, or backups; re-enter it after restarting). API usage may incur charges on your Google account. Only the most recent part of a conversation (last 20 messages / ~24k characters) is sent, to bound cost. Everything else works fully offline. Cloud calendar synchronization is not part of this build.
+- **Local-first by design.** Subjects, tasks, plans, and focus history live in
+  a SQLite database on your device. StudyFlow does not upload your academic
+  records, and the core app needs no account and no internet connection.
+- **AI is opt-in and bring-your-own-key.** If you use the Gemini chat or
+  translator, your prompts are sent to Google's Gemini API with your own API
+  key, which is kept in memory for the session only — never saved to disk,
+  SQLite, or backups. Only the most recent part of a conversation is sent, to
+  bound cost. API usage may incur charges on your Google account.
+- **Your music stays yours.** Audio files you add under *My music* are stored
+  on-device only and are not included in workspace backups.
+- **Backups are files you control.** Export produces a JSON snapshot you can
+  store or move however you like; restore validates it and replaces the local
+  workspace in a single transaction.
+
+See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
+
+## Contributing
+
+Contributions are welcome — bug reports, feature ideas, and pull requests.
+Please read [CONTRIBUTING.md](CONTRIBUTING.md) first: it covers setup, tests,
+and the project's ground rules (data integrity first, offline core stays
+offline, no secrets in commits).
 
 ## License
 
-StudyFlow is released under the [MIT License](LICENSE). Third-party packages retain their own licenses.
+StudyFlow is released under the [MIT License](LICENSE). Third-party packages
+retain their own licenses.

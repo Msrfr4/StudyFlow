@@ -13,3 +13,14 @@ coverage/
 releases/*.exe
 releases/*.msi
 releases/*.zip
+# Generated / machine-specific — never commit (may contain absolute local paths)
+node_modules
+src-tauri/gen/
+crates/*/target/
+crates/*/android/.tauri/
+# Image-generation intermediates and metadata (may contain signed CDN URLs)
+assets/media-generation-*
+# Signing material
+*.keystore
+*.jks
+keystore.properties
