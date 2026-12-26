@@ -74,7 +74,7 @@ Grab the latest build from the
 
 ### Windows (x64)
 
-Download the NSIS installer (`StudyFlow-Setup-x64.exe` or similar) and run it.
+Download the NSIS installer (`StudyFlow_0.5.0_x64-setup.exe`) and run it.
 
 > **SmartScreen note:** the installer is currently **unsigned**, so Windows
 > SmartScreen may show a "Windows protected your PC" prompt. If you downloaded
@@ -87,7 +87,7 @@ current Windows versions).
 
 ### Android (ARM64)
 
-Download the APK from Releases (or from the **Build StudyFlow for Android**
+Download `app-universal-debug.apk` from Releases (or from the **Build StudyFlow for Android**
 workflow artifact) and install it on a 64-bit ARM phone running Android 7.0
 (API 24) or newer. Android will ask you to allow installing unknown apps for
 your browser/file manager — allow it for this install, then confirm
