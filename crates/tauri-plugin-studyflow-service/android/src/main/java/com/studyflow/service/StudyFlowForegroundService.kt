@@ -12,7 +12,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 
 /**
@@ -166,10 +165,17 @@ class StudyFlowForegroundService : Service() {
       }
     }
     try {
-      ServiceCompat.startForeground(
-        this, foregroundId, foregroundNotification,
-        foregroundTypeMask(mediaPlaying, focus != null)
-      )
+      // Platform API directly: ServiceCompat.startForeground only
+      // exists in androidx.core 1.12+, this plugin pins core-ktx
+      // 1.9.0. The typed overload is API 29+; a zero mask (pre-34
+      // timer, or pre-29) uses the manifest-declared types via the
+      // two-argument overload, matching ServiceCompat's behavior.
+      val typeMask = foregroundTypeMask(mediaPlaying, focus != null)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && typeMask != 0) {
+        startForeground(foregroundId, foregroundNotification, typeMask)
+      } else {
+        startForeground(foregroundId, foregroundNotification)
+      }
     } catch (_: Exception) {
       // Never lose the shade entry because startForeground was refused.
       manager.notify(foregroundId, foregroundNotification)
