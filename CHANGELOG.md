@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Gemini AI Chat & Focus Translator
+
+- Replaced the Habits page with an optional Gemini AI chat (Flash/Pro, bring your own API key) and added an AI translator inside Focus Room. Habits tables, data, and backup compatibility are preserved; only the page and its dead UI styles were removed.
+- The API key is held in memory for the app session only — never written to disk, SQLite, or workspace backups — and prompts are sent only to `generativelanguage.googleapis.com` (the single CSP connect-src addition). OS-keychain storage is a possible future decision; plaintext storage was deliberately not added.
+- Requests time out (60s chat / 30s translate) with a Cancel button, offline failures show a friendly message, and only the most recent conversation slice (20 messages / ~24k characters) is sent to bound cost and latency; the full conversation stays visible locally.
+- AI replies render a safe Markdown subset (code blocks, lists, bold, inline code) as React elements — model output is never injected as HTML. Streaming was not added; replies arrive whole.
+- Core features remain fully offline; without a key or connection the AI surfaces show an error and nothing else is affected.
+
 ## Unreleased — Focus Data Integrity
 
 - Focus statistics are now computed with SQL aggregates over all records; the 100-session list is recent history only. Sidebar daily goal, Dashboard, Focus Room, and Statistics use completed Pomodoro/Deep/Flowtime aggregates, so totals no longer stop at 100 sessions and non-completed sessions never count.
