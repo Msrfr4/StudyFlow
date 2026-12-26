@@ -17,6 +17,11 @@ import {
   MUSIC_CHANGED_EVENT, addTrack, deleteTrack, getTrack, listTracks,
 } from "../lib/music-store";
 import type { MusicTrackMeta } from "../lib/music-store";
+import { buildMediaNotificationPayload, decideMediaNotificationAction } from "../engine/media-notification.js";
+import {
+  listenMediaNotificationActions, syncMediaNotification, syncWebMediaSession,
+  takePendingMediaNotificationActions,
+} from "../lib/media-notification";
 
 const PROFILE_ICONS: Record<SoundscapeProfile, ElementType> = {
   rain: CloudRain,
@@ -137,6 +142,10 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
   const [duration, setDuration] = useState(0);
   const [loopMode, setLoopMode] = useState<LoopMode>(readSavedLoopMode);
   const [error, setError] = useState("");
+  // Android media notification stays up while paused-after-playing so
+  // the shade keeps a Play control; Stop (or leaving the Focus Room)
+  // dismisses it. Separate id/channel from the timer notification.
+  const [mediaActive, setMediaActive] = useState(false);
 
   const soundscapeRef = useRef<SoundscapeHandle | null>(null);
   const pendingStopsRef = useRef(new Map<SoundscapeHandle, number>());
@@ -463,6 +472,104 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
     selectProfile(next.id);
   }
 
+  // --- Android media notification (shade + Web MediaSession) ---
+  useEffect(() => {
+    if (playing) setMediaActive(true);
+  }, [playing]);
+  useEffect(() => {
+    // Selected track deleted from the library: nothing left to resume.
+    if (mediaActive && lastKind === "music" && !currentTrack && !trackPlaying) {
+      setMediaActive(false);
+    }
+  }, [mediaActive, lastKind, currentTrack, trackPlaying]);
+
+  const stopPlayback = useCallback(() => {
+    stopSoundscape(0.4);
+    pauseMusic();
+    setMediaActive(false);
+  }, [pauseMusic, stopSoundscape]);
+
+  const mediaHandlersRef = useRef({ toggleNowPlaying, skip, stopPlayback, playing });
+  mediaHandlersRef.current = { toggleNowPlaying, skip, stopPlayback, playing };
+  const mediaActiveRef = useRef(mediaActive);
+  mediaActiveRef.current = mediaActive;
+
+  const mediaPayload = buildMediaNotificationPayload({
+    active: mediaActive,
+    kind: lastKind,
+    playing,
+    title: lastKind === "music" ? currentTrack?.title ?? "" : selectedOption.label,
+    subtitle: lastKind === "music" ? "" : selectedOption.subtitle,
+    queueLength: tracks.length,
+  });
+  const mediaSignature = mediaPayload ? JSON.stringify(mediaPayload) : "null";
+  useEffect(() => {
+    const payload = mediaSignature === "null" ? null : JSON.parse(mediaSignature);
+    void syncMediaNotification(payload);
+    syncWebMediaSession(payload, {
+      play: () => { if (!mediaHandlersRef.current.playing) mediaHandlersRef.current.toggleNowPlaying(); },
+      pause: () => { if (mediaHandlersRef.current.playing) mediaHandlersRef.current.toggleNowPlaying(); },
+      stop: () => mediaHandlersRef.current.stopPlayback(),
+      next: () => mediaHandlersRef.current.skip(1),
+      prev: () => mediaHandlersRef.current.skip(-1),
+    });
+  }, [mediaSignature]);
+  // Music position for system media controls (best-effort layer).
+  useEffect(() => {
+    if (!mediaActive || lastKind !== "music" || !currentTrack) return;
+    syncWebMediaSession(
+      buildMediaNotificationPayload({
+        active: true, kind: "music", playing,
+        title: currentTrack.title, queueLength: tracks.length,
+      }),
+      {
+        play: () => { if (!mediaHandlersRef.current.playing) mediaHandlersRef.current.toggleNowPlaying(); },
+        pause: () => { if (mediaHandlersRef.current.playing) mediaHandlersRef.current.toggleNowPlaying(); },
+        stop: () => mediaHandlersRef.current.stopPlayback(),
+        next: () => mediaHandlersRef.current.skip(1),
+        prev: () => mediaHandlersRef.current.skip(-1),
+      },
+      { positionSeconds: position, durationSeconds: duration > 0 ? duration : currentTrack.duration ?? 0 },
+    );
+  }, [mediaActive, lastKind, currentTrack, playing, position, duration, tracks.length]);
+  // Leaving the Focus Room stops playback (existing behaviour), so the
+  // media notification goes with it.
+  useEffect(() => () => {
+    void syncMediaNotification(null);
+    syncWebMediaSession(null, {
+      play: () => undefined, pause: () => undefined, stop: () => undefined,
+      next: () => undefined, prev: () => undefined,
+    });
+  }, []);
+  // Shade actions run the same handlers as the in-app controls.
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    let lastAction = "";
+    let lastActionAt = 0;
+    const handle = (action: string) => {
+      const at = Date.now();
+      if (action === lastAction && at - lastActionAt < 1500) return;
+      lastAction = action;
+      lastActionAt = at;
+      const decision = decideMediaNotificationAction(action, { active: mediaActiveRef.current });
+      const handlers = mediaHandlersRef.current;
+      if (decision === "toggle") handlers.toggleNowPlaying();
+      else if (decision === "stop") handlers.stopPlayback();
+      else if (decision === "next") handlers.skip(1);
+      else if (decision === "prev") handlers.skip(-1);
+    };
+    void (async () => {
+      unlisten = await listenMediaNotificationActions((action) => {
+        handle(action);
+        void takePendingMediaNotificationActions();
+      });
+      if (cancelled) { unlisten?.(); return; }
+      for (const action of await takePendingMediaNotificationActions()) handle(action);
+    })();
+    return () => { cancelled = true; unlisten?.(); };
+  }, []);
+
   function cycleLoopMode() {
     const next = nextLoopMode(loopMode);
     setLoopMode(next);
@@ -484,7 +591,7 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
 
   return (
     <section className="panel ambience-panel amb-player" aria-label="Focus ambience and music">
-      <div className="ambience-heading">
+      <div className="ambience-heading" data-tour="focus-ambience">
         <div>
           <div className="eyebrow">SET THE ATMOSPHERE</div>
           <h3>Ambience &amp; music</h3>

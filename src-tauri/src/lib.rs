@@ -1,4 +1,6 @@
 mod connections;
+mod focus_notification;
+mod media_notification;
 
 use rusqlite::{params_from_iter, types::Value as SqlValue, Connection};
 use serde::Deserialize;
@@ -34,7 +36,7 @@ fn json_to_sql(value: &Value) -> Result<SqlValue, String> {
 // mini windows only get what they render with. Capabilities are also split
 // per window (capabilities/default.json = main, mini.json = minis, no SQL),
 // but label checks hold even if a capability is loosened later.
-fn main_window_only(label: &str) -> bool { label == "main" }
+pub(crate) fn main_window_only(label: &str) -> bool { label == "main" }
 fn mini_timer_read_allowed(label: &str) -> bool { matches!(label, "main" | "mini-timer") }
 fn close_mini_allowed(caller: &str, target: &str) -> bool {
     matches!(target, "mini-timer" | "mini-translator") && (caller == "main" || caller == target)
@@ -637,14 +639,27 @@ pub fn run() {
         },
     ];
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(
             tauri_plugin_sql::Builder::default()
                 .add_migrations("sqlite:studyflow.db", migrations)
                 .build(),
         )
-        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_opener::init());
+    // Android only: ongoing focus-timer shade notification. The plugin
+    // is not linked on desktop, and no frontend capability is granted
+    // for it — Rust commands in focus_notification.rs drive it.
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_notification::init());
+    builder
         .manage(Mutex::new(MiniShared::default()))
+        .manage(focus_notification::PendingFocusActions::default())
+        .manage(media_notification::PendingMediaActions::default())
+        .setup(|app| {
+            focus_notification::setup(app.handle());
+            media_notification::setup(app.handle());
+            Ok(())
+        })
         .on_window_event(|window, event| {
             // Closing the main window must not leave always-on-top minis
             // (or the in-memory Gemini key) behind. Destroyed is used so
@@ -686,7 +701,11 @@ pub fn run() {
             set_mini_timer_state,
             get_mini_timer_state,
             toggle_mini_windows,
-            close_mini_window
+            close_mini_window,
+            focus_notification::sync_focus_notification,
+            focus_notification::take_pending_focus_notification_actions,
+            media_notification::sync_media_notification,
+            media_notification::take_pending_media_notification_actions
         ])
         .run(tauri::generate_context!())
         .expect("error while running StudyFlow");

@@ -1,17 +1,25 @@
 export declare const TOUR_STORAGE_KEY: string;
 export declare const TOUR_SEEN_VALUE: string;
-export declare const TOUR_STEP_IDS: readonly [
-  "welcome",
-  "focus-room",
-  "planner-tasks",
-  "ai",
-  "statistics",
-  "ambience",
-  "mini-widgets",
-  "done",
-];
-export type TourStepId = (typeof TOUR_STEP_IDS)[number];
-export declare const TOUR_SWIPE_THRESHOLD_PX: number;
+
+export type TourPage =
+  | "dashboard"
+  | "planner"
+  | "tasks"
+  | "focus"
+  | "ai"
+  | "statistics"
+  | "settings";
+
+export interface TourStepDef {
+  id: string;
+  page: TourPage;
+  target: string;
+  fallbackTarget?: string;
+}
+
+export declare const TOUR_STEPS: readonly TourStepDef[];
+export declare const TOUR_STEP_IDS: readonly string[];
+export type TourStepId = (typeof TOUR_STEPS)[number]["id"];
 
 export interface TourStorage {
   getItem(key: string): string | null;
@@ -42,4 +50,33 @@ export declare function shouldShowTour(
 export declare function markTourSeen(storage?: TourStorage | null): boolean;
 export declare function resetTourSeen(storage?: TourStorage | null): boolean;
 export declare function clampTourStep(index: number): number;
-export declare function resolveTourSwipe(deltaX: number, deltaY: number, thresholdPx?: number): -1 | 0 | 1;
+
+export interface TourRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export interface SpotlightLayoutInput {
+  targetRect?: TourRect | null;
+  bubbleSize?: { width: number; height: number };
+  viewport: { width: number; height: number };
+  safeInsets?: { top?: number; right?: number; bottom?: number; left?: number };
+  reservedBottom?: number;
+  margin?: number;
+  gap?: number;
+  spotlightPad?: number;
+}
+
+export type SpotlightPlacement = "below" | "above" | "right" | "left" | "center";
+
+export interface SpotlightLayout {
+  placement: SpotlightPlacement;
+  spotlight: TourRect | null;
+  bubble: { left: number; top: number; width: number };
+  tailOffset: number;
+  maxBubbleHeight: number;
+}
+
+export declare function computeSpotlightLayout(input: SpotlightLayoutInput): SpotlightLayout;

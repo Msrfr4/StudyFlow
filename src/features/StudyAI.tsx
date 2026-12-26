@@ -507,7 +507,7 @@ export function AIChatPage({onOpenSettings}:{onOpenSettings?:()=>void}={}) {
           : <div className="ai-message model" key={i} dir="auto"><span className="ai-message-label">{persona?persona.name:"Gemini"}</span><MarkdownLite text={m.text}/><button type="button" className="ai-copy-button" onClick={() => void copyMessage(i, m.text)} aria-label="Copy response">{copiedIndex===i?<Check size={14}/>:<Copy size={14}/>} {copiedIndex===i?"Copied":"Copy"}</button></div>)}
         {busy&&<div className="ai-thinking" role="status" aria-label="Thinking"><span/><span/><span/></div>}
       </div>
-      <form onSubmit={send} className="ai-compose">
+      <form onSubmit={send} className="ai-compose" data-tour="ai-composer">
         <textarea ref={composerRef} value={draft} onChange={e=>setDraft(e.target.value)} maxLength={12000} rows={1}
           placeholder="Ask a study question…" aria-label="Message"
           onKeyDown={e=>{ if(e.key==="Enter" && !e.shiftKey && !e.nativeEvent.isComposing){ e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }}/>
@@ -558,7 +558,7 @@ export function FocusTranslator({compact=false,onOpenSettings}:{compact?:boolean
       if (gate.isCurrent(token)) setBusy(false);
     }
   }
-  return <section className={`focus-translator ${compact?"compact":""}`}>
+  return <section className={`focus-translator ${compact?"compact":""}`} data-tour={compact?undefined:"focus-translator"}>
     {!compact&&<button type="button" className="brain-dump-toggle" aria-expanded={open} onClick={()=>setOpen(!open)}><Languages size={16}/> AI translator <span>Translate study notes without leaving focus</span></button>}
     {open&&<div className="ai-panel">
       {!hasKey&&<p className="mini-translator-hint">Add your Gemini API key in Settings — it applies everywhere in the app for this session.{onOpenSettings&&<> <button type="button" className="text-button" onClick={onOpenSettings}>Open Settings</button></>}</p>}

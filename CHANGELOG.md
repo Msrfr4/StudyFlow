@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased — PR #24 Android media notification
+
+- Playing an ambience soundscape or My-music track on Android now posts a separate ongoing media notification (own id/channel, coexists with the timer notification; shared branding and one-time permission prompt): track/soundscape name, Playing/Paused state, Previous / Play-Pause / Next / Stop actions running the same in-app handlers; tap opens the Focus Room; Stop or leaving the Focus Room dismisses it. The player also feeds the Web MediaSession API (metadata/position/handlers) for lock-screen controls where the WebView supports it. Honest limit: media-style, not a true native MediaSession (that needs a custom Kotlin plugin + media foreground service) — see docs/ANDROID_FOCUS_NOTIFICATION.md.
+
+## Unreleased — PR #24 Android focus-timer notification
+
+- Starting a focus session on Android now posts an ongoing shade notification (StudyFlow icon, mint accent, task/mode title) with a chronometer counting the remaining time down by itself (Flowtime counts up); paused/complete states show the frozen time. Actions: Pause/Resume, Finish, Cancel; tapping opens the Focus Room. It updates in place across pause/resume/complete/auto-restart and is removed on finish/discard.
+- Cancel discards without saving but keeps the recorded-time confirmation: it opens the Focus Room and runs the same discard flow as the in-app button. Pause/Resume/Finish likewise run the exact in-app handlers.
+- Implemented with the official tauri-plugin-notification driven from Rust (Android-only dependency, no frontend capability), so it survives CI regenerating gen/android; branded icon drawables are copied in after `tauri android init` by scripts/patch-android-notification.mjs. POST_NOTIFICATIONS is requested once, when the first session starts; denial just means no shade notification. No foreground service (chronometer + timestamp timer need no background code). Desktop unchanged. Design/limits: docs/ANDROID_FOCUS_NOTIFICATION.md.
+
+## Unreleased — PR #24 spotlight guided tour
+
+- App tour rebuilt as a per-page spotlight walkthrough (12 steps): Next/Back actually navigate Home → Planner → Tasks → Focus → AI chat → Statistics → More → Settings, dimming the screen and ringing the real element each step explains (Up Next/Start focus, Build plan, New task + filters, timer, modes/session lengths, translator, ambience, AI composer + Gemini key note, statistics overview, More, Settings/replay), with a thought-bubble card whose tail points at the element.
+- Bubble placement avoids the element, bottom navigation, and safe areas; target is scrolled into view and the ring/bubble recompute on scroll, resize, and orientation change. Back/Skip/progress, focus trap + ARIA dialog/progressbar/live region, >=48px targets, reduced-motion respected.
+- Auto-shows once on Android/phone with a new seen-flag version (v3), so everyone gets the new tour once; desktop never auto-shows. Replay from More → App tour or the new Settings → App tour section.
+
 ## Unreleased — PR #24 custom picker + AI composer fix
 
 - All 19 native selects replaced with an in-app picker (bottom sheet on phones, dropdown on desktop): Focus Room task, task subject/priority/category, exam/lecture/topic fields, settings, Gemini model, translate-to. Search for long lists, checkmark selected, keyboard/ARIA, >=48px rows.
