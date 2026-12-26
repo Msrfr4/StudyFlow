@@ -23,12 +23,16 @@ export interface TourPlatformInput {
   userAgent?: string | null;
   platform?: string | null;
   userAgentData?: { platform?: string | null } | string | null;
+  coarsePointer?: boolean;
+  viewportWidth?: number;
+  maxTouchPoints?: number;
 }
 
 export interface ShouldShowTourOptions extends TourPlatformInput {
   storage?: TourStorage | null;
 }
 
+export declare function isPhoneLike(input?: TourPlatformInput | null): boolean;
 export declare function isAndroidLike(input?: string | TourPlatformInput | null): boolean;
 export declare function hasSeenTour(storage?: TourStorage | null): boolean;
 export declare function shouldShowTour(

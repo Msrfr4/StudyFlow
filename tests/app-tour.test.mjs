@@ -6,6 +6,7 @@ import {
   TOUR_STEP_IDS,
   TOUR_SWIPE_THRESHOLD_PX,
   isAndroidLike,
+  isPhoneLike,
   hasSeenTour,
   shouldShowTour,
   markTourSeen,
@@ -166,4 +167,18 @@ test("resolveTourSwipe ignores short, vertical, and invalid gestures", () => {
   assert.equal(resolveTourSwipe(Number.NaN, 0), 0);
   assert.equal(resolveTourSwipe(-80, Number.NaN), 0);
   assert.equal(resolveTourSwipe(-30, 0, 24), 1); // custom threshold
+});
+
+test("phone fallback: coarse pointer + narrow viewport shows tour without Android UA", () => {
+  assert.equal(isPhoneLike({ coarsePointer: true, viewportWidth: 390 }), true);
+  assert.equal(isPhoneLike({ coarsePointer: true, viewportWidth: 1280 }), false);
+  assert.equal(isPhoneLike({ coarsePointer: false, viewportWidth: 390, maxTouchPoints: 0 }), false);
+  assert.equal(shouldShowTour(fakeStorage(), { userAgent: LINUX_UA, coarsePointer: true, viewportWidth: 360 }), true);
+  assert.equal(shouldShowTour(fakeStorage(), { userAgent: WINDOWS_UA, coarsePointer: false, viewportWidth: 390 }), false);
+});
+
+test("tour storage key is v2 so users who never saw v1 get the tour", () => {
+  assert.equal(TOUR_STORAGE_KEY, "studyflow-app-tour-seen-v2");
+  const legacy = fakeStorage({ "studyflow-app-tour-seen-v1": "1" });
+  assert.equal(shouldShowTour(legacy, ANDROID_UA), true);
 });

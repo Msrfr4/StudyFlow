@@ -97,9 +97,9 @@ const STEPS: TourStep[] = [
     id: "mini-widgets",
     icon: PictureInPicture2,
     accent: "violet",
-    eyebrow: "Mini widgets",
-    title: "Timer and translator, floating",
-    body: "Tap Mini timer in the Focus room to keep a small floating timer and translator on screen while you work. Drag them anywhere; tap again to close both.",
+    eyebrow: "Translator",
+    title: "Translate without leaving focus",
+    body: "The translator sits right in the Focus room: paste English study notes and get Arabic, or swap the direction, without pausing your session.",
   },
   {
     id: "done",

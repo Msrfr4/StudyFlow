@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — PR #24 mobile UI v2 (phone-native redesign)
+
+- Mobile layout rebuilt phone-first: zero horizontal overflow at 360/390px (min-width:0 everywhere, single-column grids, headings wrap), Focus timer hero sized to viewport, mode/length chips wrap in grids, soundscapes 2-column grid fits, now-playing is a compact stacked player that no longer covers the bottom nav or timer actions, extra bottom padding so nothing hides behind the nav. Desktop unchanged.
+- Desktop-only focus features hidden on phones: mini floating timer/translator widgets and Minimal focus heading actions (native mini windows remain a Windows feature); translator stays as a simple stacked card in the Focus room.
+- First-run tour fix: phone detection fallback (coarse pointer + narrow viewport) for Android WebViews with reduced UA, and storage key bumped to v2 so users who never saw the tour get it once. Tour step updated to the in-room translator.
+
 ## Unreleased — PR #24 second audit + Android first-run tour
 
 - Android first-run tutorial: an 8-step swipeable tour (Welcome, Focus Room/timer, Planner/Tasks, AI chat/translator + Gemini key in Settings, Statistics, Ambience/My music, Mini widgets, Done) shown once on Android only, skippable, replayable from More → App tour. Desktop unchanged.

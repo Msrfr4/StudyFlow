@@ -14,7 +14,7 @@
 // storage is passed, globalThis.localStorage is used if it exists.
 
 /** localStorage key recording that the first-run tour has been seen. */
-export const TOUR_STORAGE_KEY = "studyflow-app-tour-seen-v1";
+export const TOUR_STORAGE_KEY = "studyflow-app-tour-seen-v2";
 
 /** Value written by markTourSeen. Any other non-empty value except
  *  "0"/"false" also counts as seen, so future writers stay compatible. */
@@ -78,6 +78,27 @@ export function isAndroidLike(input) {
   );
 }
 
+/**
+ * Phone fallback: some Android WebViews report a reduced/desktop UA
+ * with no "Android" token (Mohamed's device never auto-showed the
+ * tour). A coarse pointer + narrow viewport is a phone in practice;
+ * desktop windows report a fine pointer. Accepts injected
+ * { coarsePointer, viewportWidth, maxTouchPoints } for tests, or
+ * reads matchMedia/innerWidth/navigator in the browser.
+ */
+export function isPhoneLike(input) {
+  let coarse, width, touch;
+  if (input && typeof input === "object" && ("coarsePointer" in input || "viewportWidth" in input || "maxTouchPoints" in input)) {
+    coarse = input.coarsePointer; width = input.viewportWidth; touch = input.maxTouchPoints;
+  } else if (input === undefined || (input && typeof input === "object")) {
+    try { coarse = globalThis.matchMedia?.("(pointer: coarse)")?.matches; } catch { coarse = undefined; }
+    width = globalThis.innerWidth;
+    touch = globalThis.navigator?.maxTouchPoints;
+  } else return false;
+  const narrow = typeof width === "number" && width > 0 && width <= 720;
+  return Boolean(narrow && (coarse === true || (typeof touch === "number" && touch > 0 && coarse !== false)));
+}
+
 /** True when storage already records the tour as seen. Unreadable or
  *  missing storage counts as seen here (fail closed: never nag on
  *  every launch when "seen" cannot be persisted). */
@@ -112,7 +133,7 @@ export function shouldShowTour(storage, platformInput) {
     storage &&
     typeof storage === "object" &&
     !isStorageLike(storage) &&
-    ("storage" in storage || "userAgent" in storage || "platform" in storage || "userAgentData" in storage)
+    ("storage" in storage || "userAgent" in storage || "platform" in storage || "userAgentData" in storage || "coarsePointer" in storage || "viewportWidth" in storage || "maxTouchPoints" in storage)
   ) {
     platform = storage;
     store = storage.storage;
@@ -120,7 +141,7 @@ export function shouldShowTour(storage, platformInput) {
     platform = storage;
     store = undefined;
   }
-  if (!isAndroidLike(platform)) return false;
+  if (!isAndroidLike(platform) && !isPhoneLike(platform)) return false;
   return !hasSeenTour(store);
 }
 

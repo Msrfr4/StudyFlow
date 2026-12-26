@@ -340,3 +340,143 @@
   .focus-custom-duration .button{min-height:48px;padding:10px 18px}
 }
 @media(max-width:720px) and (prefers-reduced-motion:reduce){.date-picker-popover{animation:none}}
+
+/* ============================================================
+   Mobile v2 (2026-12-26) — phone-native, from scratch.
+   Root causes of v1 overflow on Mohamed's device:
+   - flex/grid children kept min-width:auto, so nowrap content
+     (now-playing controls, section subtitles) forced panels
+     wider than the viewport;
+   - .timer-stage (80vw) beat .mini-timer-stage at equal
+     specificity, making the mini timer huge;
+   - desktop features (mini floaters, minimal focus) do not
+     belong on a phone.
+   Rules below win by order + specificity. Desktop untouched.
+   ============================================================ */
+@media(max-width:720px){
+  html,body,#root{width:100%;max-width:100%;overflow-x:hidden}
+  .app-shell,.main-area,.page-scroll{width:100%;max-width:100%;min-width:0}
+  .page-scroll{padding:14px 14px calc(118px + env(safe-area-inset-bottom));overflow-x:hidden}
+  .page-scroll>*{min-width:0;max-width:100%}
+  img,svg,video{max-width:100%}
+  .panel,.metric-card,.task-group,.exam-card,.subject-card,.integration-card,
+  .focus-console,.focus-side,.ambience-panel,.session-summary,.recent-sessions,
+  .dashboard-banner,.insights-panel{min-width:0;max-width:100%}
+  .panel-heading,.amb-section-head,.music-library-head{flex-wrap:wrap;min-width:0}
+  .amb-section-head span,.music-library-head span{white-space:normal;text-align:right}
+  h1,h2,h3,p,strong,small,span{overflow-wrap:break-word}
+
+  /* Headings: title full width, no clipped words. */
+  .page-heading{flex-direction:column;align-items:stretch;gap:10px}
+  .page-heading>div{min-width:0}
+  .page-heading h1{font-size:25px;line-height:1.15;white-space:normal}
+  .page-heading p{font-size:13px;line-height:1.5}
+  .heading-action{width:100%}
+  .heading-action .button{width:100%}
+
+  /* Desktop-only focus features hidden on phones. */
+  .focus-heading-actions{display:none!important}
+  .mini-timer-widget,.mini-translator-widget{display:none!important}
+  .page-scroll:has(.focus-layout) .page-heading{flex-direction:column;align-items:stretch}
+  .page-scroll:has(.focus-layout) .page-heading .eyebrow,
+  .page-scroll:has(.focus-layout) .page-heading p{display:block}
+
+  /* Focus: one column, everything inside the padding. */
+  .focus-layout{display:flex;flex-direction:column;gap:14px;width:100%}
+  .focus-layout>*{min-width:0;width:100%}
+  .focus-console{padding:16px 14px 18px;overflow:hidden}
+  .focus-console>*{min-width:0;max-width:100%}
+  .focus-mode-switch{display:flex;flex-wrap:wrap;width:100%;overflow:visible;border-radius:18px}
+  .focus-mode-switch button{flex:1 1 30%;min-width:0;min-height:46px;padding:9px 6px;font-size:12.5px;white-space:normal;line-height:1.2}
+  .timer-stage{width:min(76vw,300px);height:min(76vw,300px);margin:16px auto 6px}
+  .timer-center strong{font-size:clamp(42px,13vw,56px)}
+  .focus-duration-picker{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;width:100%;overflow:visible}
+  .focus-duration-picker>span{grid-column:1/-1;text-align:center}
+  .focus-duration-picker button{min-width:0;width:100%;min-height:48px;padding:10px 4px}
+  .focus-custom-duration{flex-wrap:wrap;justify-content:center;width:100%}
+  .timer-task-select{width:100%}
+  .timer-actions{position:static;width:100%;flex-wrap:wrap}
+  .timer-actions .button{flex:1 1 40%;min-width:0}
+  .timer-actions .button.primary,.timer-actions .button.secondary.large{flex:1 1 100%}
+  .focus-auto-restart{width:100%;display:flex;align-items:center;gap:12px}
+  .focus-auto-restart>div{min-width:0;flex:1}
+  .focus-auto-restart-switch{flex:0 0 auto}
+  .focus-resume-point,.focus-brain-dump{width:100%;max-width:100%}
+  .focus-side{display:flex;flex-direction:column;gap:14px}
+  .focus-side>*{min-width:0;width:100%}
+
+  /* Translator: simple stacked card, no floater. */
+  .focus-translator{width:100%;max-width:100%;margin:0;padding:14px}
+  .focus-translator .ai-compose{display:grid;gap:10px}
+  .focus-translator textarea{width:100%;min-width:0;font-size:16px}
+  .focus-translator .button{width:100%}
+
+  /* Ambience: 2-col grid that truly fits 360px. */
+  .ambience-panel{padding:14px}
+  .amb-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;width:100%}
+  .amb-card{min-width:0;padding:7px 7px 10px}
+  .amb-art{height:70px}
+  .amb-card strong,.amb-card small{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.3}
+  .amb-card-play{width:36px;height:36px;right:6px;bottom:6px}
+  .amb-track{min-width:0}
+  .amb-track-main{min-width:0}
+  .amb-track-time{flex:0 0 auto}
+
+  /* Now-playing: compact stacked player, never wider than screen,
+     never covering the bottom nav or timer actions. */
+  .amb-now-playing,.amb-now-playing.is-playing{
+    position:static;left:auto;right:auto;bottom:auto;width:100%;max-width:100%;
+    margin-top:14px;padding:12px;border-radius:18px;
+  }
+  .focus-layout:has(.amb-now-playing.is-playing){padding-bottom:0}
+  .amb-now-row{display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;align-items:center}
+  .amb-now-art{width:44px;height:44px}
+  .amb-now-meta{min-width:0}
+  .amb-now-meta strong,.amb-now-meta small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .amb-now-controls{grid-column:1/-1;display:flex;justify-content:center;align-items:center;gap:6px}
+  .amb-control{width:44px;height:44px;flex:0 0 auto}
+  .amb-play-button{width:52px;height:52px;flex:0 0 auto}
+  .amb-seek-row,.amb-volume-row{display:flex;align-items:center;gap:8px;width:100%;min-width:0}
+  .amb-seek-row input,.amb-volume-row input{flex:1 1 auto;min-width:0;width:auto}
+  .amb-seek-row span,.amb-volume-row strong{flex:0 0 auto;min-width:34px}
+  .amb-live-row{white-space:normal;line-height:1.4}
+
+  /* Every other page: single column, no fixed tracks. */
+  .dashboard-columns,.lower-grid,.planner-grid,.calendar-layout,.stats-grid,
+  .profile-grid,.subjects-grid,.form-grid,.theme-choice,.replan-preview-grid,
+  .energy-recommendation-grid,.insights-grid,.balance-layout{grid-template-columns:minmax(0,1fr)!important}
+  .metrics-grid,.records-grid,.replan-summary,.rhythm-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dashboard-banner{padding:18px}
+  .banner-art{display:none}
+  .toolbar{flex-wrap:wrap}
+  .search-box{flex:1 1 100%;min-width:0}
+  .task-row{min-width:0}
+  .task-row-main{min-width:0}
+  .week-strip{grid-template-columns:repeat(7,minmax(0,1fr))}
+  .week-day{min-width:0;padding:8px 1px}
+  .calendar-legend{grid-template-columns:minmax(0,1fr)}
+  .rhythm-editor-fields{grid-template-columns:minmax(0,1fr)}
+  .rhythm-calendar{grid-template-columns:repeat(7,minmax(0,1fr))}
+  .heatmap{min-width:0;width:100%}
+  .heatmap-cell{min-width:0}
+  .weekly-row{grid-template-columns:minmax(0,1fr) auto}
+  .exam-card{flex-direction:column;align-items:stretch}
+  .settings-row{flex-direction:column;align-items:stretch}
+  .settings-row select,.settings-row input{width:100%;min-width:0}
+  .modal{width:100%;max-width:100%}
+  .more-sheet{width:100%;max-width:100%}
+  .more-sheet-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ai-page{width:100%;max-width:100%}
+  .ai-message{max-width:92%}
+  .ai-compose{min-width:0}
+  .ai-compose textarea{min-width:0}
+  .bottom-nav{left:10px;right:10px;max-width:calc(100vw - 20px)}
+  .bottom-nav-item{min-width:0}
+  .bottom-nav-item span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+}
+@media(max-width:400px){
+  .page-scroll{padding-left:12px;padding-right:12px}
+  .timer-stage{width:min(78vw,280px);height:min(78vw,280px)}
+  .amb-art{height:62px}
+  .focus-mode-switch button{font-size:12px}
+}
