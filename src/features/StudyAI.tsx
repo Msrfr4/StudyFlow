@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ChangeEvent, FormEvent, ReactNode } from "react";
-import { MessageSquare, Languages, Send, Settings2, Trash2, Upload, UserRound, X } from "lucide-react";
+import { ArrowLeftRight, MessageSquare, Languages, Send, Settings2, Trash2, Upload, UserRound, X } from "lucide-react";
 import {
   buildRequestBody, describeRequestError, extractReplyText, mapHttpError,
   parseInline, parseMarkdownLite, CHAT_TIMEOUT_MS, TRANSLATE_TIMEOUT_MS,
@@ -269,6 +269,13 @@ export function FocusTranslator({compact=false}:{compact?:boolean}={}) {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const abortRef = useRef<AbortController | null>(null);
+  const sourceLanguage = target==="Arabic" ? "English" : "Arabic";
+  function swapDirection(){
+    // PiP translator flips English<->Arabic; current result becomes the new input.
+    setTarget(target==="Arabic" ? "English" : "Arabic");
+    if(result){setSource(result);setResult("");}
+    setError("");
+  }
   async function translate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy||!source.trim()) return;
@@ -290,10 +297,13 @@ export function FocusTranslator({compact=false}:{compact?:boolean}={}) {
       {!compact&&<AISettings/>}
       {compact&&!sessionKey.trim()&&<p className="mini-translator-hint">Add your Gemini API key in the AI translator or AI chat settings first — it is shared for this app session.</p>}
       <form className="ai-compose" onSubmit={translate}>
-        <label className="form-field"><span>Text to translate</span><textarea value={source} onChange={e=>setSource(e.target.value)} maxLength={12000} rows={compact?2:4} placeholder="Paste a passage…"/></label>
-        <label className="form-field"><span>Translate to</span><select value={target} onChange={e=>setTarget(e.target.value)}>
+        {compact&&<div className="mini-translator-direction"><span>{sourceLanguage}</span>
+          <button type="button" className="mini-swap-button" onClick={swapDirection} aria-label={`Swap translation direction to ${target} to ${sourceLanguage}`} title="Swap direction"><ArrowLeftRight size={14}/></button>
+          <span>{target}</span></div>}
+        <label className="form-field"><span>{compact?`${sourceLanguage} text`:"Text to translate"}</span><textarea value={source} onChange={e=>setSource(e.target.value)} maxLength={12000} rows={compact?2:4} placeholder={compact?"Type or paste…":"Paste a passage…"} dir="auto"/></label>
+        {!compact&&<label className="form-field"><span>Translate to</span><select value={target} onChange={e=>setTarget(e.target.value)}>
           {["Arabic","English","French","Spanish","German","Turkish"].map(l=><option key={l}>{l}</option>)}
-        </select></label>
+        </select></label>}
         {busy
           ? <button type="button" className="button secondary small" onClick={()=>abortRef.current?.abort()}><X size={14}/> Cancel</button>
           : <button className="button secondary small" disabled={!source.trim()}>Translate</button>}
