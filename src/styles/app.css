@@ -889,24 +889,27 @@ button{transition:transform .16s ease,background .18s ease,border-color .18s eas
 .focus-side>.focus-translator{margin-top:0;background:var(--surface);padding:14px 16px;border-radius:16px}
 .focus-side>.focus-translator .ai-panel{padding:12px 0 2px}
 .focus-heading-actions{display:inline-flex;gap:8px;flex-wrap:wrap}
-/* Floating mini focus widget: clock + compact translator, draggable. */
-.mini-widget{position:fixed;z-index:120;width:min(320px,calc(100vw - 16px));max-height:calc(100dvh - 16px);overflow:auto;background:var(--surface);border:1px solid var(--border-strong,var(--border));border-radius:18px;box-shadow:0 22px 55px rgba(0,0,0,.38);padding:0 14px 14px}
+/* Two separate floating mini widgets: circular timer + translator, each draggable with its own close. */
+.mini-timer-widget{position:fixed;z-index:121;width:184px;height:184px;border-radius:50%;background:var(--surface);border:1px solid var(--border-strong,var(--border));box-shadow:0 22px 55px rgba(0,0,0,.38);cursor:grab;touch-action:none;user-select:none;display:grid;place-items:center}
+.mini-timer-widget:active{cursor:grabbing}
+.mini-timer-stage{width:168px;height:168px;margin:0}
+.mini-timer-center strong{font-size:34px}
+.mini-timer-center .timer-state{font-size:7px}
+.mini-timer-center span:last-child{font-size:7px}
+.mini-widget-close{position:absolute;top:6px;right:6px;z-index:2;border:0;background:var(--surface-2);color:var(--muted);width:26px;height:26px;border-radius:50%;display:grid;place-items:center;cursor:pointer}
+.mini-widget-close:hover{color:var(--text)}
+.mini-translator-widget{position:fixed;z-index:120;width:min(320px,calc(100vw - 16px));max-height:calc(100dvh - 16px);overflow:auto;background:var(--surface);border:1px solid var(--border-strong,var(--border));border-radius:18px;box-shadow:0 22px 55px rgba(0,0,0,.38);padding:0 14px 14px}
 .mini-widget-head{display:flex;align-items:center;gap:7px;padding:11px 2px 9px;cursor:grab;touch-action:none;user-select:none;color:var(--muted)}
 .mini-widget-head:active{cursor:grabbing}
 .mini-widget-head strong{color:var(--text);font-size:12px}
 .mini-widget-head span{flex:1;font-size:9px;color:var(--subtle)}
 .mini-widget-head button{border:0;background:var(--surface-2);color:var(--muted);width:28px;height:28px;border-radius:50%;display:grid;place-items:center;cursor:pointer}
-.mini-widget-clock{text-align:center;padding:4px 0 12px;border-bottom:1px solid var(--border);margin-bottom:12px}
-.mini-widget-clock strong{display:block;font:700 44px var(--font-display);letter-spacing:-1.5px;font-variant-numeric:tabular-nums;line-height:1.05}
-.mini-widget-clock span{font-size:8px;letter-spacing:1.5px;color:var(--mint);font-weight:700}
-.mini-widget-progress{height:5px;border-radius:99px;background:var(--surface-3);margin-top:11px;overflow:hidden}
-.mini-widget-progress i{display:block;height:100%;background:var(--mint);border-radius:99px;transition:width .4s linear}
-.mini-widget .focus-translator{border:0;margin:0;padding:0}
-.mini-widget .focus-translator .ai-panel{padding:0;gap:9px}
-.mini-widget .focus-translator .ai-compose{gap:8px}
-.mini-widget .focus-translator textarea{font-size:13px}
+.mini-translator-widget .focus-translator{border:0;margin:0;padding:0}
+.mini-translator-widget .focus-translator .ai-panel{padding:0;gap:9px}
+.mini-translator-widget .focus-translator .ai-compose{gap:8px}
+.mini-translator-widget .focus-translator textarea{font-size:13px}
 .mini-translator-hint{margin:0;font-size:11px;line-height:1.5;color:var(--amber)}
-@media(prefers-reduced-motion:reduce){.mini-widget-progress i{transition:none}}
+@media(prefers-reduced-motion:reduce){.mini-timer-widget .timer-halo{animation:none}}
 .mini-translator-direction{display:flex;align-items:center;justify-content:center;gap:12px;font-size:11px;font-weight:700;color:var(--text)}
 .mini-swap-button{width:34px;height:34px;border-radius:50%;border:1px solid var(--border);background:var(--surface-2);color:var(--mint);display:grid;place-items:center;cursor:pointer}
 .mini-swap-button:hover{border-color:rgba(139,215,181,.45)}

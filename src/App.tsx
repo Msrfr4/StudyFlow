@@ -28,6 +28,7 @@ import type { MissedWorkReplan } from "./engine/replan.js";
 import { calculateStudyRhythm } from "./engine/streaks.js";
 import type { StudyRhythmResult } from "./engine/streaks.js";
 import { playTimerAlert } from "./engine/timer-alert.js";
+import { clampWidgetPos, parseWidgetPos, toggleMiniWidgets } from "./engine/mini-widgets.js";
 import { checkConnectivity, openExternalUrl, validateYouTubeUrl } from "./lib/integrations";
 import type { ConnectivityState } from "./lib/integrations";
 import { daysUntil, formatDate, formatDuration, formatTime, localDateKey, formatClock } from "./lib/format";
@@ -649,13 +650,15 @@ function FocusPage({focus,remaining,tasks,sessions,todaySeconds,todaySessionCoun
  const [resumeSaving,setResumeSaving]=useState(false);
  const [resumeError,setResumeError]=useState("");
  const [suggestedBreakMinutes,setSuggestedBreakMinutes]=useState(breakSuggestion?.minutes||5);
- const [miniOpen,setMiniOpen]=useState(false);
- const [miniPos,setMiniPos]=useState<{x:number;y:number}>(()=>{try{const saved=JSON.parse(localStorage.getItem("studyflow-mini-widget-pos")||"null");if(saved&&Number.isFinite(saved.x)&&Number.isFinite(saved.y))return{x:Math.max(8,saved.x),y:Math.max(8,saved.y)};}catch{}return{x:16,y:16};});
- const miniDragRef=useRef<{dx:number;dy:number}|null>(null);
- function clampMiniPos(x:number,y:number){const w=Math.min(320,window.innerWidth-16);return{x:Math.min(Math.max(8,x),Math.max(8,window.innerWidth-w-8)),y:Math.min(Math.max(8,y),Math.max(8,window.innerHeight-120))};}
- function onMiniPointerDown(event:ReactPointerEvent){miniDragRef.current={dx:event.clientX-miniPos.x,dy:event.clientY-miniPos.y};(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);}
- function onMiniPointerMove(event:ReactPointerEvent){if(!miniDragRef.current)return;setMiniPos(clampMiniPos(event.clientX-miniDragRef.current.dx,event.clientY-miniDragRef.current.dy));}
- function onMiniPointerUp(){if(!miniDragRef.current)return;miniDragRef.current=null;setMiniPos(pos=>{try{localStorage.setItem("studyflow-mini-widget-pos",JSON.stringify(pos));}catch{}return pos;});}
+ const [miniTimerOpen,setMiniTimerOpen]=useState(false);
+ const [miniTranslatorOpen,setMiniTranslatorOpen]=useState(false);
+ const [miniTimerPos,setMiniTimerPos]=useState<{x:number;y:number}>(()=>parseWidgetPos(localStorage.getItem("studyflow-mini-timer-pos"),{x:16,y:16}));
+ const [miniTranslatorPos,setMiniTranslatorPos]=useState<{x:number;y:number}>(()=>parseWidgetPos(localStorage.getItem("studyflow-mini-translator-pos"),{x:16,y:216}));
+ const miniDragRef=useRef<{kind:"timer"|"translator";dx:number;dy:number}|null>(null);
+ function toggleMini(){const next=toggleMiniWidgets(miniTimerOpen,miniTranslatorOpen);setMiniTimerOpen(next.timerOpen);setMiniTranslatorOpen(next.translatorOpen);}
+ function onMiniPointerDown(kind:"timer"|"translator"){return(event:ReactPointerEvent)=>{const pos=kind==="timer"?miniTimerPos:miniTranslatorPos;miniDragRef.current={kind,dx:event.clientX-pos.x,dy:event.clientY-pos.y};(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);};}
+ function onMiniPointerMove(event:ReactPointerEvent){const drag=miniDragRef.current;if(!drag)return;const size=drag.kind==="timer"?{w:184,h:184}:{w:Math.min(320,window.innerWidth-16),h:280};const next=clampWidgetPos(event.clientX-drag.dx,event.clientY-drag.dy,size.w,size.h,window.innerWidth,window.innerHeight);if(drag.kind==="timer")setMiniTimerPos(next);else setMiniTranslatorPos(next);}
+ function onMiniPointerUp(){const drag=miniDragRef.current;if(!drag)return;miniDragRef.current=null;const save=(key:string)=>(pos:{x:number;y:number})=>{try{localStorage.setItem(key,JSON.stringify(pos));}catch{}return pos;};if(drag.kind==="timer")setMiniTimerPos(save("studyflow-mini-timer-pos"));else setMiniTranslatorPos(save("studyflow-mini-translator-pos"));}
  useEffect(()=>{setSuggestedBreakMinutes(breakSuggestion?.minutes||5);},[breakSuggestion]);
  useEffect(()=>{setResumeDraft(task?.resume_point||"");setResumeError("");},[focus.taskId,task?.resume_point]);
  useEffect(()=>()=>{audioRef.current?.stop();audioRef.current=null;},[]);
@@ -684,7 +687,7 @@ function FocusPage({focus,remaining,tasks,sessions,todaySeconds,todaySessionCoun
    catch(error){setResumeError(error instanceof Error?error.message:"Could not save this stopping point.");}
    finally{setResumeSaving(false);}
  }
- return <>{minimalMode?<div className="focus-minimal-heading"><div className="focus-minimal-brand"><span className="focus-minimal-mark">S</span><div><strong>StudyFlow</strong><span>MINIMAL FOCUS</span></div></div><span className="focus-heading-actions"><button type="button" className="button secondary small" onClick={()=>setMiniOpen(value=>!value)} aria-pressed={miniOpen}><PictureInPicture2 size={15}/> Mini timer</button><button type="button" className="button secondary small" onClick={onToggleMinimal} aria-label="Exit minimal focus mode"><Minimize2 size={15}/> Exit focus <kbd>Esc</kbd></button></span></div>:<PageHeading eyebrow="MAKE SPACE TO THINK" title="Focus room" description="A calmer place to do meaningful work. Choose your rhythm, set the atmosphere, and begin." action={<span className="focus-heading-actions"><button type="button" className="button secondary small" onClick={()=>setMiniOpen(value=>!value)} aria-pressed={miniOpen}><PictureInPicture2 size={15}/> Mini timer</button><button type="button" className="button secondary small" onClick={onToggleMinimal} aria-pressed={minimalMode}><Maximize2 size={15}/> Minimal focus</button></span>}/>}
+ return <>{minimalMode?<div className="focus-minimal-heading"><div className="focus-minimal-brand"><span className="focus-minimal-mark">S</span><div><strong>StudyFlow</strong><span>MINIMAL FOCUS</span></div></div><span className="focus-heading-actions"><button type="button" className="button secondary small" onClick={toggleMini} aria-pressed={miniTimerOpen||miniTranslatorOpen}><PictureInPicture2 size={15}/> Mini timer</button><button type="button" className="button secondary small" onClick={onToggleMinimal} aria-label="Exit minimal focus mode"><Minimize2 size={15}/> Exit focus <kbd>Esc</kbd></button></span></div>:<PageHeading eyebrow="MAKE SPACE TO THINK" title="Focus room" description="A calmer place to do meaningful work. Choose your rhythm, set the atmosphere, and begin." action={<span className="focus-heading-actions"><button type="button" className="button secondary small" onClick={toggleMini} aria-pressed={miniTimerOpen||miniTranslatorOpen}><PictureInPicture2 size={15}/> Mini timer</button><button type="button" className="button secondary small" onClick={onToggleMinimal} aria-pressed={minimalMode}><Maximize2 size={15}/> Minimal focus</button></span>}/>}
   <div className="focus-layout"><section className={`focus-console ${focus.running?"focus-active":""} ${soundOn?"sound-active":""}`}>
    {!minimalMode&&<div className="focus-room-topline"><span><span className={`focus-live-dot ${focus.running?"live":""}`}/>{focus.running?"SESSION IN PROGRESS":"YOUR PERSONAL FOCUS SPACE"}</span><span>{soundOn?"AMBIENCE ON":"QUIET MODE"}</span></div>}
    {!minimalMode&&<div className="focus-mode-switch" role="group" aria-label="Session mode">{[{id:"pomodoro",label:"Pomodoro"},{id:"deep",label:"Deep work"},{id:"flowtime",label:"Flowtime"},{id:"short",label:"Short break"},{id:"long",label:"Long break"}].map(m=><button key={m.id} className={focus.mode===m.id?"selected":""} onClick={()=>onMode(m.id)} disabled={focus.running||focus.elapsedSeconds>0}>{m.label}</button>)}</div>}
@@ -726,13 +729,15 @@ function FocusPage({focus,remaining,tasks,sessions,todaySeconds,todaySessionCoun
    <div className="panel session-summary"><div className="eyebrow">TODAY'S FOCUS</div><h3>{formatDuration(Math.floor(todaySeconds/60))}</h3><span>Recorded focus time</span><div className="session-divider"/><div className="session-detail"><span>Sessions completed</span><strong>{todaySessionCount}</strong></div></div>
    <div className="panel recent-sessions"><div className="panel-heading"><div><div className="eyebrow">YOUR HISTORY</div><h3>Recent sessions</h3></div><Clock3 size={16}/></div>{recent.length?recent.map(s=><div className="recent-session-row" key={s.id}><div className="session-bullet"><Check size={13}/></div><div><strong>{s.task_title||s.mode}</strong><span>{formatTime(s.started_at)} · {s.subject_name||"Focus"}</span></div><small>{formatDuration(Math.round(s.elapsed_seconds/60))}</small></div>):<div className="compact-empty">Your completed sessions will show here.</div>}</div>
   </aside></div>
-  {miniOpen&&<div className="mini-widget" role="dialog" aria-label="Mini focus timer and translator" style={{left:miniPos.x,top:miniPos.y}}>
-   <div className="mini-widget-head" onPointerDown={onMiniPointerDown} onPointerMove={onMiniPointerMove} onPointerUp={onMiniPointerUp} onPointerCancel={onMiniPointerUp}>
-    <GripHorizontal size={15}/><strong>Mini focus</strong><span>Drag to move</span>
-    <button type="button" aria-label="Close mini timer" onClick={()=>setMiniOpen(false)} onPointerDown={event=>event.stopPropagation()}><X size={15}/></button>
+  {miniTimerOpen&&<div className="mini-timer-widget" role="dialog" aria-label="Mini focus timer" style={{left:miniTimerPos.x,top:miniTimerPos.y}} onPointerDown={onMiniPointerDown("timer")} onPointerMove={onMiniPointerMove} onPointerUp={onMiniPointerUp} onPointerCancel={onMiniPointerUp}>
+   <button type="button" className="mini-widget-close" aria-label="Close mini timer" onClick={()=>setMiniTimerOpen(false)} onPointerDown={event=>event.stopPropagation()}><X size={13}/></button>
+   <div className="timer-stage mini-timer-stage"><div className="timer-aura"/><div className="timer-halo halo-one"/><svg className="timer-svg" viewBox="0 0 300 300"><circle cx="150" cy="150" r="132" className="timer-track"/><circle cx="150" cy="150" r="132" className="timer-progress" style={{strokeDasharray:829,strokeDashoffset:829*(1-pct/100)}}/></svg><div className="timer-center mini-timer-center"><span className="timer-state">{focus.running?"IN THE ZONE":sessionComplete?"COMPLETE":focus.elapsedSeconds>0?"PAUSED":"READY"}</span><strong>{formatClock(remaining)}</strong><span>{isFlowtime?"FLOWTIME":focus.mode==="pomodoro"?"FOCUS":focus.mode==="deep"?"DEEP WORK":focus.mode==="short"?"SHORT BREAK":"LONG BREAK"}</span></div></div>
+  </div>}
+  {miniTranslatorOpen&&<div className="mini-translator-widget" role="dialog" aria-label="Mini translator" style={{left:miniTranslatorPos.x,top:miniTranslatorPos.y}}>
+   <div className="mini-widget-head" onPointerDown={onMiniPointerDown("translator")} onPointerMove={onMiniPointerMove} onPointerUp={onMiniPointerUp} onPointerCancel={onMiniPointerUp}>
+    <GripHorizontal size={15}/><strong>Translator</strong><span>Drag to move</span>
+    <button type="button" aria-label="Close mini translator" onClick={()=>setMiniTranslatorOpen(false)} onPointerDown={event=>event.stopPropagation()}><X size={15}/></button>
    </div>
-   <div className="mini-widget-clock"><strong>{formatClock(remaining)}</strong><span>{focus.running?"IN THE ZONE":sessionComplete?"SESSION COMPLETE":focus.elapsedSeconds>0?"PAUSED":"READY"} · {isFlowtime?"FLOWTIME":focus.mode==="pomodoro"?"FOCUS SESSION":focus.mode==="deep"?"DEEP WORK":focus.mode==="short"?"SHORT BREAK":"LONG BREAK"}</span>
-   <div className="mini-widget-progress"><i style={{width:Math.min(100,Math.max(0,pct))+"%"}}/></div></div>
    <FocusTranslator compact/>
   </div>}
  </>;

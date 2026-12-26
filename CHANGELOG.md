@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased — Focus translator placement + floating mini widget
+## Unreleased — Focus translator placement + separate floating mini widgets
+
+- Mini timer button now opens two separate picture-in-picture elements: a circular mini timer (same ring design, smaller) and a translator box. Each drags independently, remembers its own position, and has its own small X to close only itself; pressing Mini timer again reopens closed ones (or closes both when both are open).
 
 - Desktop Focus Room: the AI translator moved to the right rail, between Ambient soundscapes and Today's focus. On mobile it stacks first in that rail, right after the timer console.
 - New "Mini timer" button in Focus Room opens a small floating panel (top-left by default) with the live session clock on top and, below it, a compact English↔Arabic translator with a swap-direction button (the current result becomes the new input). Drag it by its header anywhere; the position is remembered on this device. It reads the same timer state as the main clock (no second timer), shares the session Gemini key/model, and works the same on Android. In-app panel chosen over a separate native window so the memory-only API key and timer state stay shared and Android keeps working.
