@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ElementType, FormEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import DateField from "./features/DateField";
+import { ConfirmHost, alertDialog, confirmDialog } from "./features/ConfirmDialog";
 import { defaultDueDateKey } from "./engine/date-picker.js";
 import { AIChatPage, FocusTranslator, GeminiSettings } from "./features/StudyAI";
 import { FocusAmbience, MyMusicSettings } from "./features/AmbiencePlayer";
@@ -206,13 +207,13 @@ export default function App() {
   // Ask before Rescue/Discard overwrite a begun (paused/recovered/running)
   // session; cancelling leaves it completely untouched. No session with
   // recorded time => no dialog, existing behavior unchanged.
-  function confirmReplaceFocusSession(action:string){
+  async function confirmReplaceFocusSession(action:string){
     const message=pausedFocusReplacementConfirmation({...focus,elapsedSeconds:focusElapsed},action);
-    return !message||confirm(message);
+    return !message||await confirmDialog({title:"Replace current session?",message,confirmLabel:"Replace session",danger:true});
   }
-  function handleUseRescue(action:RescueAction){
+  async function handleUseRescue(action:RescueAction){
     if(finishInFlightRef.current)return;
-    if(!confirmReplaceFocusSession("Rescue Mode"))return;
+    if(!await confirmReplaceFocusSession("Rescue Mode"))return;
     setBreakSuggestion(null);
     setFocus({taskId:action.task.id,mode:"pomodoro",targetSeconds:action.durationMinutes*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null,sessionId:crypto.randomUUID()});
     setRescueRecommendation(null);
@@ -239,7 +240,7 @@ export default function App() {
     if(!replanPreview||replanPreview.status!=="ready"||!replanPreview.proposals.some(block=>block.block_type==="study"))return;
     if(replanPreview.proposals.some(block=>new Date(block.starts_at).getTime()<Date.now())){
       setReplanPreview(null);
-      alert("This preview has expired because a proposed time has passed. Generate a fresh preview before applying it.");
+      void alertDialog("This preview has expired because a proposed time has passed. Generate a fresh preview before applying it.");
       return;
     }
     await applyGeneratedBlocks(replanPreview.startDate,replanPreview.endDate,replanPreview.proposals,replanPreview.replaceBlockIds);
@@ -248,11 +249,11 @@ export default function App() {
   }
   async function handleSaveStudyDayMarker(date:string,dayType:"rest"|"exception",note:string){
     try{await saveStudyDayMarker(date,dayType,note);await refresh();}
-    catch(e){alert(e instanceof Error?e.message:String(e));}
+    catch(e){void alertDialog(e instanceof Error?e.message:String(e));}
   }
   async function handleDeleteStudyDayMarker(date:string){
     try{await deleteStudyDayMarker(date);await refresh();}
-    catch(e){alert(e instanceof Error?e.message:String(e));}
+    catch(e){void alertDialog(e instanceof Error?e.message:String(e));}
   }
   async function handleCreateDemo(){try{await createDemoData();await refresh();}catch(e){setError(String(e));}}
   async function handleSaveTask(data:Partial<Task>&Pick<Task,"title">){const taskId=await saveTask(selectedTask?{...selectedTask,...data,id:selectedTask.id}:data);if(typeof data.resume_point==="string")await saveResumePoint(taskId,data.resume_point);setModal(null);setSelectedTask(null);await refresh();}
@@ -270,7 +271,7 @@ export default function App() {
   async function handleCompleteTask(task:Task){await setTaskStatus(task.id,task.status==="completed"?"not_started":"completed");await refresh();}
   async function handleAddSubtask(taskId:string,title:string){await saveSubtask(taskId,title);await refresh();}
   async function handleToggleSubtask(subtask:Subtask,completed:boolean){await toggleSubtask(subtask.id,completed);await refresh();}
-  async function handleDeleteSubtask(subtask:Subtask){if(confirm(`Delete the step “${subtask.title}”?`)){await deleteSubtask(subtask.id);await refresh();}}
+  async function handleDeleteSubtask(subtask:Subtask){if(await confirmDialog({title:"Delete step?",message:`Delete the step “${subtask.title}”?`,confirmLabel:"Delete",danger:true})){await deleteSubtask(subtask.id);await refresh();}}
 
   function enableTimerAudio(){
     try{
@@ -315,7 +316,7 @@ export default function App() {
         await saveFocusSession(session);
       }catch(e){
         // Keep the focus state intact (same sessionId) so Finish can be retried.
-        alert(`Your focus session could not be saved, so it is still here for you to retry. ${e instanceof Error?e.message:String(e)}`);
+        void alertDialog(`Your focus session could not be saved, so it is still here for you to retry. ${e instanceof Error?e.message:String(e)}`);
         return;
       }
       if(options.autoRestart){
@@ -328,21 +329,21 @@ export default function App() {
         setFocus({taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null,sessionId:null});
       }
       try{await refresh();}
-      catch(e){alert(`Your focus session was saved, but the workspace could not be refreshed. ${e instanceof Error?e.message:String(e)}`);}
+      catch(e){void alertDialog(`Your focus session was saved, but the workspace could not be refreshed. ${e instanceof Error?e.message:String(e)}`);}
     }finally{
       finishInFlightRef.current=false;
       setFinishingFocus(false);
     }
   }
-  function startSuggestedBreak(minutes:number){
+  async function startSuggestedBreak(minutes:number){
     if(finishInFlightRef.current)return;
-    if(!confirmReplaceFocusSession("Starting a break"))return;
+    if(!await confirmReplaceFocusSession("Starting a break"))return;
     const startedAt=Date.now();
     enableTimerAudio();
     setBreakSuggestion(null);
     setFocus({taskId:"",mode:"short",targetSeconds:Math.max(1,minutes)*60,elapsedSeconds:0,running:true,startedAt,firstStartedAt:startedAt,sessionId:crypto.randomUUID()});
   }
-  function discardFocus(){if(finishInFlightRef.current)return;if(!confirmReplaceFocusSession("Discarding this session"))return;setBreakSuggestion(null);setFocus({taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null,sessionId:null});}
+  async function discardFocus(){if(finishInFlightRef.current)return;if(!await confirmReplaceFocusSession("Discarding this session"))return;setBreakSuggestion(null);setFocus({taskId:"",mode:"pomodoro",targetSeconds:25*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null,sessionId:null});}
 
   async function generatePlan(date=planningDate){
     setPlanningDate(date);
@@ -383,14 +384,15 @@ export default function App() {
     const backup=await exportWorkspace();const blob=new Blob([JSON.stringify(backup,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const anchor=document.createElement("a");anchor.href=url;anchor.download=`StudyFlow-backup-${localDateKey()}.json`;anchor.click();URL.revokeObjectURL(url);
   }
   async function handleImport(file:File){
-    try{if(!confirm("Restoring a backup replaces the current StudyFlow workspace. Export your current data first if you want to keep it. Continue?"))return;const parsed=JSON.parse(await file.text());await restoreWorkspace(parsed);await refresh();alert("Your StudyFlow backup was restored successfully.");}
-    catch(e){alert(e instanceof Error?e.message:String(e));}
+    try{if(!await confirmDialog({title:"Restore backup?",message:"Restoring a backup replaces the current StudyFlow workspace. Export your current data first if you want to keep it. Continue?",confirmLabel:"Restore",danger:true}))return;const parsed=JSON.parse(await file.text());await restoreWorkspace(parsed);await refresh();void alertDialog("Your StudyFlow backup was restored successfully.");}
+    catch(e){void alertDialog(e instanceof Error?e.message:String(e));}
   }
 
   if(loading)return <div className="boot-screen"><div className="brand-mark large">S</div><div className="boot-title">StudyFlow</div><div className="boot-subtitle">Preparing your workspace</div><div className="loader-line"><span/></div></div>;
   if(error)return <div className="fatal-screen"><div className="brand-mark large">S</div><h1>StudyFlow couldn't open its workspace</h1><p>{error}</p><p className="muted">The local database could not be initialized. Check the application installation and restart.</p><button className="button primary" onClick={()=>window.location.reload()}>Try again</button></div>;
 
   return <div className={`app-shell ${focusMinimal?"minimal-focus-shell":""} ${sidebarCollapsed?"sidebar-collapsed":""}`}>
+    <ConfirmHost/>
     <aside className="sidebar">
       <div className="brand"><div className="brand-mark">S</div><div><strong>StudyFlow</strong><span>YOUR STUDY SPACE</span></div></div>
       <div className="workspace-switch" aria-label="Local workspace"><div className="workspace-avatar">S</div><div className="workspace-copy"><strong>My workspace</strong><span>Stored on this device</span></div><ChevronDown size={15}/></div>
@@ -412,8 +414,8 @@ export default function App() {
         {page==="dashboard"&&<Dashboard tasks={tasks} subtasks={subtasks} subjects={subjects} exams={exams} todaySeconds={analytics?.todaySeconds??0} settings={settings} energyLevel={energyLevel} energyRecommendations={energyRecommendations} onEnergyLevelChange={handleEnergyLevelChange} rescueRecommendation={rescueRecommendation} onGenerateRescue={handleGenerateRescue} onDismissRescue={()=>setRescueRecommendation(null)} onUseRescue={handleUseRescue} brainDumpItems={brainDumpItems} onResolveBrainDump={handleResolveBrainDump} onConvertBrainDump={handleConvertBrainDump} onNavigate={setPage} onAddTask={openNewTask} onEditTask={openEditTask} onDeleteSubtask={handleDeleteSubtask} onAddSubject={()=>setModal("subject")} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDemo={handleCreateDemo} onFocus={()=>setPage("focus")}/>}
         {page==="planner"&&<Planner tasks={currentTasks} settings={settings} blocks={blocks} proposals={proposal} note={proposalNote} date={planningDate} mode={planningMode} dailySummaries={dailySummaries} replanPreview={replanPreview} onGenerateReplan={handleGenerateMissedReplan} onApplyReplan={handleApplyMissedReplan} onDiscardReplan={()=>setReplanPreview(null)} onModeChange={mode=>{setPlanningMode(mode);setProposal([]);setDailySummaries([]);setProposalNote("");}} onDateChange={date=>{setPlanningDate(date);setProposal([]);setDailySummaries([]);setProposalNote("");}} onGenerate={date=>planningMode==="week"?generateWeekPlan(date||planningDate):generatePlan(date)} onApply={applyPlan} onClear={()=>{setProposal([]);setDailySummaries([]);setProposalNote("");}}/>}
         {page==="calendar"&&<CalendarPage blocks={blocks} lectures={lectures} onAddLecture={()=>setModal("lecture")}/>}
-        {page==="tasks"&&<TasksPage tasks={tasks} subtasks={subtasks} subjects={subjects} search={search} onSearch={setSearch} onAdd={openNewTask} onEdit={openEditTask} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDeleteSubtask={handleDeleteSubtask} onDelete={async id=>{if(confirm("Delete this task and all of its steps?")){await deleteTask(id);await refresh();}}}/>}
-        {page==="subjects"&&<SubjectsPage subjects={subjects} tasks={tasks} onAdd={()=>setModal("subject")} onDelete={async id=>{if(confirm("Delete this subject? Related tasks will remain but become unassigned.")){await deleteSubject(id);await refresh();}}}/>}
+        {page==="tasks"&&<TasksPage tasks={tasks} subtasks={subtasks} subjects={subjects} search={search} onSearch={setSearch} onAdd={openNewTask} onEdit={openEditTask} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDeleteSubtask={handleDeleteSubtask} onDelete={async id=>{if(await confirmDialog({title:"Delete task?",message:"Delete this task and all of its steps?",confirmLabel:"Delete",danger:true})){await deleteTask(id);await refresh();}}}/>}
+        {page==="subjects"&&<SubjectsPage subjects={subjects} tasks={tasks} onAdd={()=>setModal("subject")} onDelete={async id=>{if(await confirmDialog({title:"Delete subject?",message:"Delete this subject? Related tasks will remain but become unassigned.",confirmLabel:"Delete",danger:true})){await deleteSubject(id);await refresh();}}}/>}
         {page==="exams"&&<ExamsPage exams={exams} topics={examTopics} onAdd={()=>setModal("exam")} onAddTopic={examId=>{setSelectedExamId(examId);setModal("topic");}} onToggleTopic={handleToggleTopic}/> }
         {page==="focus"&&<FocusPage focus={{...focus,elapsedSeconds:focusElapsed}} remaining={focusRemaining} tasks={currentTasks} sessions={sessions} todaySeconds={analytics?.todaySeconds??0} todaySessionCount={analytics?.todaySessionCount??0} finishing={finishingFocus} brainDumpCount={brainDumpItems.length} minimalMode={focusMinimal} onToggleMinimal={()=>setFocusMinimal(value=>!value)} onAddBrainDump={handleAddBrainDump} onSaveResumePoint={handleSaveFocusResumePoint} autoRestart={autoRestartFocus} onToggleAutoRestart={handleToggleAutoRestartFocus} onStart={startFocus} onPause={pauseFocus} onResume={resumeFocus} onFinish={()=>void finishFocus()} onDiscard={discardFocus} breakSuggestion={breakSuggestion} onDismissBreakSuggestion={()=>setBreakSuggestion(null)} onStartSuggestedBreak={startSuggestedBreak} onTask={taskId=>{if(!finishInFlightRef.current)setFocus(current=>({...current,taskId,sessionId:!current.running&&current.elapsedSeconds===0?null:current.sessionId,firstStartedAt:!current.running&&current.elapsedSeconds===0?null:current.firstStartedAt}));}} onMode={mode=>{if(finishInFlightRef.current)return;setBreakSuggestion(null);setFocus(current=>({...current,mode,sessionId:!current.running&&current.elapsedSeconds===0?null:current.sessionId,firstStartedAt:!current.running&&current.elapsedSeconds===0?null:current.firstStartedAt,targetSeconds:mode==="flowtime"?0:mode==="pomodoro"?25*60:mode==="deep"?60*60:mode==="short"?settings.short_break_minutes*60:settings.long_break_minutes*60}));}} onDuration={minutes=>setFocus(current=>({...current,targetSeconds:minutes*60}))} onOpenSettings={()=>setPage("settings")}/>}
         {page==="ai"&&<AIChatPage onOpenSettings={()=>setPage("settings")}/> }

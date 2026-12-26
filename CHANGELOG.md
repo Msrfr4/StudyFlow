@@ -2,6 +2,7 @@
 
 ## Unreleased — MP3 playback fix, native mini windows, Gemini key in Settings
 
+- Native "tauri.localhost says…" confirm/alert dialogs replaced app-wide with a designed in-app modal (app palette/radius, dark/light, bottom-sheet on phones): paused-session replace/discard, delete task/subject/step/music track, backup restore, and error/info alerts. Cancel, Escape, and backdrop click all mean no change, exactly as before.
 - Sidebar: the visible scrollbar line is gone (scrolling still works), scrollbars app-wide are slim and quiet, and a topbar button collapses the sidebar to an icons-only rail (preference remembered, tooltips on icons). Mobile bottom navigation is unchanged.
 - Mini timer window is now purely circular: the native window is transparent with no square shadow, and the page/container backgrounds are transparent, so only the round timer disc renders — no square border or backdrop. The mini translator keeps its rounded rectangle with clean transparent corners.
 - Fixed uploaded MP3s failing with "could not be played" on Windows: the CSP now allows `media-src 'self' blob:` (blob media was blocked by `default-src 'self'`), and audio MIME types are normalized from the file extension when the picker/IndexedDB reports an empty or generic type (`audio/mp3`/`audio/x-m4a` canonicalized too). Existing uploads are repaired on read, so no re-upload is needed.

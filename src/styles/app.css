@@ -1161,3 +1161,19 @@ html[data-mini-window],html[data-mini-window] body,html[data-mini-window] #root{
   .app-shell.sidebar-collapsed .nav-item{justify-content:center;padding-left:0;padding-right:0}
 }
 @media(prefers-reduced-motion:reduce){.sidebar{transition:none}}
+
+/* In-app confirm/alert modal (replaces native tauri.localhost dialogs). */
+.confirm-backdrop{position:fixed;inset:0;z-index:200;background:rgba(6,12,16,.55);backdrop-filter:blur(3px);display:grid;place-items:center;padding:18px;animation:confirm-fade .16s ease}
+.confirm-card{width:min(420px,100%);background:var(--surface);border:1px solid var(--border-strong,var(--border));border-radius:18px;box-shadow:0 28px 70px rgba(0,0,0,.42);padding:24px;text-align:center;animation:confirm-pop .18s ease}
+.confirm-icon{width:46px;height:46px;margin:0 auto 13px;border-radius:50%;display:grid;place-items:center;background:var(--mint-soft);color:var(--mint)}
+.confirm-icon.danger{background:rgba(223,139,139,.13);color:var(--red)}
+.confirm-card h2{font:700 17px var(--font-display);margin:0 0 8px;color:var(--text)}
+.confirm-card p{font-size:13px;line-height:1.65;color:var(--muted);margin:0 0 20px;overflow-wrap:anywhere}
+.confirm-actions{display:flex;gap:10px;justify-content:center}
+.confirm-actions .button{min-width:118px;min-height:42px}
+.button.danger{background:var(--red);color:#2a1212}
+.button.danger:hover{filter:brightness(1.07)}
+@keyframes confirm-fade{from{opacity:0}}
+@keyframes confirm-pop{from{opacity:0;transform:translateY(8px) scale(.98)}}
+@media(max-width:720px){.confirm-backdrop{align-items:end;padding:0}.confirm-card{width:100%;border-radius:22px 22px 0 0;padding:24px 20px calc(20px + env(safe-area-inset-bottom))}.confirm-actions .button{flex:1;min-height:48px}}
+@media(prefers-reduced-motion:reduce){.confirm-backdrop,.confirm-card{animation:none}}

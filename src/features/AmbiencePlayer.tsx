@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { confirmDialog } from "./ConfirmDialog";
 import type { ElementType } from "react";
 import {
   CheckCircle2, CircleAlert, CloudRain, Flame, Headphones, KeyboardMusic, ListMusic,
@@ -634,7 +635,7 @@ export function MyMusicSettings() {
   }
 
   async function handleDelete(track: MusicTrackMeta) {
-    if (!confirm(`Remove “${track.title}” from this device?`)) return;
+    if (!await confirmDialog({title:"Remove track?",message:`Remove “${track.title}” from this device?`,confirmLabel:"Remove",danger:true})) return;
     setActionError("");
     try {
       await deleteTrack(track.id);
