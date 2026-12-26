@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Focus Complete & Auto-Restart
+
+- When a timed Focus session reaches zero, **Finish session** is now the primary button and the dead Resume button no longer appears in the completed state. Save stopping point, Brain Dump, and discard (with its confirmation) are unchanged.
+- Added an **Auto-restart session** toggle in the Focus Room (off by default, remembered on the device). When on, a completed Pomodoro/Deep session is saved and credited exactly once through the existing idempotent save path, the completion sound still plays, and a fresh session with the same task/mode/duration and a new session ID starts immediately. If saving fails, nothing restarts and the completed session stays for manual retry. Flowtime and breaks never auto-restart.
+
 ## Unreleased — Focus Data Integrity
 
 - Focus statistics are now computed with SQL aggregates over all records; the 100-session list is recent history only. Sidebar daily goal, Dashboard, Focus Room, and Statistics use completed Pomodoro/Deep/Flowtime aggregates, so totals no longer stop at 100 sessions and non-completed sessions never count.

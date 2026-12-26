@@ -95,3 +95,56 @@ export function pausedFocusReplacementConfirmation(state, action) {
   const status = state.running ? "running" : "paused";
   return `You have a ${status} focus session with ${recorded} recorded. ${action} will replace it and that time will be lost. Continue?`;
 }
+
+/**
+ * A timed session is complete once its recorded elapsed time reaches the
+ * target. Flowtime has no target, so it is never "complete" — it only ends
+ * when the user finishes it. In the complete state Finish is the primary
+ * action; Resume would be a dead button because no time remains.
+ */
+export function isFocusSessionComplete(state) {
+  if (!state || typeof state !== "object" || state.mode === "flowtime") return false;
+  const target = Math.max(0, Number(state.targetSeconds || 0));
+  return target > 0 && Math.max(0, Number(state.elapsedSeconds || 0)) >= target;
+}
+
+/** Which button the Focus Room should present as the primary action. */
+export function focusPrimaryAction(state) {
+  if (isFocusSessionComplete(state)) return "finish";
+  if (state && state.running) return "pause";
+  if (state && Math.max(0, Number(state.elapsedSeconds || 0)) > 0) return "resume";
+  return "start";
+}
+
+/**
+ * Auto-restart applies only to timed study modes (Pomodoro / Deep work)
+ * whose target was reached. Breaks end normally so the user returns to
+ * studying deliberately, and Flowtime never auto-restarts because it has
+ * no completion point.
+ */
+export function shouldAutoRestartFocus(state, enabled) {
+  return Boolean(enabled)
+    && (state?.mode === "pomodoro" || state?.mode === "deep")
+    && isFocusSessionComplete(state);
+}
+
+/**
+ * The fresh session that replaces a completed one when auto-restart is on:
+ * same task, mode and duration, zero elapsed, already running — and a NEW
+ * session id, so the completed session (saved under its own stable id) can
+ * never be double-counted or credited twice.
+ */
+export function buildAutoRestartedFocusState(state, { now = Date.now(), sessionId } = {}) {
+  return {
+    taskId: state?.taskId || "",
+    mode: state?.mode || "pomodoro",
+    targetSeconds: Math.max(1, Number(state?.targetSeconds || 25 * 60)),
+    elapsedSeconds: 0,
+    running: true,
+    startedAt: now,
+    firstStartedAt: now,
+    sessionId,
+    needsRecovery: false,
+    recoveryGapSeconds: 0,
+  };
+}
