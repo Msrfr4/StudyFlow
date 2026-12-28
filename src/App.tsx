@@ -18,12 +18,13 @@ import {
   Sparkles, Sun, Target, Flag, Trash2, TrendingUp, TrendingDown, ArrowUp, ArrowDown, Minus, Flame, Trophy, X, Zap, UserRound, Wifi, WifiOff, ExternalLink, Music, PanelLeft,
 } from "lucide-react";
 import {
-  applyGeneratedBlocks, convertBrainDumpItemToTask, createDemoData, deleteSubject, deleteTask, exportWorkspace, getAnalytics, getStudyRhythmData,
+  applyGeneratedBlocks, convertBrainDumpItemToTask, createDemoData, deleteSubject, deleteTask, getAnalytics, getStudyRhythmData,
   getSettings, initializeDatabase, listBlocks, listBrainDumpItems, listExams, listExamTopics, listFocusSessions, restoreWorkspace,
   listLectures, listSubjects, listTasks, listSubtasks, deleteSubtask, resolveBrainDumpItem, saveBrainDumpItem, saveResumePoint, saveExam, saveFocusSession, saveLecture,
   saveSubject, saveTask, saveExamTopic, saveSubtask, setSetting, setTaskStatus, toggleExamTopic, toggleSubtask, saveStudyDayMarker, deleteStudyDayMarker,
 } from "./lib/db";
 import { buildAvailability, generateStudyPlan, generateStudyWeek } from "./engine/scheduler.js";
+import { exportBackupToFile, maybeWriteDailyAutoBackup, writeAutoBackup } from "./lib/backup";
 import { buildAutoRestartedFocusState, checkpointFocusState, elapsedFocusSeconds, ensureFocusSessionId, focusPrimaryAction, isFocusSessionComplete, pausedFocusReplacementConfirmation, focusSessionUnchanged, recoverFocusState, shouldAutoRestartFocus, FOCUS_DURATION_PRESETS, isPresetDurationMinutes, validateCustomDurationMinutes } from "./engine/focus.js";
 import { flowtimeBreakSuggestionMinutes } from "./engine/flowtime.js";
 import { buildFocusNotificationPayload, decideFocusNotificationAction } from "./engine/focus-notification.js";
@@ -193,7 +194,7 @@ export default function App() {
   const focusRemaining=focus.mode==="flowtime"?focusElapsed:Math.max(0,focus.targetSeconds-focusElapsed);
   focusElapsedRef.current=focusElapsed;
 
-  useEffect(()=>{(async()=>{try{await initializeDatabase();await refresh();}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setLoading(false);}})();},[refresh]);
+  useEffect(()=>{(async()=>{try{await initializeDatabase();await refresh();void maybeWriteDailyAutoBackup(localDateKey());}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setLoading(false);}})();},[refresh]);
   useEffect(()=>{if(energyDate!==todayKey){setEnergyDate(todayKey);setEnergyLevel(readDailyEnergyLevel(todayKey));}},[todayKey,energyDate]);
   useEffect(()=>{
     // 500ms ticks only while the timer runs (smooth ring/completion);
@@ -556,12 +557,18 @@ export default function App() {
   async function handleOpenMusic(url?:string){await openExternalUrl(url?validateYouTubeUrl(url):"https://music.youtube.com/");}
   async function handleOpenCalendar(){await openExternalUrl("https://calendar.google.com/");}
   async function handleExport(){
-    const backup=await exportWorkspace();const blob=new Blob([JSON.stringify(backup,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const anchor=document.createElement("a");anchor.href=url;anchor.download=`StudyFlow-backup-${localDateKey()}.json`;anchor.click();URL.revokeObjectURL(url);
+    try{
+      const result=await exportBackupToFile(localDateKey());
+      if(result.status==="saved")void alertDialog("Your StudyFlow backup was saved. Keep a copy outside the app so it survives an uninstall or a lost device.");
+    }catch(e){void alertDialog(`The backup could not be saved, so no file was written. ${e instanceof Error?e.message:String(e)}`);}
   }
   async function handleImport(file:File){
     try{
       if(!await confirmDialog({title:"Restore backup?",message:"Restoring a backup replaces the current StudyFlow workspace. Export your current data first if you want to keep it. Continue?",confirmLabel:"Restore",danger:true}))return;
       const parsed=JSON.parse(await file.text());
+      // Snapshot the current workspace into the rotating auto-backups
+      // first, so a bad restore can be undone from the app data folder.
+      try{await writeAutoBackup();}catch{/* restore still proceeds; user confirmed replacing data */}
       await restoreWorkspace(parsed);
       // The restored workspace knows nothing about a locally persisted
       // in-progress session (it may reference a task that no longer
