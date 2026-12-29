@@ -212,7 +212,7 @@ fn create_temp_dir() -> Result<PathBuf, String> {
     Err("Could not create a temporary download folder.".into())
 }
 
-/// Parse the `--print before_dl:%(duration)s\t%(title)s` payload.
+/// Parse the `SFYT\t%(duration)s\t%(title)s` payload (marker after strip).
 /// Duration comes first so a title containing tabs survives intact.
 /// Non-finite/negative durations (live streams report NA) become None;
 /// the title is stripped of control characters and length-capped.
@@ -377,6 +377,61 @@ fn ytdlp_path(app: &AppHandle) -> Result<PathBuf, String> {
     })
 }
 
+
+#[derive(Serialize)]
+pub struct YoutubeMetadata {
+    pub title: String,
+    pub duration_seconds: Option<f64>,
+}
+
+/// Fetch title/duration only (no download) so the UI can ask the user
+/// what to name the track, prefilled with the real video title.
+#[tauri::command]
+pub async fn youtube_video_metadata(
+    app: AppHandle,
+    window: tauri::Window,
+    url: String,
+) -> Result<YoutubeMetadata, String> {
+    if !crate::main_window_only(window.label()) {
+        return Err("Audio import is only available in the main window.".into());
+    }
+    let watch = canonical_watch_url(&url)?;
+    let ytdlp = ytdlp_path(&app)?;
+    let mut cmd = Command::new(&ytdlp);
+    cmd.args([
+        "--ignore-config", "--no-cache-dir", "--no-playlist", "--no-warnings",
+        "--socket-timeout", "30", "--simulate",
+        "--print", "SFYT\t%(duration)s\t%(title)s",
+    ])
+    .arg(&watch)
+    .stdin(Stdio::null())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null())
+    .env_remove("PYTHONHOME").env_remove("PYTHONPATH").env_remove("PYTHONSTARTUP");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let output = tauri::async_runtime::spawn_blocking(move || cmd.output())
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("Could not start the downloader: {e}"))?;
+    if !output.status.success() {
+        return Err("Could not read that video. It may be private, age-restricted, or unavailable in your region.".into());
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("SFYT\t") {
+            let (title, duration) = parse_before_dl(rest);
+            if !title.is_empty() {
+                return Ok(YoutubeMetadata { title, duration_seconds: duration });
+            }
+        }
+    }
+    Err("Could not read that video's title.".into())
+}
+
 #[tauri::command]
 pub async fn import_youtube_audio(
     app: AppHandle,
@@ -419,7 +474,9 @@ pub async fn import_youtube_audio(
         "--retries", "3",
         "--fragment-retries", "3",
         // Duration first: titles may contain tabs (see parse_before_dl).
-        "--print", "before_dl:%(duration)s\t%(title)s",
+        "--progress",
+        // WHEN prefix is not printed; marker is inside the template.
+        "--print", "before_dl:SFYT\t%(duration)s\t%(title)s",
         "-o",
     ])
     .arg(&out_template)
@@ -504,7 +561,7 @@ pub async fn import_youtube_audio(
         }
         match line_rx.recv_timeout(remaining.min(Duration::from_millis(500))) {
             Ok(line) => {
-                if let Some(rest) = line.strip_prefix("before_dl:") {
+                if let Some(rest) = line.strip_prefix("SFYT\t") {
                     let (parsed_title, parsed_duration) = parse_before_dl(rest);
                     title = parsed_title;
                     duration = parsed_duration;
@@ -585,7 +642,7 @@ pub async fn import_youtube_audio(
         return Err("No audio track was downloaded.".into());
     }
     if title.is_empty() {
-        title = "YouTube audio".into();
+        title = "Untitled track".into();
     }
     Ok(YoutubeAudio {
         title,

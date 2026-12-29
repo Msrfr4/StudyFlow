@@ -727,6 +727,7 @@ pub fn run() {
             focus_notification::take_pending_focus_notification_actions,
             media_notification::sync_media_notification,
             media_notification::take_pending_media_notification_actions,
+            youtube_import::youtube_video_metadata,
             youtube_import::import_youtube_audio,
             youtube_import::cancel_youtube_import
         ])

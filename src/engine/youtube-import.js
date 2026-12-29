@@ -45,5 +45,5 @@ export function audioFormat(extension) {
 export function safeAudioFileName(title, extension = "m4a") {
   const format = audioFormat(extension) ?? { extension: "m4a" };
   const clean = String(title ?? "").replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
-  return `${clean || "YouTube audio"}.${format.extension}`;
+  return `${clean || "Untitled track"}.${format.extension}`;
 }
