@@ -9,6 +9,7 @@
  * behaviour testable without a device.
  */
 import { elapsedFocusSeconds, isFocusSessionComplete } from "./focus.js";
+import { firstName } from "./personalization.js";
 
 export const FOCUS_NOTIFICATION_ACTIONS = ["pause", "resume", "finish", "cancel", "complete", "tap"];
 
@@ -75,7 +76,7 @@ function cleanTitle(value) {
  * The instants are derived from startedAt + recorded elapsed, so they
  * are stable across UI ticks and only change on start/pause/resume.
  */
-export function buildFocusNotificationPayload(focus, { taskTitle = "", now = Date.now(), autoRestart = false } = {}) {
+export function buildFocusNotificationPayload(focus, { taskTitle = "", now = Date.now(), autoRestart = false, displayName = "" } = {}) {
   if (!focus || typeof focus !== "object") return null;
   const elapsed = elapsedFocusSeconds(focus, now);
   const begun = focus.running === true || elapsed > 0;
@@ -98,7 +99,8 @@ export function buildFocusNotificationPayload(focus, { taskTitle = "", now = Dat
   let countDown = false;
   if (complete) {
     state = "complete";
-    body = `${label} complete · ${formatNotificationClock(elapsed)} focused — Finish to save`;
+    const who = firstName(displayName);
+    body = who ? `Well done, ${who} — ${label} complete · ${formatNotificationClock(elapsed)} focused — Finish to save` : `${label} complete · ${formatNotificationClock(elapsed)} focused — Finish to save`;
   } else if (running) {
     state = "running";
     if (isFlowtime) {

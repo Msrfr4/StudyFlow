@@ -45,6 +45,7 @@ export const SETTINGS_DEFAULTS = {
   availability_start: "16:00",
   availability_end: "22:00",
   onboarding_complete: "false",
+  display_name: "",
 };
 const NUMERIC_SETTINGS = ["daily_goal_minutes", "preferred_session_minutes", "short_break_minutes", "long_break_minutes"];
 
@@ -53,7 +54,8 @@ function sanitizeSettingValue(key, value) {
   if (fallback === undefined) return value;
   const text = typeof value === "string" ? value : value == null ? "" : String(value);
   if (key === "onboarding_complete") return text === "true" || text === "false" ? text : fallback;
-  if (key === "theme") return text === "dark" || text === "light" ? text : fallback;
+  if (key === "theme") return ["deep-tide","vampire","fjord","paper","glacier","charcoal","ink","sage","espresso","obsidian","carbon","storm","dark","light"].includes(text) ? text : fallback;
+  if (key === "display_name") return text.replace(/\s+/g, " ").trim().slice(0, 60);
   if (NUMERIC_SETTINGS.includes(key)) {
     const number = Number(text);
     // Whole minutes only: every settings control writes integers, and a

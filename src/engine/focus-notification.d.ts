@@ -33,7 +33,7 @@ export declare function normalizeNotificationAction(
 
 export declare function buildFocusNotificationPayload(
   focus: FocusSnapshot | null | undefined,
-  options?: { taskTitle?: string; now?: number; autoRestart?: boolean },
+  options?: { taskTitle?: string; now?: number; autoRestart?: boolean; displayName?: string },
 ): FocusNotificationPayload | null;
 
 export declare function decideFocusNotificationAction(

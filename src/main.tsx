@@ -18,6 +18,7 @@ document.head.appendChild(favicon);
 // minimized. Everything else renders the full app.
 const mini = new URLSearchParams(window.location.search).get("mini");
 if (mini) document.documentElement.dataset.miniWindow = mini;
+try { const savedTheme = localStorage.getItem("studyflow-theme"); if (savedTheme) document.documentElement.dataset.theme = savedTheme; } catch { /* default theme */ }
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
