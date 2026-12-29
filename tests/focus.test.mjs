@@ -273,3 +273,10 @@ test("preferred session minutes never retarget a running or paused session", () 
   assert.equal(applyPreferredSessionMinutes(idle, 0), idle);
   assert.equal(applyPreferredSessionMinutes(idle, "nope"), idle);
 });
+
+test("startup applies preferred minutes over a persisted idle 25-minute timer", () => {
+  // Persisted idle state from an older build (25:00) + Settings preference 50:
+  // refresh() runs applyPreferredSessionMinutes on load, so Focus Room opens at 50:00.
+  const persistedIdle = { taskId: "", mode: "pomodoro", targetSeconds: 25 * 60, elapsedSeconds: 0, running: false, startedAt: null, firstStartedAt: null, sessionId: null };
+  assert.equal(applyPreferredSessionMinutes(persistedIdle, 50).targetSeconds, 50 * 60);
+});
