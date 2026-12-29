@@ -2,7 +2,20 @@
 
 ## 0.6.0 — 2026-12-29
 
-Translator replaces AI chat (bundled offline English↔Arabic Bergamot + online fallback, no API key), profile name/avatar + 12 themes, YouTube audio import, encrypted + rotating backups, real-recording soundscapes, auto-update built (inactive until signing secret), Windows-primary (Android paused), reliability audit fixes. Installer grows to roughly 75–85 MB (translation models + yt-dlp).
+Translator replaces AI chat (bundled offline English↔Arabic Bergamot + online fallback, no API key), profile name/avatar + 12 full-palette themes (background/surface/text/border/accent app-wide, dashboard banner follows the theme; no sidebar profile card — profile via the top-right avatar and Settings), YouTube audio import (tested working), My Music first always with compact real-recording soundscapes, encrypted + rotating backups, auto-update built (inactive until signing secret), Windows-primary (Android paused), reliability audit fixes. Installer grows to roughly 75–85 MB (translation models + yt-dlp).
+
+### Full-palette themes, sidebar profile card removed (PR #41–#42)
+
+- Themes now change **everything**: each of the 12 themes carries a full
+  palette — background, surfaces, text, borders, and accent — applied
+  app-wide (sidebar, cards, dashboard banner, mini windows), with no
+  hardcoded leftover green. The dashboard banner follows the active theme.
+- The sidebar profile card is **removed**. Profile is reached from the
+  top-right avatar or Settings → Profile.
+- **My Music is always first** in the Focus Room ambience panel (even
+  before you add any tracks), followed by compact soundscape rows
+  labelled as real recordings.
+- YouTube audio import tested working end to end.
 
 ### Audit fixes (2026-12-29)
 
@@ -40,9 +53,9 @@ Translator replaces AI chat (bundled offline English↔Arabic Bergamot + online 
   audio: seamless 45-75 s loops, loudness normalized to about -23 LUFS,
   stereo Opus bundled offline (about 4.0 MB). Sources and licenses
   (public domain / CC BY) are in docs/SOUNDSCAPE_CREDITS.md.
-- My music now leads the Focus Room ambience panel when the user has
-  added tracks; soundscapes follow. With no uploads, soundscapes lead
-  and the add-music prompt follows.
+- My Music always leads the Focus Room ambience panel — first even
+  before any tracks are added (with the add-music prompt) — and the
+  compact real-recording soundscapes follow.
 - Soundscape cards are compact rows instead of large tiles.
 - Soundscapes play through a real audio element and the Web
   MediaSession is no longer Android-only, so Windows system media
@@ -58,10 +71,11 @@ Translator replaces AI chat (bundled offline English↔Arabic Bergamot + online 
 
 ### Profile moves into Settings
 
-- The sidebar "Profile & connections" page is gone. Profile (name,
-  picture, connections) now lives at the top of Settings, reachable from
-  Settings itself, the top-right avatar, or the sidebar profile card —
-  the avatar and card open Settings scrolled to the Profile section.
+- The sidebar "Profile & connections" page is gone, and so is the
+  sidebar profile card. Profile (name, picture, connections) now lives
+  at the top of Settings, reachable from Settings itself or the
+  top-right avatar, which opens Settings scrolled to the Profile
+  section.
 
 ### Profile picture
 
@@ -71,7 +85,9 @@ Translator replaces AI chat (bundled offline English↔Arabic Bergamot + online 
   backups, with corrupt/oversized values dropped on restore. It shows in
   the top-right of the top bar (clicking it opens Profile), the sidebar
   workspace, the dashboard banner, and the profile hero; without one, the
-  name initial shows as before. Change/remove any time.
+  name initial shows as before. Change/remove any time. (Final 0.6.0:
+  no sidebar profile card — the picture shows in the top-right avatar,
+  the dashboard banner, and the profile hero.)
 
 ### Translator page replaces AI chat
 
