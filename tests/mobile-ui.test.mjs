@@ -22,13 +22,13 @@ const task = (over) => ({
   ...over,
 });
 
-test("bottom nav: Home/Planner/Tasks/Focus/Translator primary, rest in More", () => {
-  assert.deepEqual(MOBILE_PRIMARY_IDS, ["dashboard", "planner", "tasks", "focus", "translator"]);
+test("bottom nav: Home/Focus/Translator/Planner/Tasks primary, rest in More", () => {
+  assert.deepEqual(MOBILE_PRIMARY_IDS, ["dashboard", "focus", "translator", "planner", "tasks"]);
   assert.equal(MOBILE_LABELS.dashboard, "Home");
   assert.equal(MOBILE_LABELS.translator, "Translator");
   assert.ok(isMobilePrimary("translator"));
   assert.ok(!isMobilePrimary("statistics"));
-  const all = ["dashboard", "planner", "calendar", "tasks", "subjects", "exams", "focus", "translator", "statistics"];
+  const all = ["dashboard", "focus", "translator", "planner", "tasks", "calendar", "subjects", "exams", "statistics"];
   assert.deepEqual(moreDestinationIds(all), ["calendar", "subjects", "exams", "statistics"]);
 });
 

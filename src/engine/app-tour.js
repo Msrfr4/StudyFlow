@@ -34,14 +34,14 @@ export const TOUR_SEEN_VALUE = "1";
  */
 export const TOUR_STEPS = [
   { id: "home-up-next", page: "dashboard", target: "home-up-next", fallbackTarget: "home-start" },
-  { id: "planner-build", page: "planner", target: "planner-build" },
-  { id: "tasks-add", page: "tasks", target: "tasks-add" },
-  { id: "tasks-filter", page: "tasks", target: "tasks-filter", fallbackTarget: "tasks-search" },
   { id: "focus-timer", page: "focus", target: "focus-timer" },
   { id: "focus-lengths", page: "focus", target: "focus-lengths", fallbackTarget: "focus-modes" },
   { id: "focus-translator", page: "focus", target: "focus-translator" },
   { id: "focus-ambience", page: "focus", target: "focus-ambience" },
   { id: "translator", page: "translator", target: "translator-main" },
+  { id: "planner-build", page: "planner", target: "planner-build" },
+  { id: "tasks-add", page: "tasks", target: "tasks-add" },
+  { id: "tasks-filter", page: "tasks", target: "tasks-filter", fallbackTarget: "tasks-search" },
   { id: "statistics", page: "statistics", target: "statistics-overview" },
   // Stays on Statistics and spotlights the nav entry that leads to
   // the secondary pages (More on mobile, Settings in the sidebar).

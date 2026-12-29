@@ -49,18 +49,18 @@ import { daysUntil, formatDate, formatDuration, formatTime, localDateKey, format
 import type { BrainDumpItem, Exam, ExamTopic, FocusSession, Lecture, PlannedBlock, ScheduleProposal, Settings, Subject, Subtask, Task } from "./lib/types";
 
 const NAV = [
-  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, group: "Workspace" },
-  { id: "planner", label: "Study planner", icon: Sparkles, group: "Workspace" },
-  { id: "calendar", label: "Calendar", icon: CalendarDays, group: "Workspace" },
-  { id: "tasks", label: "My tasks", icon: ListChecks, group: "Workspace" },
+  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, group: "Daily" },
+  { id: "focus", label: "Focus room", icon: Target, group: "Daily" },
+  { id: "translator", label: "Translator", icon: Languages, group: "Daily" },
+  { id: "planner", label: "Study planner", icon: Sparkles, group: "Planning" },
+  { id: "tasks", label: "My tasks", icon: ListChecks, group: "Planning" },
+  { id: "calendar", label: "Calendar", icon: CalendarDays, group: "Planning" },
   { id: "subjects", label: "Subjects", icon: BookOpen, group: "Academic" },
   { id: "exams", label: "Exams & deadlines", icon: GraduationCap, group: "Academic" },
-  { id: "focus", label: "Focus room", icon: Target, group: "Productivity" },
-  { id: "translator", label: "Translator", icon: Languages, group: "Productivity" },
-  { id: "statistics", label: "Statistics", icon: TrendingUp, group: "Productivity" },
+  { id: "statistics", label: "Statistics", icon: TrendingUp, group: "Academic" },
 ];
 type Page = typeof NAV[number]["id"] | "settings";
-/* Mobile bottom bar: Home/Planner/Tasks/Focus/Translator (engine/mobile-ui);
+/* Mobile bottom bar: Home/Focus/Translator/Planner/Tasks (engine/mobile-ui);
    Calendar/Exams/Statistics/Subjects/Profile/Settings/App tour -> More sheet. */
 type Modal = "task" | "subject" | "exam" | "lecture" | "topic" | null;
 type FocusState = { taskId: string; mode: string; targetSeconds: number; elapsedSeconds: number; running: boolean; startedAt: number | null; firstStartedAt: number | null; sessionId: string | null; needsRecovery?: boolean; recoveryGapSeconds?: number };
@@ -591,7 +591,7 @@ export default function App() {
     <aside className="sidebar">
       <div className="brand"><img className="brand-mark" src={STUDYFLOW_LOGO} alt="StudyFlow logo"/><div><strong>StudyFlow</strong><span>YOUR STUDY SPACE</span></div></div>
       <button type="button" className={`workspace-switch profile-card ${page==="settings"?"active":""}`} title="Open profile in Settings" aria-label="Open profile in Settings" onClick={openProfile}><div className="workspace-avatar">{settings.profile_avatar?<img src={settings.profile_avatar} alt=""/>:firstName(settings.display_name)?[...firstName(settings.display_name)][0].toUpperCase():"S"}</div><div className="workspace-copy"><strong dir="auto">{settings.display_name||"My workspace"}</strong><span>{settings.display_name?"View profile · stored on this device":"Set up your profile"}</span></div><ArrowRight size={15}/></button>
-      { ["Workspace","Academic","Productivity"].map(group=><div className="nav-group" key={group}><div className="nav-label">{group}</div>{NAV.filter(item=>item.group===group).map(item=>{const Icon=item.icon;return <button key={item.id} title={item.label} aria-label={item.label} className={`nav-item ${page===item.id?"active":""}`} onClick={()=>setPage(item.id as Page)}><Icon size={17}/><span>{item.label}</span>{item.id==="tasks"&&currentTasks.length>0&&<small>{currentTasks.length}</small>}</button>;})}</div>) }
+      { ["Daily","Planning","Academic"].map(group=><div className="nav-group" key={group}><div className="nav-label">{group}</div>{NAV.filter(item=>item.group===group).map(item=>{const Icon=item.icon;return <button key={item.id} title={item.label} aria-label={item.label} className={`nav-item ${page===item.id?"active":""}`} onClick={()=>setPage(item.id as Page)}><Icon size={17}/><span>{item.label}</span>{item.id==="tasks"&&currentTasks.length>0&&<small>{currentTasks.length}</small>}</button>;})}</div>) }
       <div className="sidebar-spacer"/>
       <div className="sidebar-goal"><div className="goal-top"><span>Daily focus goal</span><Target size={15}/></div><strong>{formatDuration(settings.daily_goal_minutes)}</strong><div className="goal-meter"><span style={{width:`${Math.min(100,(((analytics?.todaySeconds??0)/60/settings.daily_goal_minutes)*100))}%`}}/></div><small>Build a little momentum today.</small></div>
       <button title="Settings" aria-label="Settings" data-tour="more-settings" className={`nav-item settings-link ${page==="settings"?"active":""}`} onClick={()=>setPage("settings")}><Settings2 size={17}/><span>Settings</span></button>
@@ -1143,7 +1143,7 @@ function SettingsPage({settings,onUpdate,onDemo,onExport,onImport,onReplayTour,c
  <section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><Moon size={18}/></div><div><h2>Appearance</h2><p>Pick a color theme — it applies everywhere, right away.</p></div></div><div className="theme-gallery" role="radiogroup" aria-label="Color theme">{THEMES.map(theme=>{const active=normalizeTheme(settings.theme)===theme.id;return <article key={theme.id} className={`theme-card ${active?"active":""}`}><div className="theme-palette" aria-hidden="true">{theme.swatch.map(color=><span key={color} style={{background:color}}/>)}</div><div className="theme-card-body"><div className="theme-card-head"><strong>{theme.label}</strong>{active&&<span className="theme-active-badge">Active</span>}</div><p>{theme.description}</p><span className="theme-mode">{theme.mode==="dark"?"Dark theme":"Light theme"}</span><button type="button" role="radio" aria-checked={active} className={`button ${active?"secondary":"primary"} small theme-apply`} disabled={active} onClick={()=>onUpdate("theme",theme.id)}>{active?<><Check size={14}/> Applied</>:"Apply"}</button></div></article>;})}</div></section>
 
  <MyMusicSettings/>
- <section className="panel settings-section" data-tour="settings-tour"><div className="settings-section-head"><div className="settings-icon"><LifeBuoy size={18}/></div><div><h2>App tour</h2><p>A guided walk through Home, Planner, Tasks, Focus, Translator, and Statistics.</p></div></div><div className="settings-row"><div><strong>Replay the app tour</strong><span>Spotlights each page and explains what it does, one step at a time.</span></div><button className="button secondary small" onClick={onReplayTour}><LifeBuoy size={14}/> Start tour</button></div></section>
+ <section className="panel settings-section" data-tour="settings-tour"><div className="settings-section-head"><div className="settings-icon"><LifeBuoy size={18}/></div><div><h2>App tour</h2><p>A guided walk through Home, Focus, Translator, Planner, Tasks, and Statistics.</p></div></div><div className="settings-row"><div><strong>Replay the app tour</strong><span>Spotlights each page and explains what it does, one step at a time.</span></div><button className="button secondary small" onClick={onReplayTour}><LifeBuoy size={14}/> Start tour</button></div></section>
  <section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><Download size={18}/></div><div><h2>Workspace data</h2><p>Your records are stored locally in SQLite on this device.</p></div></div><div className="settings-row"><div><strong>Back up your workspace</strong><span>Export subjects, tasks, exams, sessions, and preferences to a portable JSON file.</span></div><button className="button secondary small" onClick={onExport}><Download size={14}/> Export backup</button></div><div className="settings-row"><div><strong>Restore a backup</strong><span>Restore a previous StudyFlow backup. This replaces the current workspace.</span></div><label className="button secondary small">Import backup<input type="file" accept="application/json,.json" hidden onChange={e=>{const file=e.target.files?.[0];if(file)onImport(file);e.currentTarget.value="";}}/></label></div><div className="settings-row"><div><strong>Explore sample data</strong><span>Add sample subjects and tasks to understand the workflow. Only works when the workspace is empty.</span></div><button className="button secondary small" onClick={onDemo}>Load sample data</button></div><div className="privacy-note"><ShieldIcon/> No account is required. Core planning and focus features work offline.</div></section></div></>;
 }
 

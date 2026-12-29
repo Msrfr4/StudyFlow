@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Sidebar reordered by daily use
+
+- Navigation groups are now Daily (Dashboard, Focus room, Translator),
+  Planning (Study planner, My tasks, Calendar), and Academic (Subjects,
+  Exams & deadlines, Statistics). Mobile bottom bar and app tour follow
+  the same order.
+
 ### Profile moves into Settings
 
 - The sidebar "Profile & connections" page is gone. Profile (name,

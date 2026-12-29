@@ -6,7 +6,7 @@
 /** Primary bottom-nav destinations, in bar order. Translator is
  *  primary; Calendar/Exams/Statistics/Subjects/Profile/Settings/App
  *  tour live in the More sheet. */
-export const MOBILE_PRIMARY_IDS = ["dashboard", "planner", "tasks", "focus", "translator"];
+export const MOBILE_PRIMARY_IDS = ["dashboard", "focus", "translator", "planner", "tasks"];
 export const MOBILE_LABELS = {
   dashboard: "Home",
   planner: "Planner",
