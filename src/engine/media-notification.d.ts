@@ -26,3 +26,4 @@ export declare function decideMediaNotificationAction(
   action: string,
   snapshot?: { active?: boolean },
 ): "toggle" | "stop" | "next" | "prev" | null;
+export declare function ambienceSectionOrder(trackCount?: number): ("music" | "soundscapes")[];

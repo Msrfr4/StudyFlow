@@ -3,16 +3,16 @@
 // pick, and the Planner date strip / block classification.
 // No DOM, no storage — unit-tested in tests/mobile-ui.test.mjs.
 
-/** Primary bottom-nav destinations, in bar order. AI Chat is primary;
- *  Calendar/Exams/Statistics/Subjects/Profile/Settings/App tour live
- *  in the More sheet. */
-export const MOBILE_PRIMARY_IDS = ["dashboard", "planner", "tasks", "focus", "ai"];
+/** Primary bottom-nav destinations, in bar order. Translator is
+ *  primary; Calendar/Exams/Statistics/Subjects/Profile/Settings/App
+ *  tour live in the More sheet. */
+export const MOBILE_PRIMARY_IDS = ["dashboard", "focus", "translator", "planner", "tasks"];
 export const MOBILE_LABELS = {
   dashboard: "Home",
   planner: "Planner",
   tasks: "Tasks",
   focus: "Focus",
-  ai: "AI Chat",
+  translator: "Translator",
 };
 
 export function isMobilePrimary(id) {

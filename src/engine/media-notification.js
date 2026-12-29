@@ -85,3 +85,13 @@ export function decideMediaNotificationAction(action, { active = false } = {}) {
       return null;
   }
 }
+
+/**
+ * Section order in the Focus Room ambience panel: the user's own music
+ * takes priority once they have added any; with an empty library the
+ * generated soundscapes lead and My music shows its add prompt after.
+ */
+export function ambienceSectionOrder(trackCount = 0) {
+  return trackCount > 0 ? ["music", "soundscapes"] : ["soundscapes", "music"];
+}
+

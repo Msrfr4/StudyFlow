@@ -219,6 +219,24 @@ export function buildAutoRestartedFocusState(state, { now = Date.now(), sessionI
   };
 }
 
+/**
+ * Single source of truth for the preferred focus-session length:
+ * Settings ("Preferred focus session") and the Focus Room length picker
+ * write the same value. Applying it to an idle Pomodoro/Deep-work timer
+ * retargets it immediately; a running or paused-with-time session keeps
+ * its target (the new length applies to the next session). Breaks and
+ * Flowtime are untouched.
+ */
+export function applyPreferredSessionMinutes(state, minutes) {
+  if (!state || typeof state !== "object") return state;
+  const value = Math.floor(Number(minutes));
+  if (!Number.isFinite(value) || value <= 0) return state;
+  if (state.mode !== "pomodoro" && state.mode !== "deep") return state;
+  if (state.running || safeSeconds(state.elapsedSeconds) > 0) return state;
+  if (state.targetSeconds === value * 60) return state;
+  return { ...state, targetSeconds: value * 60 };
+}
+
 /** Focus Room session-length presets; anything else is a custom length. */
 export const FOCUS_DURATION_PRESETS = [25, 60];
 export const CUSTOM_DURATION_MIN_MINUTES = 1;

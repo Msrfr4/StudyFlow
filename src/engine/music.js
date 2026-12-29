@@ -6,7 +6,14 @@ export const MAX_TRACK_BYTES = 60 * 1024 * 1024; // 60 MB per file
 
 export const AUDIO_EXTENSIONS = ["mp3", "m4a", "wav", "ogg", "flac", "aac", "webm"];
 
-export const LOOP_MODES = ["off", "all", "one"];
+// Loop-all is the default: a queue that ends should restart from the
+// first track unless the user explicitly chose repeat-one or off.
+export const LOOP_MODES = ["all", "one", "off"];
+export const DEFAULT_LOOP_MODE = "all";
+
+export function normalizeLoopMode(saved) {
+  return LOOP_MODES.includes(saved) ? saved : DEFAULT_LOOP_MODE;
+}
 
 export function fileExtension(name) {
   const match = /\.([^.]+)$/.exec(String(name || "").trim());

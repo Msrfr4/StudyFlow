@@ -17,9 +17,11 @@ export interface SoundscapeOption {
 export interface SoundscapeOptions {
   /** Seconds to fade in from silence when the soundscape starts. */
   fadeInSeconds?: number;
+  onError?: (error: Error) => void;
 }
 
 export const SOUNDSCAPES: readonly SoundscapeOption[];
 export function clampVolume(value: number): number;
 export function fadeCurve(from: number, to: number, steps?: number): Float32Array;
 export function createSoundscape(profile: SoundscapeProfile, initialVolume?: number, options?: SoundscapeOptions): SoundscapeHandle;
+export declare function soundscapeFileUrl(profile: SoundscapeProfile): string;

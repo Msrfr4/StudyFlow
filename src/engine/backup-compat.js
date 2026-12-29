@@ -45,6 +45,8 @@ export const SETTINGS_DEFAULTS = {
   availability_start: "16:00",
   availability_end: "22:00",
   onboarding_complete: "false",
+  display_name: "",
+  profile_avatar: "",
 };
 const NUMERIC_SETTINGS = ["daily_goal_minutes", "preferred_session_minutes", "short_break_minutes", "long_break_minutes"];
 
@@ -53,7 +55,11 @@ function sanitizeSettingValue(key, value) {
   if (fallback === undefined) return value;
   const text = typeof value === "string" ? value : value == null ? "" : String(value);
   if (key === "onboarding_complete") return text === "true" || text === "false" ? text : fallback;
-  if (key === "theme") return text === "dark" || text === "light" ? text : fallback;
+  if (key === "theme") return ["deep-tide","vampire","fjord","paper","glacier","charcoal","ink","sage","espresso","obsidian","carbon","storm","dark","light"].includes(text) ? text : fallback;
+  if (key === "display_name") return text.replace(/\s+/g, " ").trim().slice(0, 60);
+  // Avatar rides in backups only as the small resized data URL the app
+  // itself writes (see engine/profile-avatar.js); anything else is dropped.
+  if (key === "profile_avatar") return text.length <= 200000 && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(text) ? text : fallback;
   if (NUMERIC_SETTINGS.includes(key)) {
     const number = Number(text);
     // Whole minutes only: every settings control writes integers, and a
@@ -190,4 +196,21 @@ export function prepareWorkspaceBackupForRestore(backup) {
   tables.settings = sanitizeBackupSettings(tables.settings);
 
   return { ...backup, tables };
+}
+
+// Encrypted backups (Settings -> Workspace data) wrap the plain version-1
+// backup above in an AES-256-GCM + Argon2id envelope created by the Rust
+// `encrypt_backup` command. Detection is deliberately shallow and
+// version-agnostic: anything claiming to be a StudyFlow encrypted backup
+// is routed to the Rust decryptor, which validates the header, KDF
+// parameters, and authentication tag strictly. Plain backups never match,
+// so they keep importing exactly as before.
+export const ENCRYPTED_BACKUP_FORMAT = "encrypted-backup";
+
+export function isEncryptedBackup(value) {
+  return (
+    isPlainObject(value) &&
+    value.application === "StudyFlow" &&
+    value.format === ENCRYPTED_BACKUP_FORMAT
+  );
 }

@@ -48,10 +48,12 @@ export interface Habit {
   active: number; completed_today: number;
 }
 export interface Settings {
-  theme: "dark" | "light"; daily_goal_minutes: number;
+  theme: string; daily_goal_minutes: number;
   preferred_session_minutes: number; short_break_minutes: number;
   long_break_minutes: number; available_days: number[];
   availability_start: string; availability_end: string;
+  display_name: string;
+  profile_avatar: string;
 }
 export interface ScheduleProposal {
   id: string; title: string; block_type: "study" | "break";

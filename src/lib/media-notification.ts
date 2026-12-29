@@ -3,9 +3,9 @@ import { normalizeNotificationAction } from "../engine/focus-notification.js";
 import { isAndroidApp, type NotificationAction } from "./focus-notification";
 
 /**
- * Bridge to the Android media notification for ambience/music.
+ * Bridge to system media controls for ambience/music.
  *
- * Two layers, both Android-only (desktop is a no-op):
+ * Two layers:
  * 1. A native ongoing shade notification via the local foreground
  *    service (crates/tauri-plugin-studyflow-service, separate id/channel
  *    from the focus-timer notification) with Prev / Play-Pause / Next /
@@ -13,9 +13,11 @@ import { isAndroidApp, type NotificationAction } from "./focus-notification";
  *    MediaSession for lock-screen/system controls. This is the
  *    guaranteed shade presence.
  * 2. The Web MediaSession API (navigator.mediaSession) with metadata
- *    and the same handlers, so IF the Android WebView surfaces a system
- *    media session for web audio, those controls work too. WebView
- *    support varies; layer 1 does not depend on it.
+ *    and the same handlers on every platform: on Windows, WebView2
+ *    surfaces it in the system media overlay (SMTC) and routes media
+ *    keys (play/pause/stop/next/prev) to it, for soundscapes as well
+ *    as My music; on Android it covers lock-screen controls where the
+ *    WebView supports it. Layer 1 does not depend on it.
  *    See docs/ANDROID_FOCUS_NOTIFICATION.md.
  */
 
@@ -82,7 +84,6 @@ export function syncWebMediaSession(
   handlers: MediaSessionHandlers,
   position?: { positionSeconds: number; durationSeconds: number },
 ): void {
-  if (!isAndroidApp()) return;
   try {
     const session = navigator.mediaSession;
     if (!session) return;
