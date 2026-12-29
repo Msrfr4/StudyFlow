@@ -1,21 +1,8 @@
 /* Mobile-first redesign layer (phones, <=720px).
    Imported after app.css so these rules win at equal specificity.
-   Desktop (>720px) is unchanged except the new persona-prompt settings
-   block, which is a feature, not part of the redesign.
    Patterns: Forest (timer hero, one primary action), Structured/TickTick
-   (cards, generous radius/spacing, thumb-zone actions), ChatGPT mobile
-   (bubbles + sticky composer, settings in a sheet), Spotify/Headspace
+   (cards, generous radius/spacing, thumb-zone actions), Spotify/Headspace
    (bottom sheets, horizontal chips, calm dark surfaces). */
-
-/* ---- Persona prompt settings (all sizes; new feature) ---- */
-.ai-settings .ai-persona{grid-column:1/-1;border-top:1px solid var(--border);padding-top:13px;display:grid;gap:8px}
-.ai-persona-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.ai-persona-head svg{color:var(--mint)}
-.ai-persona-chip{font-size:10px;font-weight:700;color:var(--mint-2);background:var(--mint-soft);border:1px solid rgba(139,215,181,.3);border-radius:999px;padding:3px 9px}
-.ai-persona-copy{margin:0;color:var(--muted);font-size:11px;line-height:1.6;overflow-wrap:anywhere}
-.ai-persona-copy code{font-size:10px;background:var(--surface-3);border-radius:5px;padding:1px 5px}
-.ai-persona-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-
 
 @media(max-width:720px){
   :root{--m-nav-clear:calc(94px + env(safe-area-inset-bottom))}
@@ -151,7 +138,7 @@
   .brain-dump-capture{flex-direction:column}
   .brain-dump-capture input{min-height:48px;font-size:16px;border-radius:12px;padding:11px 12px}
   .brain-dump-capture .button{align-self:stretch}
-  .focus-translator .ai-panel{padding:12px 0 2px}
+  
   .focus-reassurance{justify-content:center;text-align:center;font-size:12px;margin-top:16px}
 
   /* Soundscapes: horizontal chip rail + volume, never a dominating grid. */
@@ -185,49 +172,13 @@
   .recent-session-row strong{font-size:13px;white-space:normal;overflow:visible}
   .recent-session-row span{font-size:11px}
 
-  /* ---- AI Chat: bubbles, sticky composer, settings sheet ---- */
-  .ai-page{
-    display:flex;flex-direction:column;gap:0;max-width:none;margin:0;
-    height:calc(100dvh - 56px - env(safe-area-inset-top) - 16px - var(--m-nav-clear));
-    min-height:0;
-  }
-  .ai-page-heading{margin-bottom:4px}
-  .ai-title-block h1{font-size:20px}
-  .ai-icon-btn{width:48px;height:48px}
-
-  /* API key / model / persona live in the .ai-sheet bottom sheet
-     (app.css), opened from the AI chat settings button. */
-  .ai-settings{gap:14px}
-  .ai-settings small{font-size:12px}
-  .ai-persona-copy{font-size:12px}
-  .ai-persona-actions .button{min-height:48px}
-
-  .ai-chat-panel{gap:8px}
-  .ai-messages{gap:20px;padding:14px 2px 6px}
-  .ai-empty-state{padding:24px 6px}
-  .ai-empty-state strong{font-size:19px}
-  .ai-suggestion-chip{min-height:48px;padding:11px 16px}
-  .ai-suggestion-chip:active{background:var(--mint-soft)}
-
-  .ai-message{font-size:15.5px}
-  .ai-message.user{max-width:86%}
-
-  /* Pill composer above the bottom nav; 16px text stops iOS-style zoom. */
-  .ai-chat-panel .ai-compose{padding:6px 6px 6px 16px;border-radius:28px}
-  .ai-chat-panel .ai-compose textarea{min-height:36px;max-height:132px;padding:8px 0;font-size:16px}
-  .ai-send-button{width:48px;height:48px}
-
-  /* Translator composer keeps its stacked form inside the accordion. */
-  .focus-translator .ai-compose{display:grid;gap:10px}
-  .focus-translator .ai-compose textarea{min-height:0;max-height:none;resize:vertical;border:1px solid var(--border);background:var(--surface)}
-  .focus-translator .ai-message{max-width:100%}
 }
 
 @media(max-width:400px){
   .timer-stage{width:min(82vw,320px);height:min(82vw,320px)}
   .focus-mode-switch button{padding:10px 13px;font-size:12px}
   .soundscape-choice{flex-basis:106px}
-  .ai-message.user{max-width:90%}
+  
   .bottom-nav-item{font-size:10px}
 }
 
@@ -235,11 +186,11 @@
 @media(max-width:720px){
   :root[data-theme="light"] .bottom-nav{box-shadow:0 14px 36px rgba(33,54,47,.16)}
   :root[data-theme="light"] .timer-actions{box-shadow:0 12px 32px rgba(33,54,47,.14)}
-  :root[data-theme="light"] .ai-sheet{box-shadow:0 -18px 48px rgba(33,54,47,.22)}
+  
 }
 
 @media(prefers-reduced-motion:reduce){
-  .ai-thinking span{animation:none!important;opacity:.6}
+  
   .focus-console.sound-active:after{animation:none!important}
   .timer-progress{transition:none!important}
   .soundscape-grid,.focus-mode-switch,.focus-duration-picker{scroll-behavior:auto}
@@ -250,11 +201,11 @@
   .amb-section-head strong{font-size:13px}
   .amb-section-head span{font-size:11px}
   .amb-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-  .amb-card{min-height:44px;padding:8px 8px 11px;border-radius:16px}
-  .amb-art{height:86px;border-radius:11px}
+  .amb-card{min-height:52px;padding:7px 9px 7px 7px;border-radius:13px}
+  .amb-art{width:42px;height:42px;flex-basis:42px;border-radius:9px}
   .amb-card strong{font-size:13px;white-space:normal}
   .amb-card small{font-size:11px;white-space:normal;line-height:1.35}
-  .amb-card-play{width:38px;height:38px;opacity:1;transform:none}
+  .amb-card-play{width:28px;height:28px;flex-basis:28px;opacity:1}
   .amb-empty{font-size:12.5px;padding:14px;border-radius:14px}
   .amb-track{min-height:60px;padding:8px;border-radius:14px}
   .amb-track-art{width:48px;height:48px;flex-basis:48px;border-radius:11px}
@@ -303,7 +254,6 @@
   .music-delete-button{width:44px;height:44px}
 }
 @media(max-width:400px){
-  .amb-art{height:76px}
   .amb-now-controls{gap:1px}
   .amb-control{width:40px;height:44px}
 }
@@ -407,14 +357,14 @@
 
   /* Translator: simple stacked card, no floater. */
   .focus-translator{width:100%;max-width:100%;margin:0;padding:14px}
-  .focus-translator .ai-compose{display:grid;gap:10px}
+  
   .focus-translator textarea{width:100%;min-width:0;font-size:16px}
   .focus-translator .button{width:100%}
 
   /* Ambience: 2-col grid that truly fits 360px. */
   .ambience-panel{padding:14px}
   .amb-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;width:100%}
-  .amb-card{min-width:0;padding:7px 7px 10px}
+  .amb-card{min-width:0;padding:6px 8px 6px 6px}
   .amb-art{height:70px}
   .amb-card strong,.amb-card small{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.3}
   .amb-card-play{width:36px;height:36px;right:6px;bottom:6px}
@@ -466,10 +416,7 @@
   .modal{width:100%;max-width:100%}
   .more-sheet{width:100%;max-width:100%}
   .more-sheet-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .ai-page{width:100%;max-width:100%}
-  .ai-message{max-width:92%}
-  .ai-compose{min-width:0}
-  .ai-compose textarea{min-width:0}
+
   .bottom-nav{left:10px;right:10px;max-width:calc(100vw - 20px)}
   .bottom-nav-item{min-width:0}
   .bottom-nav-item span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
@@ -527,16 +474,6 @@
   .brain-dump-toggle{min-height:52px;width:100%;text-align:left}
   .focus-side .session-summary,.focus-side .recent-sessions{border-radius:var(--m-radius)}
 
-  /* AI chat: keyboard-aware composer, copy/stop, suggestions */
-  .ai-page{padding-bottom:var(--ai-keyboard-offset,0px)}
-  .ai-chat-panel .ai-compose{position:sticky;bottom:calc(var(--m-nav-clear) + var(--ai-keyboard-offset,0px));z-index:5}
-  .ai-suggestions{display:grid;gap:9px;width:100%}
-  .ai-suggestion-chip{min-height:50px;border-radius:16px;text-align:left;padding:12px 14px;font-size:14px;white-space:normal}
-  .ai-copy-button{min-height:40px;padding:8px 12px}
-  .ai-stop-button{min-height:48px}
-  .ai-send-button{width:48px;height:48px;flex:0 0 auto}
-  .ai-stop-button{width:auto;flex:0 0 auto}
-
   /* Tasks: filters, flags, editor as bottom sheet */
   .task-range-filter{display:flex;gap:8px;margin:0 0 14px}
   .task-range-filter button{flex:1 1 0;min-height:48px;border-radius:999px;border:1px solid var(--border);
@@ -575,13 +512,6 @@
   .subtask-progress span{transition:none}
 }
 
-/* ============================================================
-   Custom select picker + AI composer anchoring (2026-12-26).
-   Native select elements are gone app-wide; SelectField is a bottom
-   sheet on phones. AI chat: composer sits in normal flow at
-   the bottom of a flex column — never sticky over the
-   suggestions, never floating with a gap above the nav.
-   ============================================================ */
 @media(max-width:720px){
   /* ---- SelectField as a bottom sheet ---- */
   .select-field-backdrop{background:rgba(0,0,0,.45)}
@@ -601,7 +531,7 @@
   .select-field-option{min-height:54px;padding:11px 14px;border-radius:14px;font-size:15.5px}
   .select-field-option-text small{font-size:12.5px}
   .select-field-trigger{min-height:52px;border-radius:14px;font-size:15.5px;padding:12px 14px}
-  .form-field .select-field-trigger,.ai-settings .select-field-trigger{min-height:52px;font-size:15.5px}
+  
   .settings-row .select-field{width:100%;min-width:0}
   .settings-row .select-field-trigger{min-height:52px;font-size:15.5px}
   .timer-task-select .select-field{max-width:none}
@@ -611,36 +541,6 @@
   .flowtime-break-length{width:100%}
   .flowtime-break-length .select-field{flex:1 1 auto;max-width:190px}
   .flowtime-break-length .select-field-trigger{min-height:50px}
-
-  /* ---- AI chat: composer anchored just above the bottom nav ----
-     The page is a flex column filling the scroll area exactly:
-     heading, scrolling messages (suggestions live inside, so they
-     can never be covered), then the composer in flow. The scroll
-     area's bottom padding clears the fixed nav (top edge ~82px +
-     safe area) with a small breathing gap — no sticky offset
-     double-counting it into a large empty gap. */
-  .page-scroll:has(.ai-page){
-    display:flex;flex-direction:column;overflow:hidden;
-    padding:12px 14px calc(90px + env(safe-area-inset-bottom));
-  }
-  .ai-page{flex:1 1 auto;min-height:0;height:auto;max-height:none;padding-bottom:0}
-  .ai-chat-panel{flex:1 1 auto;min-height:0;gap:0}
-  .ai-messages{
-    flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;
-    padding:10px 2px 14px;scroll-padding-bottom:14px;
-  }
-  .ai-empty-state{margin:auto 0;padding:18px 4px}
-  .ai-suggestions{margin-top:14px}
-  .ai-chat-panel .ai-compose{
-    position:relative;bottom:auto;flex:0 0 auto;margin-top:8px;
-    /* Overlay keyboards report --ai-keyboard-offset without resizing
-       the layout viewport: lift only by the part of the keyboard
-       that reaches past the nav clearance, so the composer rests
-       just above the keyboard. Resizing viewports report ~0 here
-       and the flex layout already lifted it — no double lift. */
-    margin-bottom:max(0px,calc(var(--ai-keyboard-offset,0px) - 82px - env(safe-area-inset-bottom)));
-  }
-  .ai-error{margin-top:8px}
 
   /* ---- Editor sheet: header always fully visible ----
      Safe-area top padding on the backdrop, max-height inside the
@@ -665,11 +565,7 @@
 @media(max-width:720px) and (max-height:700px){
   /* Short screens: shrink the empty state so all four suggestion
      chips fit above the composer without scrolling. */
-  .ai-empty-state{padding:8px 4px;gap:6px}
-  .ai-empty-icon{width:44px;height:44px;border-radius:14px}
-  .ai-empty-state strong{font-size:17px}
-  .ai-suggestions{gap:7px;margin-top:8px}
-  .ai-suggestion-chip{min-height:46px;padding:9px 13px}
+
 }
 @media(max-width:720px) and (prefers-reduced-motion:reduce){
   .select-field-panel{animation:none}

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { prepareWorkspaceBackupForRestore, WORKSPACE_BACKUP_TABLES } from "../src/engine/backup-compat.js";
+import { isEncryptedBackup, prepareWorkspaceBackupForRestore, WORKSPACE_BACKUP_TABLES } from "../src/engine/backup-compat.js";
 
 const optionalTables = ["task_resume_points", "brain_dump_items", "study_day_markers"];
 const requiredTables = WORKSPACE_BACKUP_TABLES.filter(name => !optionalTables.includes(name));
@@ -219,4 +219,17 @@ test("restore defaults fractional minute settings", () => {
   backup.tables.settings = [{ key: "preferred_session_minutes", value: "45.5" }];
   const settings = Object.fromEntries(prepareWorkspaceBackupForRestore(backup).tables.settings.map(row => [row.key, row.value]));
   assert.equal(settings.preferred_session_minutes, "45");
+});
+
+test("encrypted backup envelopes are detected, plain backups are not", () => {
+  assert.equal(isEncryptedBackup({
+    application: "StudyFlow", format: "encrypted-backup", formatVersion: 1,
+    cipher: "AES-256-GCM", kdf: { name: "Argon2id" }, nonce: "AA==", ciphertext: "AA==",
+  }), true);
+  // A future envelope version still routes to the decryptor, which is the
+  // layer that rejects unsupported versions with a clear message.
+  assert.equal(isEncryptedBackup({ application: "StudyFlow", format: "encrypted-backup", formatVersion: 99 }), true);
+  assert.equal(isEncryptedBackup(legacyBackup()), false);
+  assert.equal(isEncryptedBackup({ application: "Other", format: "encrypted-backup" }), false);
+  for (const bad of [null, "encrypted-backup", [], 42]) assert.equal(isEncryptedBackup(bad), false);
 });

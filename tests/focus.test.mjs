@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildAutoRestartedFocusState, checkpointFocusState, elapsedFocusSeconds, ensureFocusSessionId, focusPrimaryAction, hasPausedFocusSession, isFocusSessionComplete, pausedFocusReplacementConfirmation, focusSessionUnchanged, recoverFocusState, shouldAutoRestartFocus } from "../src/engine/focus.js";
+import { applyPreferredSessionMinutes, buildAutoRestartedFocusState, checkpointFocusState, elapsedFocusSeconds, ensureFocusSessionId, focusPrimaryAction, hasPausedFocusSession, isFocusSessionComplete, pausedFocusReplacementConfirmation, focusSessionUnchanged, recoverFocusState, shouldAutoRestartFocus } from "../src/engine/focus.js";
 
 const base = { taskId: "task-1", mode: "pomodoro", targetSeconds: 1500, elapsedSeconds: 120, running: true, startedAt: 100_000, firstStartedAt: 90_000, sessionId: "session-1" };
 
@@ -251,4 +251,32 @@ test("normalization preserves a valid paused session, including elapsed beyond a
   assert.equal(recovered.elapsedSeconds, 2000);
   assert.equal(recovered.sessionId, "s1");
   assert.equal(recovered.firstStartedAt, 5000);
+});
+
+test("preferred session minutes retarget an idle Focus Room timer immediately", () => {
+  const idle = { ...base, elapsedSeconds: 0, running: false, startedAt: null, firstStartedAt: null, sessionId: null };
+  assert.equal(applyPreferredSessionMinutes(idle, 45).targetSeconds, 45 * 60);
+  assert.equal(applyPreferredSessionMinutes({ ...idle, mode: "deep" }, 90).targetSeconds, 90 * 60);
+  // Same value: state returned unchanged (no re-render churn).
+  assert.equal(applyPreferredSessionMinutes(idle, 25), idle);
+});
+
+test("preferred session minutes never retarget a running or paused session", () => {
+  assert.equal(applyPreferredSessionMinutes(base, 45), base); // running
+  const paused = { ...base, running: false, startedAt: null };
+  assert.equal(applyPreferredSessionMinutes(paused, 45), paused); // elapsed > 0
+  const flow = { ...base, mode: "flowtime", targetSeconds: 0, elapsedSeconds: 0, running: false, startedAt: null };
+  assert.equal(applyPreferredSessionMinutes(flow, 45), flow);
+  const brk = { ...base, mode: "short", elapsedSeconds: 0, running: false, startedAt: null };
+  assert.equal(applyPreferredSessionMinutes(brk, 45), brk);
+  const idle = { ...base, elapsedSeconds: 0, running: false, startedAt: null };
+  assert.equal(applyPreferredSessionMinutes(idle, 0), idle);
+  assert.equal(applyPreferredSessionMinutes(idle, "nope"), idle);
+});
+
+test("startup applies preferred minutes over a persisted idle 25-minute timer", () => {
+  // Persisted idle state from an older build (25:00) + Settings preference 50:
+  // refresh() runs applyPreferredSessionMinutes on load, so Focus Room opens at 50:00.
+  const persistedIdle = { taskId: "", mode: "pomodoro", targetSeconds: 25 * 60, elapsedSeconds: 0, running: false, startedAt: null, firstStartedAt: null, sessionId: null };
+  assert.equal(applyPreferredSessionMinutes(persistedIdle, 50).targetSeconds, 50 * 60);
 });

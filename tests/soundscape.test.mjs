@@ -28,3 +28,21 @@ test("crossfade curve is equal-power: endpoints exact, midpoint keeps loudness",
   assert.ok(Math.abs(power - 0.25) < 0.02, `midpoint power ${power}`);
   assert.deepEqual([...fadeCurve(2, -1, 2)], [1, 0]);
 });
+
+import { soundscapeFileUrl } from "../src/engine/soundscape.js";
+import { readFileSync, existsSync } from "node:fs";
+
+test("every profile maps to a bundled real-recording loop file", () => {
+  for (const item of SOUNDSCAPES) {
+    assert.equal(soundscapeFileUrl(item.id), `soundscapes/${item.id}.opus`);
+  }
+  for (const item of SOUNDSCAPES) {
+    const data = readFileSync(new URL(`../scripts/soundscape-data-${item.id}.mjs`, import.meta.url), "utf8");
+    assert.ok(data.includes("export const chunks"), item.id);
+  }
+  const credits = readFileSync(new URL("../docs/SOUNDSCAPE_CREDITS.md", import.meta.url), "utf8");
+  for (const name of ["Luftrum", "Kai Engel", "Scott Buckley", "Gravity Sound", "Glaneur de sons"]) {
+    assert.ok(credits.includes(name), `credit for ${name}`);
+  }
+  assert.ok(existsSync(new URL("../scripts/generate-soundscapes.mjs", import.meta.url)));
+});
