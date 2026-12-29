@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Download, ExternalLink, Lock, RefreshCw, ShieldCheck } from "lucide-react";
 import { openExternalUrl } from "../lib/integrations";
 import { CURRENT_APP_VERSION, checkForUpdates } from "../lib/update-check";
+import { checkAutoUpdate } from "../lib/auto-update";
 import type { UpdateCheckResult } from "../lib/update-check";
 
 // Settings -> Backup + Updates.
@@ -167,6 +168,19 @@ export function UpdatesSettings() {
   const [result, setResult] = useState<Exclude<UpdateCheckResult, { status: "invalid" }> | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [installing, setInstalling] = useState<number | null>(null);
+  async function handleInstall() {
+    setError(null); setInstalling(0);
+    try {
+      const update = await checkAutoUpdate(true);
+      if (!update) { setInstalling(null); setError("No signed update is available to install in-app yet."); return; }
+      await update.downloadAndInstall((pct) => setInstalling(pct));
+    } catch (e) {
+      setInstalling(null);
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   async function handleCheck() {
     if (checking) return;
     setChecking(true);
@@ -197,7 +211,7 @@ export function UpdatesSettings() {
         <div className="settings-icon"><RefreshCw size={18} /></div>
         <div>
           <h2>Updates</h2>
-          <p>You are running StudyFlow {CURRENT_APP_VERSION}. Updates are checked and installed manually — nothing downloads automatically.</p>
+          <p>You are running StudyFlow {CURRENT_APP_VERSION}. StudyFlow checks for updates on launch (once a day) and asks before installing.</p>
         </div>
       </div>
       <div className="settings-row">
@@ -222,9 +236,14 @@ export function UpdatesSettings() {
               for a build you downloaded from that official page (More info → Run anyway).
             </span>
           </div>
-          <button className="button primary small" onClick={() => void handleOpenRelease()}>
-            <ExternalLink size={14} /> Open release page
-          </button>
+          <span>
+            <button className="button primary small" disabled={installing !== null} onClick={() => void handleInstall()}>
+              {installing !== null ? `Updating… ${Math.round(installing)}%` : "Update now"}
+            </button>{" "}
+            <button className="button secondary small" onClick={() => void handleOpenRelease()}>
+              <ExternalLink size={14} /> Release page
+            </button>
+          </span>
         </div>
       )}
       {result?.status === "up-to-date" && (

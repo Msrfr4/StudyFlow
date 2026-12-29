@@ -631,6 +631,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init());
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build()).plugin(tauri_plugin_process::init());
     // Android only: foreground service owning the focus-timer + media
     // shade notifications (background Pause/Resume/Finish/Cancel and
     // media controls). The plugin is not linked on desktop, and no

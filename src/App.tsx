@@ -204,7 +204,7 @@ export default function App() {
   const focusRemaining=focus.mode==="flowtime"?focusElapsed:Math.max(0,focus.targetSeconds-focusElapsed);
   focusElapsedRef.current=focusElapsed;
 
-  useEffect(()=>{(async()=>{try{await initializeDatabase();await refresh();void maybeWriteDailyAutoBackup(localDateKey());}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setLoading(false);}})();},[refresh]);
+  useEffect(()=>{(async()=>{try{await initializeDatabase();await refresh();void maybeWriteDailyAutoBackup(localDateKey());void (async()=>{try{const {checkAutoUpdate,skipVersion}=await import("./lib/auto-update");const update=await checkAutoUpdate();if(!update)return;const yes=await confirmDialog({title:"Update available",message:`StudyFlow ${update.version} is available. Update now? The app will download, install, and restart.`,confirmLabel:"Update now",cancelLabel:"Later"});if(yes){await update.downloadAndInstall(()=>{});}else{skipVersion(update.version);}}catch{/* offline or no signed release yet */}})();}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setLoading(false);}})();},[refresh]);
   useEffect(()=>{if(energyDate!==todayKey){setEnergyDate(todayKey);setEnergyLevel(readDailyEnergyLevel(todayKey));}},[todayKey,energyDate]);
   useEffect(()=>{
     // 500ms ticks only while the timer runs (smooth ring/completion);
