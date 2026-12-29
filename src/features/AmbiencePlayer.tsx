@@ -21,6 +21,7 @@ import {
   ambienceSectionOrder, buildMediaNotificationPayload,
   decideMediaNotificationAction,
 } from "../engine/media-notification.js";
+import { canonicalYoutubeWatchUrl, safeAudioFileName } from "../engine/youtube-import.js";
 import {
   listenMediaNotificationActions, syncMediaNotification, syncWebMediaSession,
   takePendingMediaNotificationActions,
@@ -816,6 +817,42 @@ export function MyMusicSettings() {
   const [uploads, setUploads] = useState<UploadStatus[]>([]);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
+  const [ytUrl, setYtUrl] = useState("");
+  const [ytBusy, setYtBusy] = useState(false);
+  const [ytProgress, setYtProgress] = useState<number | null>(null);
+  const [ytMessage, setYtMessage] = useState("");
+
+  async function handleYoutubeImport() {
+    if (ytBusy) return;
+    let watch: string;
+    try { watch = canonicalYoutubeWatchUrl(ytUrl); }
+    catch (e) { setYtMessage(e instanceof Error ? e.message : "Enter a valid YouTube link."); return; }
+    setYtBusy(true); setYtProgress(0); setYtMessage("Downloading audio…");
+    let unlisten: (() => void) | undefined;
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const { listen } = await import("@tauri-apps/api/event");
+      unlisten = await listen<number>("youtube-import-progress", (event) => setYtProgress(event.payload));
+      const result = await invoke<{ title: string; base64: string }>("import_youtube_audio", { url: watch });
+      const bytes = Uint8Array.from(atob(result.base64), (c) => c.charCodeAt(0));
+      const file = new File([bytes], safeAudioFileName(result.title), { type: "audio/mp4" });
+      await addTrack(file);
+      setYtUrl(""); setYtMessage(`Added “${result.title}” to your library.`);
+      await reload();
+    } catch (e) {
+      setYtMessage(e instanceof Error ? e.message : String(e));
+    } finally {
+      unlisten?.(); setYtBusy(false); setYtProgress(null);
+    }
+  }
+
+  async function handleYoutubeCancel() {
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      await invoke("cancel_youtube_import");
+      setYtMessage("Import cancelled.");
+    } catch { /* already finished */ }
+  }
 
   async function handleFiles(files: FileList | null) {
     const selected = files ? Array.from(files) : [];
@@ -881,6 +918,32 @@ export function MyMusicSettings() {
         </label>
         <span>Up to 60 MB per file · {AUDIO_EXTENSIONS.join(", ")}</span>
       </div>
+
+      <div className="music-upload-row">
+        <input
+          type="url"
+          aria-label="YouTube link"
+          placeholder="Paste a YouTube link to import its audio…"
+          value={ytUrl}
+          disabled={ytBusy}
+          onChange={(event) => setYtUrl(event.target.value)}
+          onKeyDown={(event) => { if (event.key === "Enter") void handleYoutubeImport(); }}
+          style={{ flex: 1, minWidth: 220 }}
+        />
+        {ytBusy ? (
+          <button type="button" className="button secondary small" onClick={() => void handleYoutubeCancel()}>
+            Cancel{ytProgress !== null ? ` · ${Math.round(ytProgress)}%` : ""}
+          </button>
+        ) : (
+          <button type="button" className="button primary small" disabled={!ytUrl.trim()} onClick={() => void handleYoutubeImport()}>
+            Import audio from link
+          </button>
+        )}
+      </div>
+      {ytBusy && ytProgress !== null && (
+        <div className="music-note" role="status">Downloading… {Math.round(ytProgress)}%</div>
+      )}
+      {ytMessage && !ytBusy && <div className="music-note" role="status">{ytMessage}</div>}
 
       <div className="music-note">
         Music is stored <strong>on this device only</strong> and works offline. It is{" "}
