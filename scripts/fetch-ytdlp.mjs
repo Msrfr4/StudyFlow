@@ -1,15 +1,15 @@
 // Fetch the pinned yt-dlp Windows sidecar at build time (SHA-256 verified),
 // like scripts/fetch-bergamot.mjs. The binary is never committed; Tauri
 // bundles it via bundle.externalBin ("binaries/yt-dlp" in
-// src-tauri/tauri.conf.json), which expects a target-triple-suffixed file
+// src-tauri/tauri.windows.conf.json), which expects a target-triple-suffixed file
 // here (yt-dlp-x86_64-pc-windows-msvc.exe) and installs it beside the app
 // executable as yt-dlp.exe.
 //
-// externalBin lives in the main config, so Tauri validates the sidecar
-// file for whatever target is being built — including Linux/macOS dev
-// builds and the Android APK build, where the Windows binary is useless.
-// For those targets we drop empty placeholders so config validation and
-// `cargo check` pass; the runtime resolver rejects empty files and the
+// externalBin lives in the Windows overlay config, so only Windows
+// builds validate the sidecar file (build.rs drops a placeholder so
+// `cargo test` compiles before this fetch runs). Placeholders for other
+// triples are kept for dev convenience; the runtime resolver rejects
+// empty files and the
 // import command reports the missing downloader instead of spawning a
 // placeholder. Only a Windows (or explicitly required) build hard-fails
 // when the real binary cannot be fetched/verified.
