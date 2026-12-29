@@ -16,14 +16,14 @@ import { fileToAvatarDataUrl } from "./lib/profile-avatar";
 import { assertBackupFileSize, isEncryptedBackup } from "./engine/backup-compat.js";
 import { applySettingValue } from "./engine/settings.js";
 import { decryptBackup, encryptBackup } from "./lib/backup-crypto";
-import { AboutSettings, UpdatesSettings, BackupSettings } from "./features/BackupSettings";
+import { UpdatesSettings, BackupSettings } from "./features/BackupSettings";
 import { MOBILE_PRIMARY_IDS, MOBILE_LABELS, filterTasksByRange, groupTasksForMobile, pickUpNext, plannerDateStrip, plannerBlockKind, PLANNER_KIND_LABELS } from "./engine/mobile-ui.js";
 import type { TaskRange } from "./engine/mobile-ui.js";
 import {
   Activity, AlarmClock, ArrowRight, ArrowUpRight, BookOpen, CalendarDays, Maximize2, Minimize2,
   Check, CheckCircle2, ChevronDown, Circle, Clock3,
   GraduationCap, GripHorizontal, Languages, LayoutDashboard, Leaf, LifeBuoy, ListChecks, MessageSquare, Moon, MoreHorizontal, Pencil, PictureInPicture2, Plus, Settings2,
-  Sparkles, Sun, Target, Flag, Trash2, TrendingUp, TrendingDown, ArrowUp, ArrowDown, Minus, Flame, Trophy, X, Zap, UserRound, Wifi, WifiOff, ExternalLink, Music, PanelLeft,
+  Sparkles, Sun, Target, Flag, Trash2, TrendingUp, TrendingDown, ArrowUp, ArrowDown, Minus, Flame, Trophy, X, Zap, UserRound, PanelLeft,
 } from "lucide-react";
 import {
   applyGeneratedBlocks, convertBrainDumpItemToTask, createDemoData, deleteSubject, deleteTask, getAnalytics, getStudyRhythmData,
@@ -48,8 +48,6 @@ import type { StudyRhythmResult } from "./engine/streaks.js";
 import { playTimerAlert } from "./engine/timer-alert.js";
 import { clampWidgetPos, parseWidgetPos, toggleMiniWidgets, parseMiniSize, resizeMiniSize, miniSizeStorageKey, MINI_SIZE_PRESETS } from "./engine/mini-widgets.js";
 import { bestDay, buildHeatmap, buildInsights, examCountdowns, longestStreak, subjectBalance, weeklyComparison } from "./engine/insights.js";
-import { checkConnectivity, openExternalUrl, validateYouTubeUrl } from "./lib/integrations";
-import type { ConnectivityState } from "./lib/integrations";
 import { daysUntil, formatDate, formatDuration, formatTime, localDateKey, formatClock } from "./lib/format";
 import type { BrainDumpItem, Exam, ExamTopic, FocusSession, Lecture, PlannedBlock, ScheduleProposal, Settings, Subject, Subtask, Task } from "./lib/types";
 
@@ -187,7 +185,6 @@ export default function App() {
   const [planningDate,setPlanningDate]=useState(localDateKey());
   const [planningMode,setPlanningMode]=useState<"day"|"week">("day");
   const [dailySummaries,setDailySummaries]=useState<{date:string;plannedMinutes:number;sessionCount:number;unscheduledMinutes:number}[]>([]);
-  const [connectivity,setConnectivity]=useState<ConnectivityState>("checking");
   const [updateProgress,setUpdateProgress]=useState<{version:string;pct:number|null}|null>(null);
   const [moreOpen,setMoreOpen]=useState(false);
   const [tourOpen,setTourOpen]=useState(()=>shouldShowTour());
@@ -288,22 +285,6 @@ export default function App() {
     const payload=JSON.stringify({remaining:focusRemaining,elapsed:focusElapsed,target:focus.targetSeconds,mode:focus.mode,running:focus.running,complete:focus.mode!=="flowtime"&&focusElapsed>=focus.targetSeconds&&focusElapsed>0,endsAt:focus.running&&focus.mode!=="flowtime"?sentAt+focusRemaining*1000:null,sentAt,version:miniTimerVersionRef.current});
     void import("@tauri-apps/api/core").then(({invoke})=>invoke("set_mini_timer_state",{payload})).catch(()=>undefined);
   },[focusRemaining,focusElapsed,focus.targetSeconds,focus.mode,focus.running]);
-  useEffect(()=>{
-    let cancelled=false;
-    const probe=async()=>{
-      if(!navigator.onLine){if(!cancelled)setConnectivity("offline");return;}
-      const reachable=await checkConnectivity();
-      if(cancelled)return;
-      setConnectivity(!navigator.onLine?"offline":reachable?"online":"network-only");
-    };
-    const onOnline=()=>{void probe();};
-    const onOffline=()=>setConnectivity("offline");
-    void probe();
-    window.addEventListener("online",onOnline);
-    window.addEventListener("offline",onOffline);
-    const timer=window.setInterval(()=>{if(document.visibilityState==="visible")void probe();},60_000);
-    return()=>{cancelled=true;window.removeEventListener("online",onOnline);window.removeEventListener("offline",onOffline);window.clearInterval(timer);};
-  },[]);
   function handleEnergyLevelChange(level:EnergyLevel){
     setEnergyLevel(level);
     setEnergyDate(todayKey);
@@ -616,8 +597,6 @@ export default function App() {
     }finally{applyInFlightRef.current=false;setApplyingPlan(false);}
   }
   async function updateSettings(key:string,value:string){setSettings(current=>applySettingValue(current,key,value));if(key==="preferred_session_minutes")setFocus(current=>applyPreferredSessionMinutes(current,Number(value)));await setSetting(key,value);const prefs=await getSettings();setSettings(prefs);setFocus(current=>applyPreferredSessionMinutes(current,prefs.preferred_session_minutes));}
-  async function handleOpenMusic(url?:string){await openExternalUrl(url?validateYouTubeUrl(url):"https://music.youtube.com/");}
-  async function handleOpenCalendar(){await openExternalUrl("https://calendar.google.com/");}
   async function handleExport(){
     try{
       const result=await exportBackupToFile(localDateKey());
@@ -692,7 +671,7 @@ export default function App() {
         {page==="focus"&&<FocusPage displayName={settings.display_name} focus={{...focus,elapsedSeconds:focusElapsed}} remaining={focusRemaining} tasks={currentTasks} sessions={sessions} todaySeconds={analytics?.todaySeconds??0} todaySessionCount={analytics?.todaySessionCount??0} finishing={finishingFocus} brainDumpCount={brainDumpItems.length} minimalMode={focusMinimal} onToggleMinimal={()=>setFocusMinimal(value=>!value)} onAddBrainDump={handleAddBrainDump} onSaveResumePoint={handleSaveFocusResumePoint} autoRestart={autoRestartFocus} onToggleAutoRestart={handleToggleAutoRestartFocus} onStart={startFocus} onPause={pauseFocus} onResume={resumeFocus} onFinish={()=>void finishFocus()} onDiscard={discardFocus} breakSuggestion={breakSuggestion} onDismissBreakSuggestion={()=>setBreakSuggestion(null)} onStartSuggestedBreak={startSuggestedBreak} onTask={taskId=>{if(!finishInFlightRef.current)setFocus(current=>({...current,taskId,sessionId:!current.running&&current.elapsedSeconds===0?null:current.sessionId,firstStartedAt:!current.running&&current.elapsedSeconds===0?null:current.firstStartedAt}));}} onMode={mode=>{if(finishInFlightRef.current)return;setBreakSuggestion(null);setFocus(current=>({...current,mode,sessionId:!current.running&&current.elapsedSeconds===0?null:current.sessionId,firstStartedAt:!current.running&&current.elapsedSeconds===0?null:current.firstStartedAt,targetSeconds:mode==="flowtime"?0:mode==="pomodoro"||mode==="deep"?settings.preferred_session_minutes*60:mode==="short"?settings.short_break_minutes*60:settings.long_break_minutes*60}));}} onDuration={minutes=>{setFocus(current=>({...current,targetSeconds:minutes*60}));void updateSettings("preferred_session_minutes",String(minutes));}}/>}
         {page==="translator"&&<TranslatorPage/>}
         {page==="statistics"&&<StatisticsPage analytics={analytics} exams={exams} studyDays={studyRhythmData.studyDays} studyRhythm={studyRhythm} markers={studyRhythmData.markers} onSaveMarker={handleSaveStudyDayMarker} onDeleteMarker={handleDeleteStudyDayMarker}/>}
-        {page==="settings"&&<SettingsPage settings={settings} onUpdate={updateSettings} onExport={handleExport} onExportEncrypted={handleExportEncrypted} onImport={handleImport} onReplayTour={()=>setTourOpen(true)} connectivity={connectivity} onSaveName={name=>updateSettings("display_name",name)} onSaveAvatar={avatar=>updateSettings("profile_avatar",avatar)} onOpenMusic={handleOpenMusic} onOpenCalendar={handleOpenCalendar}/>} 
+        {page==="settings"&&<SettingsPage settings={settings} onUpdate={updateSettings} onExport={handleExport} onExportEncrypted={handleExportEncrypted} onImport={handleImport} onReplayTour={()=>setTourOpen(true)} onSaveName={name=>updateSettings("display_name",name)} onSaveAvatar={avatar=>updateSettings("profile_avatar",avatar)}/>} 
       </div>
     </main>
 
@@ -1225,18 +1204,18 @@ function StatisticsPage({analytics,exams,studyDays,studyRhythm,markers,onSaveMar
  </>;
 }
 
-function SettingsPage({settings,onUpdate,onExport,onExportEncrypted,onImport,onReplayTour,connectivity,onSaveName,onSaveAvatar,onOpenMusic,onOpenCalendar}:{settings:Settings;onUpdate:(key:string,value:string)=>void;onExport:()=>void;onExportEncrypted:(password:string)=>Promise<{status:"saved";path:string}|{status:"cancelled"}>;onImport:(file:File,password:string)=>Promise<void>;onReplayTour:()=>void;connectivity:ConnectivityState;onSaveName:(name:string)=>Promise<void>;onSaveAvatar:(avatar:string)=>Promise<void>;onOpenMusic:(url?:string)=>void;onOpenCalendar:()=>void}){
- return <><PageHeading eyebrow="MAKE STUDYFLOW YOURS" title="Settings" description="Set a study rhythm that fits your real life."/><div className="settings-layout"><ProfileSection connectivity={connectivity} displayName={settings.display_name} avatar={settings.profile_avatar} onSaveName={onSaveName} onSaveAvatar={onSaveAvatar} onOpenMusic={onOpenMusic} onOpenCalendar={onOpenCalendar}/><section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><Target size={18}/></div><div><h2>Study preferences</h2><p>These values guide your automatic study plans.</p></div></div><div className="settings-row"><div><strong>Daily focus goal</strong><span>Your target for recorded study time.</span></div><SelectField ariaLabel="Daily focus goal" value={String(settings.daily_goal_minutes)} onChange={value=>onUpdate("daily_goal_minutes",value)} options={[{value:"60",label:"1 hour"},{value:"120",label:"2 hours"},{value:"180",label:"3 hours"},{value:"240",label:"4 hours"},{value:"300",label:"5 hours"},{value:"360",label:"6 hours"}]}/></div><div className="settings-row"><div><strong>Preferred focus session</strong><span>Applies to the Focus Room immediately and guides automatic study plans. If a session is already running, it applies to the next session.</span></div><SelectField ariaLabel="Preferred focus session" value={String(settings.preferred_session_minutes)} onChange={value=>onUpdate("preferred_session_minutes",value)} options={[...new Set([25,40,45,50,60,settings.preferred_session_minutes])].sort((a,b)=>a-b).map(minutes=>({value:String(minutes),label:`${minutes} minutes`}))}/></div><div className="settings-row"><div><strong>Short break</strong><span>Recovery time between focus blocks.</span></div><SelectField ariaLabel="Short break" value={String(settings.short_break_minutes)} onChange={value=>onUpdate("short_break_minutes",value)} options={[5,10,15].map(minutes=>({value:String(minutes),label:`${minutes} minutes`}))}/></div><div className="settings-row"><div><strong>Long break</strong><span>Longer recovery after several sessions.</span></div><SelectField ariaLabel="Long break" value={String(settings.long_break_minutes)} onChange={value=>onUpdate("long_break_minutes",value)} options={[15,20,30].map(minutes=>({value:String(minutes),label:`${minutes} minutes`}))}/></div></section>
+function SettingsPage({settings,onUpdate,onExport,onExportEncrypted,onImport,onReplayTour,onSaveName,onSaveAvatar}:{settings:Settings;onUpdate:(key:string,value:string)=>void;onExport:()=>void;onExportEncrypted:(password:string)=>Promise<{status:"saved";path:string}|{status:"cancelled"}>;onImport:(file:File,password:string)=>Promise<void>;onReplayTour:()=>void;onSaveName:(name:string)=>Promise<void>;onSaveAvatar:(avatar:string)=>Promise<void>}){
+ return <><PageHeading eyebrow="MAKE STUDYFLOW YOURS" title="Settings" description="Set a study rhythm that fits your real life."/><div className="settings-layout"><ProfileSection displayName={settings.display_name} avatar={settings.profile_avatar} onSaveName={onSaveName} onSaveAvatar={onSaveAvatar}/><section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><Target size={18}/></div><div><h2>Study preferences</h2><p>These values guide your automatic study plans.</p></div></div><div className="settings-row"><div><strong>Daily focus goal</strong><span>Your target for recorded study time.</span></div><SelectField ariaLabel="Daily focus goal" value={String(settings.daily_goal_minutes)} onChange={value=>onUpdate("daily_goal_minutes",value)} options={[{value:"60",label:"1 hour"},{value:"120",label:"2 hours"},{value:"180",label:"3 hours"},{value:"240",label:"4 hours"},{value:"300",label:"5 hours"},{value:"360",label:"6 hours"}]}/></div><div className="settings-row"><div><strong>Preferred focus session</strong><span>Applies to the Focus Room immediately and guides automatic study plans. If a session is already running, it applies to the next session.</span></div><SelectField ariaLabel="Preferred focus session" value={String(settings.preferred_session_minutes)} onChange={value=>onUpdate("preferred_session_minutes",value)} options={[...new Set([25,40,45,50,60,settings.preferred_session_minutes])].sort((a,b)=>a-b).map(minutes=>({value:String(minutes),label:`${minutes} minutes`}))}/></div><div className="settings-row"><div><strong>Short break</strong><span>Recovery time between focus blocks.</span></div><SelectField ariaLabel="Short break" value={String(settings.short_break_minutes)} onChange={value=>onUpdate("short_break_minutes",value)} options={[5,10,15].map(minutes=>({value:String(minutes),label:`${minutes} minutes`}))}/></div><div className="settings-row"><div><strong>Long break</strong><span>Longer recovery after several sessions.</span></div><SelectField ariaLabel="Long break" value={String(settings.long_break_minutes)} onChange={value=>onUpdate("long_break_minutes",value)} options={[15,20,30].map(minutes=>({value:String(minutes),label:`${minutes} minutes`}))}/></div></section>
  <section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><CalendarDays size={18}/></div><div><h2>Available study hours</h2><p>The scheduler will only place sessions inside this window.</p></div></div><div className="settings-row"><div><strong>Start time</strong><span>Your usual earliest study time.</span></div><input type="time" value={settings.availability_start} onChange={e=>onUpdate("availability_start",e.target.value)}/></div><div className="settings-row"><div><strong>End time</strong><span>Your usual latest study time.</span></div><input type="time" value={settings.availability_end} onChange={e=>onUpdate("availability_end",e.target.value)}/></div><div className="settings-row days-setting"><div><strong>Available days</strong><span>Choose the days the planner can use.</span></div><div className="day-toggles">{["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map((day,i)=><button key={day} className={settings.available_days.includes(i)?"selected":""} onClick={()=>{const next=settings.available_days.includes(i)?settings.available_days.filter(x=>x!==i):[...settings.available_days,i].sort();onUpdate("available_days",JSON.stringify(next));}}>{day}</button>)}</div></div></section>
  <section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><Moon size={18}/></div><div><h2>Appearance</h2><p>Pick a color theme — it applies everywhere, right away.</p></div></div><div className="theme-gallery" role="radiogroup" aria-label="Color theme">{THEMES.map(theme=>{const active=normalizeTheme(settings.theme)===theme.id;return <article key={theme.id} className={`theme-card ${active?"active":""}`}><div className="theme-palette" aria-hidden="true">{theme.swatch.map(color=><span key={color} style={{background:color}}/>)}</div><div className="theme-card-body"><div className="theme-card-head"><strong>{theme.label}</strong>{active&&<span className="theme-active-badge">Active</span>}</div><p>{theme.description}</p><span className="theme-mode">{theme.mode==="dark"?"Dark theme":"Light theme"}</span><button type="button" role="radio" aria-checked={active} className={`button ${active?"secondary":"primary"} small theme-apply`} disabled={active} onClick={()=>onUpdate("theme",theme.id)}>{active?<><Check size={14}/> Applied</>:"Apply"}</button></div></article>;})}</div></section>
 
  <MyMusicSettings/>
  <section className="panel settings-section" data-tour="settings-tour"><div className="settings-section-head"><div className="settings-icon"><LifeBuoy size={18}/></div><div><h2>App tour</h2><p>A guided walk through Home, Focus, Translator, Planner, Tasks, and Statistics.</p></div></div><div className="settings-row"><div><strong>Replay the app tour</strong><span>Spotlights each page and explains what it does, one step at a time.</span></div><button className="button secondary small" onClick={onReplayTour}><LifeBuoy size={14}/> Start tour</button></div></section>
- <BackupSettings onExport={onExport} onExportEncrypted={onExportEncrypted} onImport={onImport}/>
- <UpdatesSettings/><AboutSettings/></div></>;
+ <UpdatesSettings/>
+ <BackupSettings onExport={onExport} onExportEncrypted={onExportEncrypted} onImport={onImport}/></div></>;
 }
 
-function ProfileSection({connectivity,displayName,avatar,onSaveName,onSaveAvatar,onOpenMusic,onOpenCalendar}:{connectivity:ConnectivityState;displayName:string;avatar:string;onSaveName:(name:string)=>Promise<void>;onSaveAvatar:(avatar:string)=>Promise<void>;onOpenMusic:(url?:string)=>void;onOpenCalendar:()=>void}){
+function ProfileSection({displayName,avatar,onSaveName,onSaveAvatar}:{displayName:string;avatar:string;onSaveName:(name:string)=>Promise<void>;onSaveAvatar:(avatar:string)=>Promise<void>}){
  const [nameDraft,setNameDraft]=useState(displayName);
  const [nameMessage,setNameMessage]=useState("");
  useEffect(()=>{setNameDraft(displayName);},[displayName]);
@@ -1245,12 +1224,7 @@ function ProfileSection({connectivity,displayName,avatar,onSaveName,onSaveAvatar
  const [avatarMessage,setAvatarMessage]=useState("");
  async function pickAvatar(file:File|undefined){if(!file)return;setAvatarBusy(true);setAvatarMessage("");try{const dataUrl=await fileToAvatarDataUrl(file);await onSaveAvatar(dataUrl);setAvatarMessage("Profile picture saved. It now greets you on your dashboard and in the top bar.");}catch(e){setAvatarMessage(e instanceof Error?e.message:"That image could not be used as a profile picture.");}finally{setAvatarBusy(false);}}
  async function removeAvatar(){await onSaveAvatar("");setAvatarMessage("Profile picture removed. Your initial is back.");}
- const [playlist,setPlaylist]=useState(()=>localStorage.getItem("studyflow-youtube-playlist")||"");
- const [playlistMessage,setPlaylistMessage]=useState("");
- function savePlaylist(){try{const normalized=validateYouTubeUrl(playlist);localStorage.setItem("studyflow-youtube-playlist",normalized);setPlaylist(normalized);setPlaylistMessage("Playlist link saved on this device.");}catch(e){setPlaylistMessage(e instanceof Error?e.message:"Enter a valid YouTube Music or YouTube playlist URL.");}}
  return <div id="settings-profile" className="settings-profile-block">
-  <section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><UserRound size={18}/></div><div><h2>Profile</h2><p>Your name and picture — StudyFlow greets you personally. Stored only on this device.</p></div></div></section>
-  <section className="profile-hero panel"><div className="profile-avatar">{avatar?<img src={avatar} alt="Your profile picture"/>:firstName(displayName)?<span dir="auto" style={{fontSize:24,fontWeight:700}}>{[...firstName(displayName)][0].toUpperCase()}</span>:<UserRound size={27}/>}</div><div className="profile-identity"><div className="eyebrow">STUDYFLOW PROFILE</div><h2 dir="auto">{firstName(displayName)?`Hi, ${firstName(displayName)}`:"Your personal workspace"}</h2><p dir="auto">{firstName(displayName)?greetingLine(displayName,new Date().getHours(),localDateKey()):"Tell StudyFlow your name and it will greet you personally."}</p></div><div className={`network-pill ${connectivity}`}>{connectivity==="online"?<Wifi size={14}/>:<WifiOff size={14}/>} {connectivity==="online"?"Online":connectivity==="network-only"?"Network available, no internet":connectivity==="offline"?"Offline":"Checking…"}</div></section>
   <section className="panel integration-card" style={{marginBottom:14}}>
     <h3>Your name</h3><p>StudyFlow will address you by name — on your dashboard, in the planner, and in the Focus Room. Optional, stored only on this device, no account.</p>
     <label className="form-field client-id-field"><span>What should StudyFlow call you?</span><input dir="auto" value={nameDraft} maxLength={60} onChange={e=>{setNameDraft(e.target.value);setNameMessage("");}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();void saveName();}}} placeholder="e.g. Your name"/></label>
@@ -1267,22 +1241,6 @@ function ProfileSection({connectivity,displayName,avatar,onSaveName,onSaveAvatar
     </div>
     {avatarMessage&&<div className="playlist-message">{avatarMessage}</div>}
   </section>
-  <div className="profile-grid">
-   <section className="panel integration-card"><div className="integration-top"><div className="integration-icon music-icon"><Music size={19}/></div><span className="integration-state external-state">BROWSER APP</span></div>
-    <h3>YouTube Music</h3><p>Open your music library or save a playlist shortcut for your focus sessions. YouTube keeps playback in its own official player.</p>
-    <label className="form-field client-id-field"><span>Your playlist URL (optional)</span><input value={playlist} onChange={e=>{setPlaylist(e.target.value);setPlaylistMessage("");}} placeholder="https://music.youtube.com/playlist?list=…"/></label>
-    <div className="integration-actions"><button className="button secondary" onClick={()=>onOpenMusic()}><ExternalLink size={14}/> Open YouTube Music</button><button className="button primary" onClick={()=>onOpenMusic(playlist)} disabled={!playlist.trim()}><Music size={14}/> Open saved playlist</button></div>
-    <button className="text-button save-link-button" onClick={savePlaylist} disabled={!playlist.trim()}>Save playlist link <Check size={13}/></button>{playlistMessage&&<div className="playlist-message">{playlistMessage}</div>}
-    <div className="integration-footnote"><ShieldIcon/> The playlist URL is stored locally. Music opens in your default browser.</div>
-   </section>
-   <section className="panel integration-card"><div className="integration-top"><div className="integration-icon calendar-icon"><CalendarDays size={19}/></div><span className="integration-state external-state">SHORTCUT ONLY — NOT SYNCHRONIZED</span></div>
-    <h3>Google Calendar</h3><p>Keep your university calendar one click away. Calendar sync is not enabled in this version.</p><button className="button secondary" onClick={onOpenCalendar}><ExternalLink size={14}/> Open Google Calendar</button>
-   </section>
-   <section className="panel integration-card"><div className="integration-top"><div className="integration-icon local-icon"><ShieldIcon/></div><span className="integration-state connected">ALWAYS AVAILABLE</span></div>
-    <h3>Local workspace</h3><p>Your tasks, exams, schedules, focus sessions remain in the local SQLite database. No account is required.</p>
-    <div className="local-feature-list"><span><Check size={14}/> Works offline</span><span><Check size={14}/> No cloud sync by default</span><span><Check size={14}/> Backup stays under your control</span></div>
-   </section>
-  </div>
  </div>;
 }
 

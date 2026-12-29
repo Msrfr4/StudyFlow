@@ -122,12 +122,11 @@ test("encrypted export uses native dialog, success after write", () => {
   assert.match(read("src/features/BackupSettings.tsx"), /Export cancelled/);
 });
 
-test("soundscape errors surface; credits ship in Settings", () => {
+test("soundscape errors surface; credits in repo docs, not Settings", () => {
   assert.match(read("src/features/AmbiencePlayer.tsx"), /onError:/);
-  const settings = read("src/features/BackupSettings.tsx");
-  for (const needle of ["About &amp; licenses", "Kai Engel", "Scott Buckley", "MPL-2.0", "Real recordings, not generated audio"]) {
-    assert.ok(settings.includes(needle), `credits missing ${needle}`);
-  }
+  assert.ok(!read("src/features/BackupSettings.tsx").includes("AboutSettings"));
+  const credits = read("docs/SOUNDSCAPE_CREDITS.md");
+  for (const needle of ["Kai Engel", "Scott Buckley"]) assert.ok(credits.includes(needle), `credits missing ${needle}`);
   assert.ok(!read("src/features/AppTour.tsx").includes("generated soundscapes"));
 });
 
