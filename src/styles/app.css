@@ -1284,3 +1284,26 @@ img.focus-minimal-mark{object-fit:cover;background:none;padding:0}
   .translator-pane textarea,.translator-output{min-height:120px}
   .translator-heading{flex-direction:column}
 }
+
+/* Mini resize: corner grip, size presets, content scales with window */
+.mini-resize-handle{position:absolute;right:4px;bottom:4px;z-index:3;width:26px;height:26px;border:0;border-radius:8px;background:transparent;color:var(--subtle);display:grid;place-items:center;cursor:nwse-resize;touch-action:none;opacity:.55}
+.mini-resize-handle:hover,.mini-resize-handle:focus-visible{opacity:1;color:var(--text);background:var(--surface-2)}
+.mini-size-presets{display:inline-flex;gap:2px;background:var(--surface-2);border-radius:999px;padding:2px}
+.mini-size-presets button{border:0;background:transparent;color:var(--muted);font-size:9px;font-weight:700;min-width:24px;height:20px;border-radius:999px;cursor:pointer;padding:0 5px}
+.mini-size-presets button.selected{background:var(--surface);color:var(--mint)}
+.mini-window-timer .mini-size-presets{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);z-index:2;opacity:0;transition:opacity .15s}
+.mini-window-timer:hover .mini-size-presets,.mini-window-timer:focus-within .mini-size-presets{opacity:1}
+.mini-window-timer .mini-timer-stage{width:min(86vmin,340px);height:min(86vmin,340px)}
+.mini-window-timer .mini-timer-center strong{font-size:clamp(26px,17vmin,64px)}
+.mini-window-translator{position:relative;display:flex;flex-direction:column}
+.mini-window-translator .focus-translator{flex:1;min-height:0}
+.mini-window-translator .focus-translator textarea{flex:1;min-height:64px}
+.mini-timer-widget .mini-timer-stage{width:calc(100% - 16px);height:calc(100% - 16px)}
+.mini-timer-widget .mini-timer-center strong{font-size:clamp(24px,19cqw,56px)}
+.mini-timer-widget{container-type:size}
+.mini-translator-widget{display:flex;flex-direction:column}
+.mini-translator-widget .focus-translator{flex:1;min-height:0}
+.mini-translator-widget .focus-translator textarea{flex:1;min-height:56px}
+.mini-timer-presets{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);z-index:2;opacity:0;transition:opacity .15s}
+.mini-timer-widget:hover .mini-timer-presets,.mini-timer-widget:focus-within .mini-timer-presets{opacity:1}
+.mini-translator-widget{overflow:hidden}

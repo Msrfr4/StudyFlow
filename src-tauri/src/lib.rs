@@ -466,10 +466,13 @@ fn get_mini_timer_state(window: tauri::WebviewWindow, state: State<'_, Mutex<Min
 
 #[cfg(desktop)]
 fn build_mini_window(app: &AppHandle, label: &str) -> Result<(), String> {
-    let (route, title, width, height, x, y) = if label == "mini-timer" {
-        ("index.html?mini=timer", "StudyFlow timer", 204.0, 204.0, 24.0, 24.0)
+    // Default size/position only: the mini window itself restores the
+    // user's persisted size/position from localStorage on load and
+    // enforces the same bounds (src/engine/mini-widgets.js).
+    let (route, title, width, height, x, y, min_w, min_h, max_w, max_h) = if label == "mini-timer" {
+        ("index.html?mini=timer", "StudyFlow timer", 204.0, 204.0, 24.0, 24.0, 140.0, 140.0, 420.0, 420.0)
     } else {
-        ("index.html?mini=translator", "StudyFlow translator", 330.0, 320.0, 24.0, 244.0)
+        ("index.html?mini=translator", "StudyFlow translator", 330.0, 320.0, 24.0, 244.0, 260.0, 240.0, 640.0, 720.0)
     };
     tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App(route.into()))
         .title(title)
@@ -483,7 +486,9 @@ fn build_mini_window(app: &AppHandle, label: &str) -> Result<(), String> {
         .shadow(false)
         .always_on_top(true)
         .skip_taskbar(true)
-        .resizable(false)
+        .resizable(true)
+        .min_inner_size(min_w, min_h)
+        .max_inner_size(max_w, max_h)
         .focused(false)
         .build()
         .map_err(|e| e.to_string())?;
