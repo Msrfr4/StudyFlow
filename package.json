@@ -1,7 +1,7 @@
 {
   "name": "studyflow",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.6.0",
   "type": "module",
   "description": "A local-first academic planning and focus application for Windows.",
   "scripts": {

@@ -18,14 +18,13 @@ use serde::Serialize;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 pub struct YoutubeImportState {
     child: Mutex<Option<Child>>,
-    running: AtomicBool,
     /// Generation of the currently admitted import (0 = none).
     active_generation: AtomicU64,
     /// Generation the user cancelled (0 = none). Cancellation is owned
@@ -40,7 +39,6 @@ impl Default for YoutubeImportState {
     fn default() -> Self {
         Self {
             child: Mutex::new(None),
-            running: AtomicBool::new(false),
             active_generation: AtomicU64::new(0),
             cancelled_generation: AtomicU64::new(0),
             next_generation: AtomicU64::new(0),
@@ -50,7 +48,6 @@ impl Default for YoutubeImportState {
 
 /// Clears the concurrency flag on drop, including error paths.
 struct RunningGuard<'a> {
-    running: &'a AtomicBool,
     active_generation: &'a AtomicU64,
     generation: u64,
 }
@@ -59,7 +56,6 @@ impl Drop for RunningGuard<'_> {
         // Only clear if we still own the slot.
         let _ = self.active_generation.compare_exchange(
             self.generation, 0, Ordering::SeqCst, Ordering::SeqCst);
-        self.running.store(false, Ordering::SeqCst);
     }
 }
 
@@ -67,12 +63,15 @@ impl YoutubeImportState {
     /// Admit one import, returning its generation token. A rejected
     /// second import touches no shared cancellation state.
     fn admit(&self) -> Result<u64, String> {
-        if self.running.swap(true, Ordering::SeqCst) {
-            return Err("Another audio import is already running. Wait for it to finish or cancel it first.".into());
-        }
+        // active_generation itself is the admission lock: CAS 0 -> token
+        // is atomic, so there is no interval where an import is running
+        // but its token is not yet visible to request_cancel.
         let generation = self.next_generation.fetch_add(1, Ordering::SeqCst) + 1;
-        self.active_generation.store(generation, Ordering::SeqCst);
-        Ok(generation)
+        match self.active_generation.compare_exchange(
+            0, generation, Ordering::SeqCst, Ordering::SeqCst) {
+            Ok(_) => Ok(generation),
+            Err(_) => Err("Another audio import is already running. Wait for it to finish or cancel it first.".into()),
+        }
     }
     fn is_cancelled(&self, generation: u64) -> bool {
         generation != 0 && self.cancelled_generation.load(Ordering::SeqCst) == generation
@@ -80,7 +79,6 @@ impl YoutubeImportState {
     /// Cancel the currently admitted import, if any. Returns true if a
     /// running import was marked cancelled.
     fn request_cancel(&self) -> bool {
-        if !self.running.load(Ordering::SeqCst) { return false; }
         let generation = self.active_generation.load(Ordering::SeqCst);
         if generation == 0 { return false; }
         self.cancelled_generation.store(generation, Ordering::SeqCst);
@@ -393,7 +391,6 @@ pub async fn import_youtube_audio(
     // second call must not reset the first import's cancellation.
     let generation = state.admit()?;
     let _running = RunningGuard {
-        running: &state.running,
         active_generation: &state.active_generation,
         generation,
     };
@@ -654,10 +651,35 @@ mod tests {
         assert!(state.is_cancelled(first), "rejected import must not reset cancellation");
         // After the first import finishes, a new generation is not
         // poisoned by the old cancellation.
-        state.running.store(false, super::Ordering::SeqCst);
+        state.active_generation.store(0, super::Ordering::SeqCst);
         let second = state.admit().unwrap();
         assert_ne!(first, second);
         assert!(!state.is_cancelled(second));
+    }
+
+    #[test]
+    fn cancel_immediately_after_admit_is_never_lost() {
+        // Regression (reviewer 8.4): admission is a CAS on
+        // active_generation, so the token is visible the instant the
+        // import is admitted — a cancel in that interval cannot see
+        // generation 0 and be ignored. Hammer admit/cancel concurrently:
+        // whenever admit wins, a following cancel must mark that token.
+        use std::sync::Arc;
+        for _ in 0..200 {
+            let state = Arc::new(YoutubeImportState::default());
+            let s2 = Arc::clone(&state);
+            let canceller = std::thread::spawn(move || {
+                // Spin until admission is visible, then cancel.
+                while !s2.request_cancel() { std::hint::spin_loop(); }
+            });
+            let generation = state.admit().unwrap();
+            canceller.join().unwrap();
+            assert!(state.is_cancelled(generation),
+                "cancel after admit must mark the admitted generation");
+            // Concurrent second admit always rejected, token intact.
+            assert!(state.admit().is_err());
+            assert!(state.is_cancelled(generation));
+        }
     }
 
     #[test]

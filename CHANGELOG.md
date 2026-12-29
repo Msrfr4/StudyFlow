@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 — 2026-12-29
+
+Translator replaces AI chat (bundled offline English↔Arabic Bergamot + online fallback, no API key), profile name/avatar + 12 themes, YouTube audio import, encrypted + rotating backups, real-recording soundscapes, auto-update built (inactive until signing secret), Windows-primary (Android paused), reliability audit fixes. Installer grows to roughly 75–85 MB (translation models + yt-dlp).
 
 ### Audit fixes (2026-12-29)
 

@@ -13,7 +13,7 @@
  * src-tauri/Cargo.toml, and src-tauri/tauri.conf.json — a Node test
  * asserts this matches package.json so a version bump cannot drift.
  */
-export const CURRENT_APP_VERSION = "0.5.0";
+export const CURRENT_APP_VERSION = "0.6.0";
 
 export const STUDYFLOW_RELEASES_URL =
   "https://github.com/Msrfr4/StudyFlow/releases";
@@ -24,7 +24,7 @@ const SEMVER_PATTERN =
   /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 
 /**
- * Parse a version/tag like "0.5.0", "v0.6.0", or "1.0.0-beta.1+build".
+ * Parse a version/tag like "0.6.0", "v0.6.0", or "1.0.0-beta.1+build".
  * Returns { major, minor, patch, prerelease: string[] } or null when the
  * input is not a valid semantic version. Leading zeroes in numeric parts
  * and empty prerelease identifiers are rejected, per semver.

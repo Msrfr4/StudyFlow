@@ -54,6 +54,10 @@ does not merge two workspaces.
 | --- | --- |
 | ![StudyFlow dashboard](docs/assets/dashboard.png) | ![StudyFlow focus room](docs/assets/focus-room.png) |
 
+| Translator | Themes |
+| --- | --- |
+| ![StudyFlow translator](docs/assets/translator.png) | ![StudyFlow themes](docs/assets/themes.png) |
+
 | Statistics | Android — Focus (paused platform) |
 | --- | --- |
 | ![StudyFlow statistics](docs/assets/statistics.png) | ![StudyFlow focus on Android](docs/assets/mobile-focus.png) |
@@ -67,6 +71,8 @@ does not merge two workspaces.
 | **Plan** | Subjects, tasks with subtasks, and exams with chapter/topic preparation tracking. A deterministic, explainable scheduler proposes a daily and seven-day plan inside your availability windows, respecting busy blocks, breaks, and a daily capacity cap. It proposes and waits for your approval — it never silently overwrites locked or manually placed blocks, and missed work is replanned without shaming. |
 | **Insights** | Statistics built from your recorded focus sessions: daily and weekly totals, streaks and planned-rest/exception days that preserve continuity, per-subject breakdowns, an activity heatmap, and plain-language insights into your study rhythm. |
 | **Translator** | Instant translation with language detection, listening (text-to-speech), history, favorites, saved words, and an English dictionary card for single words. English ↔ Arabic works fully offline with bundled Mozilla Bergamot models; other languages translate online, or offline after downloading a language pack. The same translator lives in the Focus Room and the floating mini window. No API key needed. |
+| **Personalization** | Profile name and picture (top-right avatar, click to edit in Settings); the app greets you by name. Twelve color themes in Settings → Appearance (dark and light), applied instantly app-wide including mini windows. Sidebar grouped by daily use: Daily / Planning / Academic. |
+| **Updates** | In-app update check is built (launch check at most once a day + Settings → Updates) but signed update artifacts are not published yet — see Privacy below. |
 | **Privacy & data** | Offline-first local SQLite storage; no account and no sign-in required. Export a versioned JSON workspace backup — plain, or password-encrypted with AES-256-GCM + Argon2id — and restore it transactionally from Settings. Dark and light themes. |
 
 ## Download
@@ -76,7 +82,7 @@ Grab the latest build from the
 
 ### Windows (x64)
 
-Download the NSIS installer (`StudyFlow_0.5.0_x64-setup.exe`) and run it.
+Download the NSIS installer (`StudyFlow_0.6.0_x64-setup.exe`) and run it.
 
 > **SmartScreen note:** the installer is currently **unsigned**, so Windows
 > SmartScreen may show a "Windows protected your PC" prompt. If you downloaded
