@@ -21,7 +21,7 @@ import {
   ambienceSectionOrder, buildMediaNotificationPayload,
   decideMediaNotificationAction,
 } from "../engine/media-notification.js";
-import { canonicalYoutubeWatchUrl, safeAudioFileName } from "../engine/youtube-import.js";
+import { audioFormat, canonicalYoutubeWatchUrl, safeAudioFileName } from "../engine/youtube-import.js";
 import {
   listenMediaNotificationActions, syncMediaNotification, syncWebMediaSession,
   takePendingMediaNotificationActions,
@@ -125,7 +125,7 @@ function useMusicTracks() {
 }
 
 /**
- * Focus Room ambience: generated soundscapes + the user's own music in one
+ * Focus Room ambience: real-recording soundscapes + the user's own music in one
  * Spotify-style player. Only one source plays at a time; soundscapes
  * crossfade, music fades, and everything stops when the component unmounts
  * (leaving the Focus Room).
@@ -401,7 +401,18 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
     const previous = soundscapeRef.current;
     soundscapeRef.current = null;
     try {
-      const handle = createSoundscape(profile, 0, { fadeInSeconds: 0.25 });
+      const handle: SoundscapeHandle = createSoundscape(profile, 0, {
+        fadeInSeconds: 0.25,
+        onError: (loadError) => {
+          // Async load/play failure: surface it and stop claiming the
+          // soundscape is playing (only if this handle is still current).
+          if (soundscapeRef.current === handle) {
+            soundscapeRef.current = null;
+            setSoundscapePlaying(false);
+          }
+          setError(loadError instanceof Error ? loadError.message : "That soundscape could not be loaded.");
+        },
+      });
       soundscapeRef.current = handle;
       handle.fadeTo(volumeRef.current, previous ? 1.15 : 0.9);
       if (previous) {
@@ -712,7 +723,7 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
         <div className={`ambience-status ${playing ? "on" : ""}`}>{playing ? "PLAYING" : musicLoading ? "LOADING" : "OFF"}</div>
       </div>
       <p className="ambience-copy">
-        Generated soundscapes and your own music, all stored on this device. No streaming needed.
+        Real-recording soundscapes and your own music, all stored on this device. No streaming needed.
       </p>
 
       {ambienceSectionOrder(tracks.length).map((section) => (
@@ -833,9 +844,12 @@ export function MyMusicSettings() {
       const { invoke } = await import("@tauri-apps/api/core");
       const { listen } = await import("@tauri-apps/api/event");
       unlisten = await listen<number>("youtube-import-progress", (event) => setYtProgress(event.payload));
-      const result = await invoke<{ title: string; base64: string }>("import_youtube_audio", { url: watch });
+      const result = await invoke<{ title: string; base64: string; extension: string; mime_type: string }>("import_youtube_audio", { url: watch });
       const bytes = Uint8Array.from(atob(result.base64), (c) => c.charCodeAt(0));
-      const file = new File([bytes], safeAudioFileName(result.title), { type: "audio/mp4" });
+      // Name/type from the actual container yt-dlp produced (m4a, webm,
+      // opus, ...), never assumed m4a.
+      const format = audioFormat(result.extension) ?? { extension: "m4a", mimeType: result.mime_type || "audio/mp4" };
+      const file = new File([bytes], safeAudioFileName(result.title, format.extension), { type: format.mimeType });
       await addTrack(file);
       setYtUrl(""); setYtMessage(`Added “${result.title}” to your library.`);
       await reload();

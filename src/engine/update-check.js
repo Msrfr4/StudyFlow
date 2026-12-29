@@ -3,10 +3,10 @@
 // in src/lib/update-check.ts, and this module only parses/compares versions
 // and validates the release payload GitHub returns.
 //
-// The check is manual and read-only by design: StudyFlow asks GitHub for
-// the latest release, compares versions, and — only if the user clicks —
-// opens the release page in their browser. Nothing is downloaded or
-// installed automatically.
+// Two checks share this module: the manual GitHub Releases check in
+// Settings, and the launch-time signed-updater check (lib/auto-update.ts)
+// which asks before downloading/installing. "Later" only dismisses the
+// prompt; it never permanently skips a version.
 
 /**
  * The running app version. Keep in sync with package.json,
@@ -157,4 +157,17 @@ export function evaluateLatestRelease(currentVersion, release) {
         : `StudyFlow ${formatVersion(latest)}`,
     publishedAt: typeof release.published_at === "string" ? release.published_at : null,
   };
+}
+
+export const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Launch checks run at most once a day. The timestamp is recorded only
+ * after a check actually completes (see lib/auto-update.ts), so a failed
+ * or offline attempt does not suppress the next launch's check.
+ */
+export function shouldCheckForUpdateOnLaunch(lastCheckAt, now = Date.now()) {
+  const last = Number(lastCheckAt);
+  if (!Number.isFinite(last) || last <= 0) return true;
+  return now - last >= UPDATE_CHECK_INTERVAL_MS;
 }

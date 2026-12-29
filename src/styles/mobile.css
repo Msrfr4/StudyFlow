@@ -28,7 +28,6 @@
   .dashboard-banner{border-radius:22px;padding:22px}
   .task-group{border-radius:20px;padding:16px}
   .exam-card,.subject-card,.integration-card{border-radius:20px}
-  .quick-capture{border-radius:18px;padding:14px}
   .modal{border-radius:24px}
   .more-sheet{border-radius:26px 26px 0 0;padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
   .more-sheet-item{min-height:60px;border-radius:16px}

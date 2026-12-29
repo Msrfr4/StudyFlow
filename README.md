@@ -57,7 +57,7 @@ built-in backup/restore (plain JSON, or password-encrypted).
 | Area | What you get |
 | --- | --- |
 | **Focus** | 25-minute and 60-minute presets plus a custom duration; open-ended Flowtime sessions; pause/resume with timestamp-based recovery after a restart; a minimal focus mode; resume points and a brain-dump capture so interruptions don't lose your place. On Windows, floating mini windows keep the timer and controls visible while you work in other apps. On Android, a persistent notification shows the running session and lets you control it from the background. A guided spotlight tour introduces the main screens on first run. |
-| **Ambience** | Locally synthesized soundscapes (rain, ocean, forest, piano, fireplace, and more) with crossfades — no streaming required — plus **My music**: play your own audio files from inside the focus room, stored on-device only. |
+| **Ambience** | Real-recording soundscapes (rain, ocean, forest, piano, fireplace, and more; credits in Settings → About & licenses) with crossfades — no streaming required — plus **My music**: play your own audio files from inside the focus room, stored on-device only. |
 | **Plan** | Subjects, tasks with subtasks, and exams with chapter/topic preparation tracking. A deterministic, explainable scheduler proposes a daily and seven-day plan inside your availability windows, respecting busy blocks, breaks, and a daily capacity cap. It proposes and waits for your approval — it never silently overwrites locked or manually placed blocks, and missed work is replanned without shaming. |
 | **Insights** | Statistics built from your recorded focus sessions: daily and weekly totals, streaks and planned-rest/exception days that preserve continuity, per-subject breakdowns, an activity heatmap, and plain-language insights into your study rhythm. |
 | **Translator** | Instant translation with language detection, listening (text-to-speech), history, favorites, saved words, and an English dictionary card for single words. English ↔ Arabic works fully offline with bundled Mozilla Bergamot models; other languages translate online, or offline after downloading a language pack. The same translator lives in the Focus Room and the floating mini window. No API key needed. |
@@ -194,12 +194,15 @@ More detail lives in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   recovery if you forget it — a wrong password, or any tampering with the
   file, fails decryption. Plain backups from earlier versions still import
   unchanged.
-- **Updates are manual.** Settings → Updates can check GitHub Releases for a
-  newer version (one request to `api.github.com`, no study data sent) and
-  open the release page in your browser. StudyFlow never downloads or
-  installs an update by itself; you download the installer and run it. The
-  Windows installer is currently **unsigned** (no code-signing certificate
-  has been bought), so SmartScreen may warn — see the note under Download.
+- **Updates ask first.** StudyFlow checks GitHub Releases for a newer
+  version on launch (at most once a day) and from Settings → Updates, and
+  only downloads/installs a signed update inside the app after you confirm
+  "Update now" (choosing "Later" just dismisses the prompt). No study data
+  is sent. Until signed updater artifacts are published with a release,
+  the in-app install reports none available and you can download the
+  installer from the release page yourself. The Windows installer is
+  currently **unsigned** (no code-signing certificate has been bought), so
+  SmartScreen may warn for manual installs — see the note under Download.
 
 See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
 

@@ -17,7 +17,7 @@
 // lives in engine/translator.js and is unit-tested there.
 
 import {
-  BUNDLED_PAIRS, cacheKey, canTranslateOffline, chunkText,
+  BUNDLED_PAIRS, PACK_LIMITS, assertPackSize, cacheKey, canTranslateOffline, chunkText,
   createLruCache, dictionaryUrl, isBundledPair, myMemoryUrl, pairKey,
   parseDictionaryResponse, parseMyMemoryResponse, registryFileUrl,
   selectRegistryModel,
@@ -213,26 +213,48 @@ export async function listOfflinePacks(): Promise<OfflinePack[]> {
   }
 }
 
-async function sha256Hex(buffer: ArrayBuffer): Promise<string | null> {
-  try {
-    if (!crypto?.subtle) return null;
-    const digest = await crypto.subtle.digest("SHA-256", buffer);
-    return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-  } catch {
-    return null;
+/**
+ * SHA-256 or throw. Pack verification is fail-closed: when hashing is
+ * unavailable the pack is refused, never silently accepted unverified.
+ */
+async function sha256Hex(buffer: ArrayBuffer): Promise<string> {
+  if (!crypto?.subtle) {
+    throw new Error("This WebView cannot verify offline pack downloads (no SHA-256), so the pack was not installed.");
   }
+  const digest = await crypto.subtle.digest("SHA-256", buffer);
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
+
 
 async function gunzip(buffer: ArrayBuffer): Promise<ArrayBuffer> {
   // Some servers (Vite dev) serve .gz with Content-Encoding: gzip, so
   // the browser has already decompressed it; only gunzip real gzip.
   const head = new Uint8Array(buffer.slice(0, 2));
-  if (head[0] !== 0x1f || head[1] !== 0x8b) return buffer;
+  if (head[0] !== 0x1f || head[1] !== 0x8b) {
+    assertPackSize(buffer.byteLength, PACK_LIMITS.maxUncompressedFileBytes, "file");
+    return buffer;
+  }
   if (typeof DecompressionStream === "undefined") {
     throw new Error("This WebView cannot decompress offline models.");
   }
+  // Stream with a cap: a gzip bomb must not expand unbounded in memory.
   const stream = new Blob([buffer]).stream().pipeThrough(new DecompressionStream("gzip"));
-  return new Response(stream).arrayBuffer();
+  const reader = stream.getReader();
+  const parts: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      total += value.length;
+      assertPackSize(total, PACK_LIMITS.maxUncompressedFileBytes, "file (decompressed)");
+      parts.push(value);
+    }
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) { out.set(part, offset); offset += part.length; }
+  return out.buffer as ArrayBuffer;
 }
 
 export type PackProgress = (loadedBytes: number, totalBytes: number | null, part: string) => void;
@@ -248,7 +270,7 @@ export async function installOfflinePack(
   to: string,
   onProgress?: PackProgress,
 ): Promise<OfflinePack> {
-  const registryResponse = await fetch(REGISTRY_URL, { credentials: "omit" });
+  const registryResponse = await fetchWithTimeout(REGISTRY_URL, PACK_LIMITS.registryTimeoutMs);
   if (!registryResponse.ok) throw new Error("Could not reach the Mozilla model registry.");
   const registry = await registryResponse.json();
   const model = selectRegistryModel(registry, from, to);
@@ -261,11 +283,12 @@ export async function installOfflinePack(
 
   for (const file of model.files) {
     const url = registryFileUrl(registry, file.path);
-    const response = await fetch(url, { credentials: "omit" });
+    const response = await fetchWithTimeout(url, PACK_LIMITS.fileTimeoutMs);
     if (!response.ok || !response.body) {
       throw new Error(`Pack download failed (${response.status}) for ${file.part}.`);
     }
     const expectedTotal = Number(response.headers.get("content-length")) || null;
+    if (expectedTotal !== null) assertPackSize(expectedTotal, PACK_LIMITS.maxFileBytes, `file ${file.part}`);
     const reader = response.body.getReader();
     const parts: Uint8Array[] = [];
     let loaded = 0;
@@ -275,6 +298,8 @@ export async function installOfflinePack(
       if (value) {
         parts.push(value);
         loaded += value.length;
+        assertPackSize(loaded, PACK_LIMITS.maxFileBytes, `file ${file.part}`);
+        assertPackSize(totalBytes + loaded, PACK_LIMITS.maxTotalBytes, "download");
         onProgress?.(loaded, expectedTotal, file.part);
       }
     }
@@ -283,13 +308,17 @@ export async function installOfflinePack(
     for (const part of parts) { gz.set(part, offset); offset += part.length; }
     const buffer = gz.buffer as ArrayBuffer;
 
+    // Fail closed: the model file must carry a registry hash and match
+    // it; any file with a registry hash must match. No hash, no pack.
+    if (file.part === "model" && !file.uncompressedHash) {
+      throw new Error("The Mozilla registry lists no SHA-256 for this pack's model, so it was not installed.");
+    }
     if (file.uncompressedHash) {
       const raw = await gunzip(buffer);
       if (file.uncompressedSize && raw.byteLength !== file.uncompressedSize) {
         throw new Error(`Pack file ${file.part} has the wrong size; download discarded.`);
       }
-      const hash = await sha256Hex(raw);
-      if (hash && hash !== file.uncompressedHash) {
+      if ((await sha256Hex(raw)) !== file.uncompressedHash) {
         throw new Error(`Pack file ${file.part} failed its SHA-256 check; download discarded.`);
       }
     }
@@ -381,11 +410,10 @@ async function loadPackParts(pair: string): Promise<Record<string, ArrayBuffer>>
   for (const file of pack.files) {
     const gz = await idbGet<ArrayBuffer>("files", `${pair}:${file.part}`);
     if (!gz) throw new Error(`Offline pack ${pair} is incomplete; download it again.`);
-    if (file.sha256) {
-      const hash = await sha256Hex(gz);
-      if (hash && hash !== file.sha256) {
-        throw new Error(`Offline pack ${pair} failed its SHA-256 check; download it again.`);
-      }
+    // Fail closed: a stored pack without a recorded hash (older build)
+    // or with a mismatched one is refused, never loaded unverified.
+    if (!file.sha256 || (await sha256Hex(gz)) !== file.sha256) {
+      throw new Error(`Offline pack ${pair} failed its SHA-256 check; download it again.`);
     }
     buffers[file.part] = await gunzip(gz);
   }

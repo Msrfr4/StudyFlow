@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { prepareWorkspaceBackupForRestore, WORKSPACE_BACKUP_TABLES } from "../engine/backup-compat.js";
 import { fillDailyTotals, localMidnightISO, sevenDayWindow } from "../engine/focus-stats.js";
 import { sanitizeAvatar } from "../engine/profile-avatar.js";
-import type { BrainDumpItem, Exam, ExamTopic, FocusSession, Habit, Lecture, PlannedBlock, ScheduleProposal, Settings, Subject, Subtask, Task, StudyDayEvidence, StudyDayMarker } from "./types";
+import type { BrainDumpItem, Exam, ExamTopic, FocusSession, Lecture, PlannedBlock, ScheduleProposal, Settings, Subject, Subtask, Task, StudyDayEvidence, StudyDayMarker } from "./types";
 
 let connection: Promise<Database> | null = null;
 
@@ -20,7 +20,6 @@ function runExclusive<T>(operation: () => Promise<T>): Promise<T> {
   return run;
 }
 const id = () => crypto.randomUUID();
-const today = () => { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
 
 export async function database(): Promise<Database> {
   if (!connection) {
@@ -251,9 +250,6 @@ export function applyGeneratedBlocks(startDate:string, endDate:string, proposals
 
 export async function deleteBlock(blockId:string):Promise<void>{const db=await database();await db.execute("DELETE FROM planned_blocks WHERE id=$1 AND locked=0",[blockId]);}
 
-export async function listHabits():Promise<Habit[]>{const db=await database();return db.select<Habit[]>(`SELECT h.*,COALESCE((SELECT completed FROM habit_logs l WHERE l.habit_id=h.id AND l.log_date=$1),0) AS completed_today FROM habits h WHERE active=1 ORDER BY title`,[today()]);}
-export async function saveHabit(input:Partial<Habit>&Pick<Habit,"title">):Promise<void>{const db=await database();await db.execute(`INSERT INTO habits(id,title,frequency,target_per_week,active) VALUES($1,$2,$3,$4,1) ON CONFLICT(id) DO UPDATE SET title=excluded.title,frequency=excluded.frequency,target_per_week=excluded.target_per_week`,[input.id||id(),input.title,input.frequency||"daily",wholeMinutes(input.target_per_week,7)]);}
-export async function toggleHabit(habitId:string,completed:boolean):Promise<void>{const db=await database();if(completed){await db.execute("INSERT INTO habit_logs(id,habit_id,log_date,completed) VALUES($1,$2,$3,1) ON CONFLICT(habit_id,log_date) DO UPDATE SET completed=1",[id(),habitId,today()]);}else{await db.execute("DELETE FROM habit_logs WHERE habit_id=$1 AND log_date=$2",[habitId,today()]);}}
 
 export async function listFocusSessions():Promise<FocusSession[]>{const db=await database();return db.select<FocusSession[]>(`SELECT f.*,t.title AS task_title,s.name AS subject_name FROM focus_sessions f LEFT JOIN tasks t ON t.id=f.task_id LEFT JOIN subjects s ON s.id=f.subject_id ORDER BY f.started_at DESC LIMIT 100`);}
 // Saving is delegated to the Rust `save_focus_session` command, which
@@ -323,8 +319,6 @@ export async function createDemoData():Promise<void>{
   await saveTask({title:"Review Ethernet and switching concepts",subject_id:subjects[0].id,priority:"high",estimate_minutes:60,due_at:new Date(Date.now()+86400000*2).toISOString(),category:"Revision"});
   await saveTask({title:"Prepare image classification presentation",subject_id:subjects[2].id,priority:"critical",estimate_minutes:90,due_at:new Date(Date.now()+86400000).toISOString(),category:"Assignment"});
   await saveTask({title:"Read search algorithms notes",subject_id:subjects[1].id,priority:"medium",estimate_minutes:45,category:"Study"});
-  await saveHabit({title:"Review yesterday's material",frequency:"daily",target_per_week:6});
-  await saveHabit({title:"Practice questions",frequency:"weekly",target_per_week:4});
 }
 
 export async function getStudyRhythmData():Promise<{studyDays:StudyDayEvidence[];markers:StudyDayMarker[]}>{

@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+### Audit fixes (2026-12-29)
+
+- Backup restore accepts all 12 gallery themes (Rust allowlist was
+  dark/light only and rejected the app's own backups); profile
+  name/avatar saves no longer flash NaN; updater artifacts are off
+  (`createUpdaterArtifacts: false`) until the signing secret is added,
+  so Windows CI stays green — see docs/AUTO_UPDATE.md.
+- Encrypted export uses the native save dialog (success only after the
+  write); plain-backup import capped at 64 MB in UI and Rust.
+- YouTube import: `--ignore-config`, stderr drained, 15-minute timeout,
+  one-at-a-time guard, temp cleanup on all paths, main-window-only
+  cancel, and the stored file is named/typed from the actual container
+  (m4a/webm/opus).
+- Bergamot packs fail closed on hash verification, with download size
+  and timeout caps; soundscape load errors surface in the UI; copy now
+  says real recordings, with credits/licenses shipped in
+  Settings → About & licenses (incl. Bergamot MPL-2.0).
+- Update "Later" no longer permanently skips a version; the daily-check
+  timestamp is recorded only after a successful check; download
+  progress is shown. Mini windows re-theme live; the theme toggle
+  preserves your last dark/light theme. Avatar dimensions are capped
+  (checked from the file header). Dead QuickCapture and habits
+  CRUD/seeding removed (tables and backup compatibility kept).
+
 ### Backup reliability (multi-AI review consensus)
 
 - Backup export now uses the native save dialog and a real filesystem write (`tauri-plugin-dialog` + `tauri-plugin-fs`, main window only) instead of a Blob/anchor download, which Android WebViews can ignore silently. Success is shown only after the write resolves; cancelling the dialog is silent; failures say no file was written.

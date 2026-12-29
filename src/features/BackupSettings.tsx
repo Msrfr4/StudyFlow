@@ -14,9 +14,9 @@ import type { UpdateCheckResult } from "../lib/update-check";
 // held only in this component's state, cleared after every attempt, and
 // never persisted anywhere.
 //
-// Updates: a manual check against GitHub Releases. Nothing downloads or
-// installs automatically — an available update only offers a button that
-// opens the release page in the user's browser.
+// Updates: launch/manual checks against GitHub Releases. Installing a
+// signed update happens in-app only after the user confirms; "Later"
+// dismisses the prompt without permanently skipping the version.
 
 const MIN_PASSWORD_LENGTH = 8;
 
@@ -26,7 +26,7 @@ export function BackupSettings({
   onImport,
 }: {
   onExport: () => void;
-  onExportEncrypted: (password: string) => Promise<void>;
+  onExportEncrypted: (password: string) => Promise<{ status: "saved"; path: string } | { status: "cancelled" }>;
   onImport: (file: File, password: string) => Promise<void>;
 }) {
   const [password, setPassword] = useState("");
@@ -42,9 +42,11 @@ export function BackupSettings({
     setBusy("export");
     setMessage(null);
     try {
-      await onExportEncrypted(password);
+      const result = await onExportEncrypted(password);
       setMessage(
-        "Encrypted backup exported. Store the password somewhere safe — without it, this backup cannot be restored, and there is no recovery.",
+        result.status === "saved"
+          ? "Encrypted backup exported. Store the password somewhere safe — without it, this backup cannot be restored, and there is no recovery."
+          : "Export cancelled — no file was written.",
       );
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error));
@@ -168,13 +170,13 @@ export function UpdatesSettings() {
   const [result, setResult] = useState<Exclude<UpdateCheckResult, { status: "invalid" }> | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const [installing, setInstalling] = useState<number | null>(null);
+  const [installing, setInstalling] = useState<{ pct: number | null } | null>(null);
   async function handleInstall() {
-    setError(null); setInstalling(0);
+    setError(null); setInstalling({ pct: null });
     try {
       const update = await checkAutoUpdate(true);
       if (!update) { setInstalling(null); setError("No signed update is available to install in-app yet."); return; }
-      await update.downloadAndInstall((pct) => setInstalling(pct));
+      await update.downloadAndInstall((pct) => setInstalling({ pct }));
     } catch (e) {
       setInstalling(null);
       setError(e instanceof Error ? e.message : String(e));
@@ -231,14 +233,15 @@ export function UpdatesSettings() {
           <div>
             <strong>StudyFlow {result.latestVersion} is available</strong>
             <span>
-              Download the new installer from the official GitHub release page and run it yourself.
-              The Windows installer is currently unsigned, so SmartScreen may warn — only continue
-              for a build you downloaded from that official page (More info → Run anyway).
+              Update now downloads and installs the signed update inside StudyFlow, then restarts.
+              You can also open the official GitHub release page instead. The Windows installer is
+              currently unsigned, so SmartScreen may warn for manual installs — only continue for a
+              build you downloaded from that official page (More info → Run anyway).
             </span>
           </div>
           <span>
             <button className="button primary small" disabled={installing !== null} onClick={() => void handleInstall()}>
-              {installing !== null ? `Updating… ${Math.round(installing)}%` : "Update now"}
+              {installing !== null ? (installing.pct === null ? "Downloading update…" : `Updating… ${Math.round(installing.pct)}%`) : "Update now"}
             </button>{" "}
             <button className="button secondary small" onClick={() => void handleOpenRelease()}>
               <ExternalLink size={14} /> Release page
@@ -258,6 +261,75 @@ export function UpdatesSettings() {
         </div>
       )}
       {error && <div className="privacy-note" role="alert">{error}</div>}
+    </section>
+  );
+}
+
+const SOUNDSCAPE_CREDITS: Array<[string, string, string, string]> = [
+  ["Rain on glass", "Rain against the window", "cori (pdsounds)", "Public domain"],
+  ["Quiet ocean", "Oceanwavescrushing (Kalundborg Fjord at Røsnæs)", "Luftrum", "CC BY 3.0"],
+  ["Forest dusk", "Forest ambience", "nille (pdsounds)", "Public domain"],
+  ["Soft keys", "Meekness", "Kai Engel", "CC BY 4.0"],
+  ["Gentle piano", "The Long Dark (Ambient Neoclassical Piano)", "Scott Buckley", "CC BY 3.0"],
+  ["Fireplace", "Bones breaking, wood, fire, ice crackling", "stephan (pdsounds)", "Public domain"],
+  ["Slow wind", "Wind in forest", "Gravity Sound", "CC BY 4.0"],
+  ["Quiet night", "Nature sounds ambience in a Dordogne pond", "Glaneur de sons", "CC BY 3.0"],
+];
+
+/**
+ * About / open-source licenses, shipped in the app (not only in the repo
+ * docs): soundscape CC BY attribution, Bergamot MPL-2.0, and the main
+ * bundled components.
+ */
+export function AboutSettings() {
+  return (
+    <section className="panel settings-section">
+      <div className="settings-section-head">
+        <div className="settings-icon"><ShieldCheck size={18} /></div>
+        <div>
+          <h2>About &amp; licenses</h2>
+          <p>StudyFlow {CURRENT_APP_VERSION} — MIT License. Third-party components keep their own licenses, credited here.</p>
+        </div>
+      </div>
+      <div className="settings-row">
+        <div>
+          <strong>Real recordings, not generated audio</strong>
+          <span>
+            Focus Room soundscapes are seamless loops edited from real recordings on Wikimedia
+            Commons (trimmed, crossfaded, loudness-normalized). CC BY recordings are credited
+            below as their licenses require; full source links are in docs/SOUNDSCAPE_CREDITS.md
+            in the StudyFlow repository.
+          </span>
+        </div>
+      </div>
+      {SOUNDSCAPE_CREDITS.map(([profile, source, author, license]) => (
+        <div className="settings-row" key={profile}>
+          <div>
+            <strong>{profile}</strong>
+            <span>{source} — {author} · {license} (Wikimedia Commons)</span>
+          </div>
+        </div>
+      ))}
+      <div className="settings-row">
+        <div>
+          <strong>Offline translation (Bergamot)</strong>
+          <span>
+            English ↔ Arabic models and the translation engine are Mozilla Bergamot /
+            Firefox Translations, licensed under the Mozilla Public License 2.0 (MPL-2.0).
+            Downloaded language packs come from Mozilla's model registry under the same license.
+          </span>
+        </div>
+      </div>
+      <div className="settings-row">
+        <div>
+          <strong>Other bundled components</strong>
+          <span>
+            Tauri (MIT / Apache-2.0), React (MIT), Lucide icons (ISC), SQLite (public domain),
+            and yt-dlp for "Import audio from link" (Unlicense). Each retains its own license
+            and copyright notices.
+          </span>
+        </div>
+      </div>
     </section>
   );
 }

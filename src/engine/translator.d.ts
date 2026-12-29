@@ -83,3 +83,8 @@ export declare function registryFileUrl(registry: unknown, path: string): string
 export declare function ttsTag(code: string): string;
 export interface VoiceLike { lang?: string; name?: string }
 export declare function pickVoice<T extends VoiceLike>(voices: T[], code: string): T | null;
+export declare const PACK_LIMITS: {
+  maxFileBytes: number; maxTotalBytes: number; maxUncompressedFileBytes: number;
+  registryTimeoutMs: number; fileTimeoutMs: number;
+};
+export declare function assertPackSize(bytes: number, limit: number, label: string): void;

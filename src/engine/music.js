@@ -4,7 +4,7 @@
 
 export const MAX_TRACK_BYTES = 60 * 1024 * 1024; // 60 MB per file
 
-export const AUDIO_EXTENSIONS = ["mp3", "m4a", "wav", "ogg", "flac", "aac", "webm"];
+export const AUDIO_EXTENSIONS = ["mp3", "m4a", "wav", "ogg", "flac", "aac", "webm", "opus"];
 
 // Loop-all is the default: a queue that ends should restart from the
 // first track unless the user explicitly chose repeat-one or off.
@@ -22,7 +22,7 @@ export function fileExtension(name) {
 
 const AUDIO_MIME_BY_EXTENSION = {
   mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav", ogg: "audio/ogg",
-  flac: "audio/flac", aac: "audio/aac", webm: "audio/webm",
+  flac: "audio/flac", aac: "audio/aac", webm: "audio/webm", opus: "audio/opus",
 };
 
 // Canonical MIME for playback. Pickers/IndexedDB can hand back an empty or

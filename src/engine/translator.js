@@ -539,6 +539,25 @@ export function toggleEntry(list, entry, max = 200) {
 const PACK_FILE_PARTS = ["model", "lexicalShortlist", "vocab", "srcVocab", "trgVocab"];
 
 /**
+ * Offline-pack download caps. Real base-memory packs are ~25 MB gzipped
+ * total; anything far beyond these bounds is not a Mozilla pack and must
+ * be refused instead of filling memory/IndexedDB.
+ */
+export const PACK_LIMITS = {
+  maxFileBytes: 64 * 1024 * 1024,
+  maxTotalBytes: 96 * 1024 * 1024,
+  maxUncompressedFileBytes: 128 * 1024 * 1024,
+  registryTimeoutMs: 30_000,
+  fileTimeoutMs: 5 * 60_000,
+};
+
+export function assertPackSize(bytes, limit, label) {
+  if (!Number.isFinite(bytes) || bytes < 0 || bytes > limit) {
+    throw new Error(`Offline pack ${label} is larger than expected; download discarded.`);
+  }
+}
+
+/**
  * Pick the model to download for a pair from the Mozilla registry:
  * Release base-memory first (same architecture as the bundled pair),
  * then any Release model. Returns { from, to, architecture, files }

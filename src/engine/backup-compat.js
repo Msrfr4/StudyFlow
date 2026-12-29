@@ -1,3 +1,16 @@
+/** Plain-backup import cap (bytes), mirrored in Rust restore_backup
+ *  (MAX_BACKUP_BYTES) and aligned with the encrypted plaintext cap. */
+export const MAX_BACKUP_BYTES = 64 * 1024 * 1024;
+
+export function assertBackupFileSize(size) {
+  if (!Number.isFinite(size) || size < 0) {
+    throw new Error("That backup file could not be read.");
+  }
+  if (size > MAX_BACKUP_BYTES) {
+    throw new Error("That backup file is larger than 64 MB, so it cannot be a StudyFlow backup. Restore was not attempted.");
+  }
+}
+
 export const REQUIRED_WORKSPACE_BACKUP_TABLES = [
   "subjects", "tasks", "subtasks", "lectures", "exams", "exam_topics",
   "calendar_events", "planned_blocks", "focus_sessions", "habits", "habit_logs", "settings",
@@ -36,7 +49,7 @@ function assertTableRows(table, rows) {
 // "false"; duplicate keys collapse (last wins, matching upsert order);
 // unknown keys pass through untouched for forward compatibility.
 export const SETTINGS_DEFAULTS = {
-  theme: "dark",
+  theme: "deep-tide",
   daily_goal_minutes: "180",
   preferred_session_minutes: "45",
   short_break_minutes: "10",

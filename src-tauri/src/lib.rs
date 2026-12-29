@@ -12,6 +12,22 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_sql::{Migration, MigrationKind};
 
+/// Theme ids the frontend can store in settings.theme: the 12 gallery
+/// themes (src/engine/themes.js) plus the legacy dark/light aliases older
+/// backups carry. Restore must accept every value the app itself writes,
+/// or its own backups are rejected.
+const VALID_THEMES: [&str; 14] = [
+    "deep-tide", "vampire", "fjord", "paper", "glacier", "charcoal",
+    "ink", "sage", "espresso", "obsidian", "carbon", "storm",
+    "dark", "light",
+];
+
+/// Plain-backup import cap, mirrored in the UI (engine/backup-compat.js
+/// MAX_BACKUP_BYTES) and aligned with the encrypted envelope's plaintext
+/// cap. A real workspace backup is far smaller; anything bigger is not a
+/// StudyFlow backup and must not be parsed/restored.
+pub(crate) const MAX_BACKUP_BYTES: usize = 64 * 1024 * 1024;
+
 fn json_to_sql(value: &Value) -> Result<SqlValue, String> {
     Ok(match value {
         Value::Null => SqlValue::Null,
@@ -330,7 +346,7 @@ fn validate_backup_settings(tables: &serde_json::Map<String, Value>) -> Result<(
                 }
             }
             "theme" => {
-                if !matches!(value, "dark" | "light") {
+                if !VALID_THEMES.contains(&value) {
                     return Err("The theme setting in the backup is invalid.".into());
                 }
             }
@@ -364,6 +380,9 @@ fn validate_backup_settings(tables: &serde_json::Map<String, Value>) -> Result<(
 #[tauri::command]
 fn restore_backup(app: AppHandle, window: tauri::WebviewWindow, backup_json: String) -> Result<(), String> {
     require_main(&window)?;
+    if backup_json.len() > MAX_BACKUP_BYTES {
+        return Err("That backup file is larger than 64 MB, so it cannot be a StudyFlow backup. Restore was not attempted.".into());
+    }
     let backup: Value = serde_json::from_str(&backup_json).map_err(|_| "The selected file is not valid JSON.".to_string())?;
     if backup.get("application").and_then(Value::as_str) != Some("StudyFlow")
         || backup.get("formatVersion").and_then(Value::as_i64) != Some(1) {
@@ -1077,6 +1096,24 @@ mod tests {
             {"key": "onboarding_complete", "value": "false"},
             {"key": "preferred_session_minutes", "value": "45.5"}
         ]))).is_err());
+    }
+
+    #[test]
+    fn backup_settings_accept_every_theme_the_app_writes() {
+        // Round-trip: each gallery theme (and legacy alias) the frontend
+        // stores must validate on restore, or StudyFlow rejects its own
+        // backups. Keep in sync with src/engine/themes.js THEMES.
+        for theme in super::VALID_THEMES {
+            let rows = json!([
+                {"key": "onboarding_complete", "value": "true"},
+                {"key": "theme", "value": theme}
+            ]);
+            assert!(
+                validate_backup_settings(&settings_tables(rows)).is_ok(),
+                "theme {theme} must restore"
+            );
+        }
+        assert_eq!(super::VALID_THEMES.len(), 14, "12 gallery themes + dark/light");
     }
 
     #[test]
