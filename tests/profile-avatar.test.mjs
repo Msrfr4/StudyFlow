@@ -76,3 +76,11 @@ test("avatar shows top-right in the top bar and clicking it opens Profile", () =
   assert.match(app, /Change picture/);
   assert.match(app, /removeAvatar/);
 });
+
+test("sidebar workspace is a profile card that opens Profile, no dead dropdown", () => {
+  const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  assert.match(app, /className=\{`workspace-switch profile-card/);
+  assert.match(app, /profile-card[^>]*onClick=\{\(\)=>setPage\("profile"\)\}/);
+  assert.ok(!app.includes('aria-label="Local workspace"'));
+  assert.match(app, /settings\.display_name\|\|"My workspace"/);
+});
