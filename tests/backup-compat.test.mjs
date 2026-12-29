@@ -153,7 +153,7 @@ test("restore sanitizes corrupt settings values to migration defaults", () => {
   assert.equal(settings.daily_goal_minutes, "180");
   assert.equal(settings.preferred_session_minutes, "45");
   assert.equal(settings.short_break_minutes, "10");
-  assert.equal(settings.theme, "dark");
+  assert.equal(settings.theme, "deep-tide");
   assert.equal(settings.availability_start, "16:00");
   assert.equal(settings.future_setting, "kept");
 });

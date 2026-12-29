@@ -473,4 +473,52 @@ mod tests {
         let error = decrypt_backup_json(&parsed.to_string(), PASSWORD).unwrap_err();
         assert!(error.contains("key-derivation"), "{error}");
     }
+    #[test]
+    fn arabic_and_avatar_backup_roundtrips_and_rejects_wrong_password_and_tampering() {
+        // The exact content most likely to break an encoding-naive path:
+        // Arabic user text plus the base64 profile-avatar data URL that
+        // rides in settings. Decryption must return it byte-for-byte.
+        let avatar = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+        let plaintext = json!({
+            "application": "StudyFlow",
+            "formatVersion": 1,
+            "exportedAt": "2026-12-29T00:00:00.000Z",
+            "tables": {
+                "subjects": [{"id": "s1", "name": "شبكات الحاسب"}],
+                "tasks": [{"id": "t1", "title": "مراجعة التوجيه", "notes": "توقفت عند صفحة ٤٢"}],
+                "settings": [
+                    {"key": "display_name", "value": "محمد المجتبى"},
+                    {"key": "profile_avatar", "value": avatar},
+                    {"key": "onboarding_complete", "value": "true"}
+                ]
+            }
+        }).to_string();
+        let envelope = encrypt_backup_json(&plaintext, PASSWORD, TEST_KDF).expect("encrypt");
+        // Neither the Arabic text nor the avatar leaks into the envelope.
+        assert!(!envelope.contains("شبكات"));
+        assert!(!envelope.contains("profile_avatar"));
+        assert!(!envelope.contains(avatar));
+        assert_eq!(decrypt_backup_json(&envelope, PASSWORD).unwrap(), plaintext);
+
+        // Wrong password: same indistinguishable failure as tampering.
+        let error = decrypt_backup_json(&envelope, "wrong password entirely").unwrap_err();
+        assert!(error.contains("password may be wrong"), "{error}");
+
+        // Tampered ciphertext, nonce, and salt each fail authentication.
+        for field in ["ciphertext", "nonce"] {
+            let mut parsed: Value = serde_json::from_str(&envelope).unwrap();
+            let mut bytes = BASE64.decode(parsed[field].as_str().unwrap()).unwrap();
+            bytes[0] ^= 0x01;
+            parsed[field] = Value::String(BASE64.encode(bytes));
+            assert!(decrypt_backup_json(&parsed.to_string(), PASSWORD).is_err(),
+                "tampered {field} must be rejected");
+        }
+        let mut parsed: Value = serde_json::from_str(&envelope).unwrap();
+        let mut salt = BASE64.decode(parsed["kdf"]["salt"].as_str().unwrap()).unwrap();
+        salt[0] ^= 0x01;
+        parsed["kdf"]["salt"] = Value::String(BASE64.encode(salt));
+        assert!(decrypt_backup_json(&parsed.to_string(), PASSWORD).is_err(),
+            "tampered salt must be rejected");
+    }
+
 }

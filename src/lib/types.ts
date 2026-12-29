@@ -43,10 +43,6 @@ export interface FocusSession {
   task_title?: string; subject_name?: string; mode: string; target_minutes: number;
   started_at: string; ended_at: string | null; elapsed_seconds: number; status: string; notes: string;
 }
-export interface Habit {
-  id: string; title: string; frequency: string; target_per_week: number;
-  active: number; completed_today: number;
-}
 export interface Settings {
   theme: string; daily_goal_minutes: number;
   preferred_session_minutes: number; short_break_minutes: number;

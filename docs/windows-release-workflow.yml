@@ -1,0 +1,123 @@
+# STAGED COPY — not active from docs/. Copy this file over
+# .github/workflows/windows-release.yml to activate it (Luna's GitHub App
+# has no workflows permission, so Mohamed applies workflow changes).
+# Changes vs the active workflow: `npm ci` (package-lock.json is now
+# committed, so installs are reproducible) and a `cargo test` step so the
+# Rust unit + backup regression tests gate every build. See
+# docs/CI_WORKFLOW_UPDATE.md. This comment block may be deleted after
+# copying.
+#
+name: Build StudyFlow for Windows
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+      - master
+      - "upgrade/**"
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studyflow-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows:
+    name: Build Windows x64 installer
+    runs-on: windows-2022
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Set up stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Configure MSVC x64 developer environment
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756
+        with:
+          arch: x64
+
+      - name: Show build toolchain
+        shell: pwsh
+        run: |
+          node --version
+          npm --version
+          rustc --version
+          cargo --version
+
+          $cl = (Get-Command cl.exe -ErrorAction Stop).Source
+          $link = (Get-Command link.exe -ErrorAction Stop).Source
+
+          Write-Host "MSVC compiler: $cl"
+          Write-Host "MSVC linker: $link"
+
+          if ($cl -notmatch '[\\/]VC[\\/]Tools[\\/]MSVC[\\/]') {
+            throw "cl.exe did not resolve to the Microsoft Visual C++ toolchain: $cl"
+          }
+
+          if ($link -notmatch '[\\/]VC[\\/]Tools[\\/]MSVC[\\/]') {
+            throw "link.exe did not resolve to the Microsoft Visual C++ toolchain: $link"
+          }
+
+      - name: Install JavaScript dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Run scheduling and focus tests
+        run: npm test
+
+      - name: Verify SQLite migrations and relationships
+        run: python tests/sqlite_smoke_test.py
+
+      # Rust unit tests, including the backup regression suite
+      # (export/delete/restore round-trip, invalid-backup rollback,
+      # encrypted-backup wrong-password/tamper). Runs on the Windows
+      # runner because that is the primary platform and needs no extra
+      # system libraries beyond MSVC.
+      - name: Run Rust tests (including backup regression)
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Build Tauri application and NSIS installer
+        run: npm run tauri:build
+
+      - name: Verify expected Windows outputs
+        shell: pwsh
+        run: |
+          $installerDirectory = "src-tauri/target/release/bundle/nsis"
+          $installer = Get-ChildItem -Path $installerDirectory -Filter "*-setup.exe" -File -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $installer) {
+            throw "The NSIS installer was not produced. Expected *-setup.exe under $installerDirectory"
+          }
+
+          $application = "src-tauri/target/release/studyflow.exe"
+          if (-not (Test-Path $application)) {
+            throw "The application executable was not produced: $application"
+          }
+
+          Write-Host "Installer: $($installer.FullName)"
+          Write-Host "Application: $application"
+          Get-Item $installer.FullName, $application | Select-Object FullName, Length
+
+      - name: Upload Windows installer and executable
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: StudyFlow-Windows-x64
+          path: |
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+            src-tauri/target/release/studyflow.exe
+          if-no-files-found: error
+          retention-days: 14

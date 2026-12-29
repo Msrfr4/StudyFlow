@@ -95,7 +95,7 @@ const STEP_COPY: Record<string, TourStepCopy> = {
     accent: "amber",
     eyebrow: "Focus room",
     title: "Set the atmosphere",
-    body: "Play generated soundscapes like rain, or your own songs from My music. Only one source plays at a time and no streaming is needed.",
+    body: "Play real-recording soundscapes like rain, or your own songs from My music. Only one source plays at a time and no streaming is needed.",
     hint: "Add your songs in Settings → My music.",
   },
   translator: {

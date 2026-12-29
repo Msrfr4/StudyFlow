@@ -7,15 +7,15 @@ import {
 import SelectField from "./SelectField";
 import {
   AUTO_DETECT, LANGUAGES, OFFLINE_PACK_PAIRS, addEntry, directionFor,
-  hasEntry, isSingleEnglishWord, languageName, parseStoredEntries,
-  pickVoice, resolvePair, toggleEntry, ttsTag,
+  hasEntry, isSingleEnglishWord, languageName, pairAvailability,
+  parseStoredEntries, resolvePair, toggleEntry, ttsAvailability, ttsTag,
 } from "../engine/translator.js";
 import type { DictionaryEntry, TranslatorEntry } from "../engine/translator.js";
 import {
   getOnlineStatus, installOfflinePack, listOfflinePacks,
   lookupDictionary, removeOfflinePack, translateText,
 } from "../lib/translator";
-import type { OfflinePack, TranslationMode } from "../lib/translator";
+import type { OfflinePack, TranslationMode, TranslationProgress } from "../lib/translator";
 
 // Translator page + Focus Room / mini translator, sharing one hook and
 // the hybrid engine in lib/translator.ts (online MyMemory first,
@@ -26,12 +26,22 @@ const HISTORY_KEY = "studyflow-translator-history";
 const FAVORITES_KEY = "studyflow-translator-favorites";
 const SAVED_KEY = "studyflow-translator-saved-words";
 
-function languageOptions(includeAuto: boolean) {
-  const options = LANGUAGES.map((language) => ({
-    value: language.code,
-    label: language.name,
-    sublabel: language.native !== language.name ? language.native : undefined,
-  }));
+/**
+ * Picker options labelled by offline status against the language on
+ * the other side: "Offline available", "Online only", or
+ * "Download pack for offline" (pairAvailability in the engine).
+ */
+function languageOptions(includeAuto: boolean, availabilityLabel: (code: string) => string) {
+  const options = LANGUAGES.map((language) => {
+    const availability = availabilityLabel(language.code);
+    return {
+      value: language.code,
+      label: language.name,
+      sublabel: language.native !== language.name
+        ? `${language.native} · ${availability}`
+        : availability,
+    };
+  });
   return includeAuto
     ? [{ value: AUTO_DETECT, label: "Detect language", sublabel: "Automatic" }, ...options]
     : options;
@@ -58,16 +68,34 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-function useVoices(): SpeechSynthesisVoice[] {
+function useVoices(): { voices: SpeechSynthesisVoice[]; ready: boolean } {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  // Voices load asynchronously in some WebViews: `ready` stays false
+  // briefly so "no voice installed" is not shown before the real
+  // voice list has had a chance to arrive.
+  const [ready, setReady] = useState(false);
   useEffect(() => {
-    if (!("speechSynthesis" in window)) return;
-    const update = () => setVoices(window.speechSynthesis.getVoices());
+    if (!("speechSynthesis" in window)) {
+      setReady(true);
+      return;
+    }
+    const update = () => {
+      const list = window.speechSynthesis.getVoices();
+      setVoices(list);
+      if (list.length) setReady(true);
+    };
     update();
     window.speechSynthesis.addEventListener("voiceschanged", update);
-    return () => window.speechSynthesis.removeEventListener("voiceschanged", update);
+    const timer = window.setTimeout(() => {
+      update();
+      setReady(true);
+    }, 800);
+    return () => {
+      window.clearTimeout(timer);
+      window.speechSynthesis.removeEventListener("voiceschanged", update);
+    };
   }, []);
-  return voices;
+  return { voices, ready };
 }
 
 /** Speak text, or explain how to install the missing voice. */
@@ -78,25 +106,67 @@ function speak(
   onNote: (note: string) => void,
 ) {
   if (!text.trim()) return;
-  if (!("speechSynthesis" in window)) {
-    onNote("Text-to-speech is not available in this WebView.");
-    return;
-  }
-  const voice = pickVoice(voices, code);
-  if (!voice) {
-    onNote(
-      `No ${languageName(code)} voice is installed. Add one in Windows Settings → ` +
-        "Time & language → Speech → Manage voices, then try again.",
-    );
+  const supported = "speechSynthesis" in window;
+  // Re-read the live list: voices may have arrived since render.
+  const liveVoices = supported ? window.speechSynthesis.getVoices() : [];
+  const availability = ttsAvailability(
+    liveVoices.length ? liveVoices : voices,
+    code,
+    supported,
+  );
+  if (availability.status !== "available" || !availability.voice) {
+    onNote(availability.message);
     return;
   }
   onNote("");
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
-  utterance.voice = voice;
+  utterance.voice = availability.voice;
   utterance.lang = ttsTag(code);
   utterance.rate = 0.95;
+  utterance.onerror = (event) => {
+    // cancel() above reports canceled/interrupted for the previous
+    // utterance; only surface real playback failures.
+    if (event.error === "canceled" || event.error === "interrupted") return;
+    onNote(
+      `Could not play ${languageName(code)} speech. The installed voice may have ` +
+        "been removed or disabled; check it in your system speech settings and try again.",
+    );
+  };
   window.speechSynthesis.speak(utterance);
+}
+
+function TranslationProgressBar({ progress }: { progress: TranslationProgress | null }) {
+  if (!progress || progress.totalChunks <= 1) return null;
+  return (
+    <div
+      role="progressbar"
+      aria-label="Translation progress"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={progress.percent}
+      style={{
+        height: 6, borderRadius: 999, background: "var(--surface-2)", overflow: "hidden",
+      }}
+    >
+      <div
+        style={{
+          height: "100%",
+          width: `${progress.percent}%`,
+          background: "var(--mint)",
+          borderRadius: 999,
+          transition: "width 160ms ease",
+        }}
+      />
+    </div>
+  );
+}
+
+function progressText(progress: TranslationProgress | null): string {
+  if (progress && progress.totalChunks > 1) {
+    return `Translating… ${progress.completedChunks}/${progress.totalChunks} parts (${progress.percent}%)`;
+  }
+  return progress?.phase === "offline" ? "Translating offline…" : "Translating…";
 }
 
 interface TranslatorState {
@@ -109,6 +179,9 @@ interface TranslatorState {
   resultTo: string;
   mode: TranslationMode | null;
   translating: boolean;
+  progress: TranslationProgress | null;
+  installedPairs: string[];
+  refreshInstalledPacks: () => Promise<void>;
   error: string;
   online: boolean;
   setSource: (value: string) => void;
@@ -129,6 +202,8 @@ function useTranslator(): TranslatorState {
   const [resultTo, setResultTo] = useState("ar");
   const [mode, setMode] = useState<TranslationMode | null>(null);
   const [translating, setTranslating] = useState(false);
+  const [progress, setProgress] = useState<TranslationProgress | null>(null);
+  const [installedPairs, setInstalledPairs] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [online, setOnline] = useState(true);
   const sequence = useRef(0);
@@ -148,6 +223,15 @@ function useTranslator(): TranslatorState {
     };
   }, []);
 
+  const refreshInstalledPacks = useCallback(async () => {
+    const packs = await listOfflinePacks();
+    setInstalledPairs(packs.map((pack) => pack.pair));
+  }, []);
+
+  useEffect(() => {
+    void refreshInstalledPacks();
+  }, [refreshInstalledPacks]);
+
   useEffect(() => {
     const text = input.trim();
     if (!text) {
@@ -157,6 +241,7 @@ function useTranslator(): TranslatorState {
       setMode(null);
       setError("");
       setTranslating(false);
+      setProgress(null);
       return;
     }
     const resolved = resolvePair({ source, target, text });
@@ -165,7 +250,16 @@ function useTranslator(): TranslatorState {
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       setTranslating(true);
-      translateText({ text, from: resolved.from, to: resolved.to, signal: controller.signal })
+      setProgress(null);
+      translateText({
+        text,
+        from: resolved.from,
+        to: resolved.to,
+        signal: controller.signal,
+        onProgress: (next) => {
+          if (sequence.current === current) setProgress(next);
+        },
+      })
         .then((result) => {
           if (sequence.current !== current) return;
           setOutput(result.text);
@@ -184,7 +278,10 @@ function useTranslator(): TranslatorState {
           void getOnlineStatus(true).then(setOnline);
         })
         .finally(() => {
-          if (sequence.current === current) setTranslating(false);
+          if (sequence.current === current) {
+            setTranslating(false);
+            setProgress(null);
+          }
         });
     }, 400);
     return () => {
@@ -230,7 +327,8 @@ function useTranslator(): TranslatorState {
 
   return {
     source, target, input, output, detected, resultFrom, resultTo,
-    mode, translating, error, online,
+    mode, translating, progress, installedPairs, refreshInstalledPacks,
+    error, online,
     setSource, setTarget, setInput, swap, clear, loadEntry,
   };
 }
@@ -245,13 +343,20 @@ function OnlineBadge({ online }: { online: boolean }) {
 }
 
 function LanguageBar({ state, compact = false }: { state: TranslatorState; compact?: boolean }) {
+  const effectiveFrom = state.source === AUTO_DETECT
+    ? state.detected || state.resultFrom
+    : state.source;
+  const availability = pairAvailability(effectiveFrom, state.target, state.installedPairs);
   return (
     <div className={`translator-langbar ${compact ? "compact" : ""}`}>
       <SelectField
         ariaLabel="Translate from"
         value={state.source}
         onChange={state.setSource}
-        options={languageOptions(true)}
+        options={languageOptions(
+          true,
+          (code) => pairAvailability(code, state.target, state.installedPairs).label,
+        )}
       />
       <button
         type="button"
@@ -266,8 +371,18 @@ function LanguageBar({ state, compact = false }: { state: TranslatorState; compa
         ariaLabel="Translate to"
         value={state.target}
         onChange={state.setTarget}
-        options={languageOptions(false)}
+        options={languageOptions(
+          false,
+          (code) => pairAvailability(effectiveFrom, code, state.installedPairs).label,
+        )}
       />
+      <span
+        className={`translator-badge ${availability.status === "offline" ? "online" : "offline"}`}
+        aria-label={`${languageName(effectiveFrom)} to ${languageName(state.target)}: ${availability.label}`}
+        title={`${languageName(effectiveFrom)} → ${languageName(state.target)}: ${availability.label}`}
+      >
+        {availability.label}
+      </span>
       {state.source === AUTO_DETECT && state.detected && state.input.trim() && (
         <span className="translator-detected">Detected: {languageName(state.detected)}</span>
       )}
@@ -291,7 +406,7 @@ function storeEntries(key: string, entries: TranslatorEntry[]) {
 
 export function TranslatorPage() {
   const state = useTranslator();
-  const voices = useVoices();
+  const { voices, ready: voicesReady } = useVoices();
   const [note, setNote] = useState("");
   const [copied, setCopied] = useState<"input" | "output" | null>(null);
   const [dictionary, setDictionary] = useState<DictionaryEntry | null>(null);
@@ -366,23 +481,38 @@ export function TranslatorPage() {
       }),
     [installedPairs],
   );
-  const currentPair = `${state.resultFrom}-${state.resultTo}`;
-  const currentPairPackAvailable =
-    OFFLINE_PACK_PAIRS.includes(currentPair) && !installedPairs.has(currentPair);
+  // Offline status of the pair currently chosen (not just the last
+  // result), including pivot pairs whose missing leg is downloadable
+  // even when no direct pack exists for the pair itself.
+  const effectiveFrom = state.source === AUTO_DETECT
+    ? state.detected || state.resultFrom
+    : state.source;
+  const currentAvailability = pairAvailability(
+    effectiveFrom,
+    state.target,
+    state.installedPairs,
+  );
+  const missingPackPairs = currentAvailability.missingPairs;
 
-  async function downloadPack(pair: string) {
-    const [from, to] = pair.split(/-(?=[^-]+$)/);
-    setPackBusy(pair);
+  async function downloadPacks(pairs: string[]) {
+    if (!pairs.length) return;
+    setPackBusy(pairs.join(","));
     setPackError("");
     setPackProgress(0);
     try {
-      await installOfflinePack(from, to, (loaded, total) => {
-        setPackProgress(total ? Math.min(100, Math.round((loaded / total) * 100)) : null);
-      });
-      setPacks(await listOfflinePacks());
+      // Sequential: each pack installs atomically on its own, and
+      // parallel ~25 MB downloads would fight for bandwidth.
+      for (const pair of pairs) {
+        const [from, to] = pair.split(/-(?=[^-]+$)/);
+        await installOfflinePack(from, to, (loaded, total) => {
+          setPackProgress(total ? Math.min(100, Math.round((loaded / total) * 100)) : null);
+        });
+      }
     } catch (cause) {
       setPackError(cause instanceof Error ? cause.message : "Pack download failed.");
     } finally {
+      setPacks(await listOfflinePacks());
+      await state.refreshInstalledPacks();
       setPackBusy("");
       setPackProgress(null);
     }
@@ -394,6 +524,7 @@ export function TranslatorPage() {
     try {
       await removeOfflinePack(pair);
       setPacks(await listOfflinePacks());
+      await state.refreshInstalledPacks();
     } catch (cause) {
       setPackError(cause instanceof Error ? cause.message : "Could not remove the pack.");
     } finally {
@@ -423,6 +554,9 @@ export function TranslatorPage() {
   const isSaved = currentEntry ? hasEntry(savedWords, currentEntry) : false;
   const canSaveWord = Boolean(currentEntry) &&
     (isSingleEnglishWord(state.input) || state.input.trim().split(/\s+/).length === 1);
+  const speechSupported = typeof window !== "undefined" && "speechSynthesis" in window;
+  const sourceVoice = ttsAvailability(voices, state.resultFrom, speechSupported);
+  const targetVoice = ttsAvailability(voices, state.resultTo, speechSupported);
 
   return (
     <div className="translator-page" data-tour="translator-main">
@@ -453,7 +587,11 @@ export function TranslatorPage() {
                   <ClipboardPaste size={16} />
                 </button>
                 <button
-                  type="button" className="translator-icon-btn" title="Listen" aria-label="Listen to source text"
+                  type="button" className="translator-icon-btn"
+                  title={voicesReady && sourceVoice.status !== "available"
+                    ? `Listen — no ${languageName(state.resultFrom)} voice installed`
+                    : "Listen"}
+                  aria-label="Listen to source text"
                   disabled={!state.input.trim()}
                   onClick={() => speak(state.input, state.resultFrom, voices, setNote)}
                 >
@@ -489,7 +627,7 @@ export function TranslatorPage() {
             <div className="translator-pane-foot">
               <span className="translator-mode">
                 {state.translating
-                  ? <><LoaderCircle size={13} className="translator-spin" /> Translating…</>
+                  ? <><LoaderCircle size={13} className="translator-spin" /> {progressText(state.progress)}</>
                   : state.mode === "offline"
                     ? "Translated offline"
                     : state.mode === "online"
@@ -500,7 +638,11 @@ export function TranslatorPage() {
               </span>
               <div className="translator-actions">
                 <button
-                  type="button" className="translator-icon-btn" title="Listen" aria-label="Listen to translation"
+                  type="button" className="translator-icon-btn"
+                  title={voicesReady && targetVoice.status !== "available"
+                    ? `Listen — no ${languageName(state.resultTo)} voice installed`
+                    : "Listen"}
+                  aria-label="Listen to translation"
                   disabled={!state.output.trim()}
                   onClick={() => speak(state.output, state.resultTo, voices, setNote)}
                 >
@@ -539,18 +681,26 @@ export function TranslatorPage() {
             </div>
           </div>
         </div>
+        <TranslationProgressBar progress={state.progress} />
         {state.error && <p className="translator-error" role="alert">{state.error}</p>}
         {note && <p className="translator-note" role="status">{note}</p>}
-        {currentPairPackAvailable && (
+        {voicesReady && !note && state.output.trim() && targetVoice.status !== "available" && (
+          <p className="translator-note" role="status">{targetVoice.message}</p>
+        )}
+        {missingPackPairs.length > 0 && (
           <p className="translator-note">
             <button
               type="button" className="text-button"
               disabled={packBusy !== ""}
-              onClick={() => void downloadPack(currentPair)}
+              onClick={() => void downloadPacks(missingPackPairs)}
             >
-              <Download size={13} /> Download the {languageName(state.resultFrom)} → {languageName(state.resultTo)} offline pack
+              <Download size={13} /> Download pack{missingPackPairs.length > 1 ? "s" : ""} for offline:{" "}
+              {missingPackPairs.map((pair) => {
+                const [from, to] = pair.split(/-(?=[^-]+$)/);
+                return `${languageName(from)} → ${languageName(to)}`;
+              }).join(", ")}
             </button>
-            {" "}to translate this pair without internet.
+            {" "}to translate {languageName(effectiveFrom)} → {languageName(state.target)} without internet.
           </p>
         )}
       </section>
@@ -612,9 +762,9 @@ export function TranslatorPage() {
           <button
             type="button" className="button secondary small"
             disabled={!packOptions.length || packBusy !== ""}
-            onClick={() => void downloadPack(
+            onClick={() => void downloadPacks([
               packOptions.some((option) => option.value === packChoice) ? packChoice : packOptions[0].value,
-            )}
+            ])}
           >
             {packBusy && packProgress !== null
               ? `Downloading… ${packProgress}%`
@@ -696,9 +846,14 @@ export function TranslatorPage() {
 /** Compact translator for the Focus Room and the mini window. */
 export function FocusTranslator({ compact = false }: { compact?: boolean } = {}) {
   const state = useTranslator();
-  const voices = useVoices();
+  const { voices, ready: voicesReady } = useVoices();
   const [note, setNote] = useState("");
   const [copied, setCopied] = useState(false);
+  const targetVoice = ttsAvailability(
+    voices,
+    state.resultTo,
+    typeof window !== "undefined" && "speechSynthesis" in window,
+  );
 
   return (
     <section
@@ -729,15 +884,20 @@ export function FocusTranslator({ compact = false }: { compact?: boolean } = {})
       >
         {state.output || (
           <span className="translator-placeholder">
-            {state.translating ? "Translating…" : "Translation"}
+            {state.translating ? progressText(state.progress) : "Translation"}
           </span>
         )}
       </div>
+      <TranslationProgressBar progress={state.progress} />
       <div className="translator-mini-foot">
         <span className="translator-count">{state.input.length} / {MAX_CHARS}</span>
         <div className="translator-actions">
           <button
-            type="button" className="translator-icon-btn" title="Listen" aria-label="Listen to translation"
+            type="button" className="translator-icon-btn"
+            title={voicesReady && targetVoice.status !== "available"
+              ? `Listen — no ${languageName(state.resultTo)} voice installed`
+              : "Listen"}
+            aria-label="Listen to translation"
             disabled={!state.output.trim()}
             onClick={() => speak(state.output, state.resultTo, voices, setNote)}
           >
@@ -768,6 +928,9 @@ export function FocusTranslator({ compact = false }: { compact?: boolean } = {})
       </div>
       {state.error && <p className="translator-error" role="alert">{state.error}</p>}
       {note && <p className="translator-note" role="status">{note}</p>}
+      {voicesReady && !note && state.output.trim() && targetVoice.status !== "available" && (
+        <p className="translator-note" role="status">{targetVoice.message}</p>
+      )}
     </section>
   );
 }

@@ -12,6 +12,22 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_sql::{Migration, MigrationKind};
 
+/// Theme ids the frontend can store in settings.theme: the 12 gallery
+/// themes (src/engine/themes.js) plus the legacy dark/light aliases older
+/// backups carry. Restore must accept every value the app itself writes,
+/// or its own backups are rejected.
+const VALID_THEMES: [&str; 14] = [
+    "deep-tide", "vampire", "fjord", "paper", "glacier", "charcoal",
+    "ink", "sage", "espresso", "obsidian", "carbon", "storm",
+    "dark", "light",
+];
+
+/// Plain-backup import cap, mirrored in the UI (engine/backup-compat.js
+/// MAX_BACKUP_BYTES) and aligned with the encrypted envelope's plaintext
+/// cap. A real workspace backup is far smaller; anything bigger is not a
+/// StudyFlow backup and must not be parsed/restored.
+pub(crate) const MAX_BACKUP_BYTES: usize = 64 * 1024 * 1024;
+
 fn json_to_sql(value: &Value) -> Result<SqlValue, String> {
     Ok(match value {
         Value::Null => SqlValue::Null,
@@ -330,7 +346,7 @@ fn validate_backup_settings(tables: &serde_json::Map<String, Value>) -> Result<(
                 }
             }
             "theme" => {
-                if !matches!(value, "dark" | "light") {
+                if !VALID_THEMES.contains(&value) {
                     return Err("The theme setting in the backup is invalid.".into());
                 }
             }
@@ -361,9 +377,18 @@ fn validate_backup_settings(tables: &serde_json::Map<String, Value>) -> Result<(
     Ok(())
 }
 
-#[tauri::command]
-fn restore_backup(app: AppHandle, window: tauri::WebviewWindow, backup_json: String) -> Result<(), String> {
-    require_main(&window)?;
+/// Restore core, split from the Tauri command (same pattern as
+/// `save_focus_session_in`) so regression tests can drive the exact
+/// production validation + transaction against an in-memory database:
+/// export -> delete/mutate -> restore -> compare, and invalid backups
+/// leaving the workspace byte-for-byte unchanged. Validation that can
+/// fail cheaply runs before the transaction opens; anything that fails
+/// inside it (row shape, foreign keys, duplicate keys) drops the
+/// transaction uncommitted, which rolls every DELETE/INSERT back.
+fn restore_backup_into(connection: &mut Connection, backup_json: &str) -> Result<(), String> {
+    if backup_json.len() > MAX_BACKUP_BYTES {
+        return Err("That backup file is larger than 64 MB, so it cannot be a StudyFlow backup. Restore was not attempted.".into());
+    }
     let backup: Value = serde_json::from_str(&backup_json).map_err(|_| "The selected file is not valid JSON.".to_string())?;
     if backup.get("application").and_then(Value::as_str) != Some("StudyFlow")
         || backup.get("formatVersion").and_then(Value::as_i64) != Some(1) {
@@ -401,12 +426,6 @@ fn restore_backup(app: AppHandle, window: tauri::WebviewWindow, backup_json: Str
 
     validate_backup_settings(tables)?;
 
-    let data_dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
-    fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
-    let db_path = data_dir.join("studyflow.db");
-    let mut connection = Connection::open(db_path).map_err(|e| e.to_string())?;
-    connection.pragma_update(None, "foreign_keys", "ON").map_err(|e| e.to_string())?;
-    connection.pragma_update(None, "busy_timeout", 5000).map_err(|e| e.to_string())?;
     let transaction = connection.transaction().map_err(|e| e.to_string())?;
 
     for table in ["study_day_markers","brain_dump_items","task_resume_points","habit_logs","habits","focus_sessions","planned_blocks","calendar_events","exam_topics","exams","lectures","subtasks","tasks","subjects","settings"] {
@@ -430,6 +449,18 @@ fn restore_backup(app: AppHandle, window: tauri::WebviewWindow, backup_json: Str
 
     transaction.commit().map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[tauri::command]
+fn restore_backup(app: AppHandle, window: tauri::WebviewWindow, backup_json: String) -> Result<(), String> {
+    require_main(&window)?;
+    let data_dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
+    let db_path = data_dir.join("studyflow.db");
+    let mut connection = Connection::open(db_path).map_err(|e| e.to_string())?;
+    connection.pragma_update(None, "foreign_keys", "ON").map_err(|e| e.to_string())?;
+    connection.pragma_update(None, "busy_timeout", 5000).map_err(|e| e.to_string())?;
+    restore_backup_into(&mut connection, &backup_json)
 }
 
 
@@ -631,6 +662,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init());
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build()).plugin(tauri_plugin_process::init());
     // Android only: foreground service owning the focus-timer + media
     // shade notifications (background Pause/Resume/Finish/Cancel and
     // media controls). The plugin is not linked on desktop, and no
@@ -1078,6 +1111,24 @@ mod tests {
     }
 
     #[test]
+    fn backup_settings_accept_every_theme_the_app_writes() {
+        // Round-trip: each gallery theme (and legacy alias) the frontend
+        // stores must validate on restore, or StudyFlow rejects its own
+        // backups. Keep in sync with src/engine/themes.js THEMES.
+        for theme in super::VALID_THEMES {
+            let rows = json!([
+                {"key": "onboarding_complete", "value": "true"},
+                {"key": "theme", "value": theme}
+            ]);
+            assert!(
+                validate_backup_settings(&settings_tables(rows)).is_ok(),
+                "theme {theme} must restore"
+            );
+        }
+        assert_eq!(super::VALID_THEMES.len(), 14, "12 gallery themes + dark/light");
+    }
+
+    #[test]
     fn restore_row_must_be_an_object() {
         let columns = ["id", "name"];
         assert!(validated_restore_row("subjects", &columns, &json!("nope")).is_err());
@@ -1145,4 +1196,230 @@ mod tests {
         assert_eq!(count, 1, "the good backup survives corrupt attempts");
         let _ = fs::remove_dir_all(&dir);
     }
+    // --- Backup export/delete/restore regression -------------------------
+    // Drives the production restore core against a real migrated SQLite
+    // database. The export snapshot mirrors exportWorkspace in
+    // src/lib/db.ts (SELECT * per workspace table, version-1 envelope).
+
+    const BACKUP_TABLES: [&str; 15] = [
+        "subjects", "tasks", "subtasks", "lectures", "exams", "exam_topics",
+        "calendar_events", "planned_blocks", "focus_sessions", "habits",
+        "habit_logs", "settings", "task_resume_points", "brain_dump_items",
+        "study_day_markers",
+    ];
+    const TEST_AVATAR: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+
+    fn migrated_connection() -> Connection {
+        let connection = Connection::open_in_memory().unwrap();
+        connection.pragma_update(None, "foreign_keys", "ON").unwrap();
+        for migration in [
+            include_str!("../migrations/001_initial.sql"),
+            include_str!("../migrations/002_exam_topic_blocks.sql"),
+            include_str!("../migrations/003_resume_points_brain_dump.sql"),
+            include_str!("../migrations/004_study_day_markers.sql"),
+        ] {
+            connection.execute_batch(migration).unwrap();
+        }
+        connection
+    }
+
+    fn seed_workspace(connection: &Connection) {
+        connection.execute_batch(&format!(
+            "
+            INSERT INTO subjects(id,name,code,color,instructor,semester,description,archived,created_at,updated_at)
+              VALUES('subject-1','شبكات الحاسب','NET-301','#72b6a2','د. أحمد','الفصل الأول','مادة الشبكات',0,'2026-12-01 10:00:00','2026-12-02 10:00:00');
+            INSERT INTO tasks(id,title,description,subject_id,category,priority,status,due_at,start_at,estimate_minutes,actual_minutes,locked,notes,created_at,completed_at,updated_at)
+              VALUES('task-1','مراجعة التوجيه','وصف المهمة بالعربية','subject-1','Study','high','in_progress','2027-01-13T12:00:00.000Z',NULL,90,25,1,'ملاحظة مهمة','2026-12-01 11:00:00',NULL,'2026-12-02 11:00:00');
+            INSERT INTO subtasks(id,task_id,title,completed,sort_order,created_at)
+              VALUES('sub-1','task-1','قراءة الفصل الأول',1,0,'2026-12-01 12:00:00');
+            INSERT INTO lectures(id,subject_id,title,weekday,start_time,end_time,location,cycle,created_at)
+              VALUES('lec-1','subject-1','محاضرة الشبكات',2,'10:00','12:00','قاعة ٣','every_week','2026-12-01 12:00:00');
+            INSERT INTO exams(id,subject_id,title,starts_at,difficulty,importance,preparation_minutes,notes,created_at,updated_at)
+              VALUES('exam-1','subject-1','امتحان نهائي','2027-01-13T12:00:00.000Z',4,5,600,'ركز على EPON','2026-12-01 12:00:00','2026-12-02 12:00:00');
+            INSERT INTO exam_topics(id,exam_id,title,estimate_minutes,difficulty,importance,completed,notes)
+              VALUES('topic-1','exam-1','التبديل والتوجيه',120,3,4,0,'');
+            INSERT INTO calendar_events(id,title,event_type,starts_at,ends_at,subject_id,notes,locked,created_at)
+              VALUES('event-1','تدريب كرة طائرة','personal','2026-12-30T18:00:00.000Z','2026-12-30T20:00:00.000Z',NULL,'',0,'2026-12-01 12:00:00');
+            INSERT INTO planned_blocks(id,title,block_type,task_id,subject_id,starts_at,ends_at,status,locked,source,created_at,exam_topic_id)
+              VALUES('block-1','جلسة مذاكرة','study','task-1','subject-1','2026-12-29T16:00:00.000Z','2026-12-29T16:45:00.000Z','planned',1,'manual','2026-12-01 12:00:00','topic-1');
+            INSERT INTO focus_sessions(id,task_id,subject_id,mode,target_minutes,started_at,ended_at,elapsed_seconds,status,notes)
+              VALUES('session-1','task-1','subject-1','pomodoro',25,'2026-12-28T16:00:00.000Z','2026-12-28T16:25:00.000Z',1500,'completed','جلسة جيدة');
+            INSERT INTO habits(id,title,frequency,target_per_week,active,created_at)
+              VALUES('habit-1','قراءة يومية','daily',7,1,'2026-12-01 12:00:00');
+            INSERT INTO habit_logs(id,habit_id,log_date,completed)
+              VALUES('log-1','habit-1','2026-12-28',1);
+            INSERT INTO task_resume_points(task_id,note,updated_at)
+              VALUES('task-1','توقفت عند صفحة ٤٢','2026-12-28 17:00:00');
+            INSERT INTO brain_dump_items(id,content,state,created_task_id,created_at,updated_at)
+              VALUES('dump-1','فكرة: ملخص للشبكات','open',NULL,'2026-12-28 17:00:00','2026-12-28 17:00:00');
+            INSERT INTO study_day_markers(date,day_type,note,created_at,updated_at)
+              VALUES('2026-12-24','rest','يوم راحة','2026-12-24 09:00:00','2026-12-24 09:00:00');
+            UPDATE settings SET value='deep-tide', updated_at='2026-12-02 09:00:00' WHERE key='theme';
+            UPDATE settings SET value='true', updated_at='2026-12-02 09:00:00' WHERE key='onboarding_complete';
+            INSERT INTO settings(key,value,updated_at) VALUES('display_name','محمد المجتبى','2026-12-02 09:00:00');
+            INSERT INTO settings(key,value,updated_at) VALUES('profile_avatar','{TEST_AVATAR}','2026-12-02 09:00:00');
+            "
+        )).unwrap();
+    }
+
+    fn export_snapshot(connection: &Connection) -> Value {
+        let mut tables = serde_json::Map::new();
+        for table in BACKUP_TABLES {
+            let mut statement = connection
+                .prepare(&format!("SELECT * FROM {table} ORDER BY rowid"))
+                .unwrap();
+            let columns: Vec<String> = statement
+                .column_names()
+                .iter()
+                .map(|name| name.to_string())
+                .collect();
+            let rows = statement
+                .query_map([], |row| {
+                    let mut object = serde_json::Map::new();
+                    for (index, column) in columns.iter().enumerate() {
+                        let value: SqlValue = row.get(index)?;
+                        object.insert(column.clone(), match value {
+                            SqlValue::Null => Value::Null,
+                            SqlValue::Integer(number) => json!(number),
+                            SqlValue::Real(number) => json!(number),
+                            SqlValue::Text(text) => Value::String(text),
+                            SqlValue::Blob(bytes) => json!(bytes),
+                        });
+                    }
+                    Ok(Value::Object(object))
+                })
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap();
+            tables.insert(table.to_string(), Value::Array(rows));
+        }
+        json!({
+            "application": "StudyFlow",
+            "formatVersion": 1,
+            "exportedAt": "2026-12-29T00:00:00.000Z",
+            "tables": tables,
+        })
+    }
+
+    fn setting_value<'a>(snapshot: &'a Value, key: &str) -> Option<&'a str> {
+        snapshot["tables"]["settings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["key"] == key)
+            .and_then(|row| row["value"].as_str())
+    }
+
+    #[test]
+    fn backup_export_delete_restore_roundtrip_preserves_every_table() {
+        let mut connection = migrated_connection();
+        seed_workspace(&connection);
+        let exported = export_snapshot(&connection);
+        // Every seeded table actually carries rows, so the comparison
+        // below cannot pass vacuously on empty tables.
+        for table in BACKUP_TABLES {
+            assert!(
+                !exported["tables"][table].as_array().unwrap().is_empty(),
+                "seed left {table} empty"
+            );
+        }
+
+        // Delete the whole workspace, then leave decoy rows behind:
+        // restore must REPLACE, never merge with what is there.
+        connection.pragma_update(None, "foreign_keys", "OFF").unwrap();
+        for table in BACKUP_TABLES {
+            connection.execute(&format!("DELETE FROM {table}"), []).unwrap();
+        }
+        connection.execute_batch(
+            "INSERT INTO subjects(id,name) VALUES('decoy','Decoy subject');
+             INSERT INTO settings(key,value) VALUES('onboarding_complete','false');
+             INSERT INTO settings(key,value) VALUES('display_name','Decoy');",
+        ).unwrap();
+        connection.pragma_update(None, "foreign_keys", "ON").unwrap();
+        assert_ne!(export_snapshot(&connection)["tables"], exported["tables"]);
+
+        restore_backup_into(&mut connection, &exported.to_string()).unwrap();
+
+        let restored = export_snapshot(&connection);
+        assert_eq!(restored["tables"], exported["tables"],
+            "restored workspace must equal the exported one table for table");
+        // Arabic user content and the profile avatar survive verbatim.
+        assert_eq!(restored["tables"]["subjects"][0]["name"], "شبكات الحاسب");
+        assert_eq!(restored["tables"]["tasks"][0]["title"], "مراجعة التوجيه");
+        assert_eq!(restored["tables"]["task_resume_points"][0]["note"], "توقفت عند صفحة ٤٢");
+        assert_eq!(setting_value(&restored, "display_name"), Some("محمد المجتبى"));
+        assert_eq!(setting_value(&restored, "profile_avatar"), Some(TEST_AVATAR));
+        assert_eq!(setting_value(&restored, "onboarding_complete"), Some("true"));
+    }
+
+    #[test]
+    fn invalid_backups_leave_the_workspace_unchanged() {
+        let mut connection = migrated_connection();
+        seed_workspace(&connection);
+        let exported = export_snapshot(&connection);
+
+        let mut cases: Vec<(&str, String)> = vec![
+            ("not json", "this is not json".to_string()),
+            ("empty file", String::new()),
+        ];
+        let mut mutated = |name: &'static str, change: &dyn Fn(&mut Value)| {
+            let mut backup = exported.clone();
+            change(&mut backup);
+            cases.push((name, backup.to_string()));
+        };
+        mutated("wrong application", &|b| b["application"] = json!("Other"));
+        mutated("wrong format version", &|b| b["formatVersion"] = json!(2));
+        mutated("missing tasks table", &|b| { b["tables"].as_object_mut().unwrap().remove("tasks"); });
+        mutated("tasks not an array", &|b| b["tables"]["tasks"] = json!({"id": "task-1"}));
+        mutated("corrupt onboarding setting", &|b| {
+            for row in b["tables"]["settings"].as_array_mut().unwrap() {
+                if row["key"] == "onboarding_complete" { row["value"] = json!("yes"); }
+            }
+        });
+        mutated("nested task title", &|b| b["tables"]["tasks"][0]["title"] = json!({"nested": true}));
+        mutated("row with no recognized columns", &|b| {
+            b["tables"]["subjects"].as_array_mut().unwrap().push(json!({"future_column": 1}));
+        });
+        mutated("duplicate subject id", &|b| {
+            let first = b["tables"]["subjects"][0].clone();
+            b["tables"]["subjects"].as_array_mut().unwrap().push(first);
+        });
+        // Fails only inside the transaction, after the DELETEs and some
+        // INSERTs: proves the rollback, not just pre-validation.
+        mutated("subtask referencing a missing task", &|b| {
+            b["tables"]["subtasks"][0]["task_id"] = json!("missing-task");
+        });
+
+        for (name, payload) in &cases {
+            let before = export_snapshot(&connection);
+            let error = restore_backup_into(&mut connection, payload)
+                .expect_err(&format!("{name} must be rejected"));
+            assert!(!error.is_empty(), "{name} error must explain itself");
+            assert_eq!(export_snapshot(&connection)["tables"], before["tables"],
+                "{name}: workspace must be unchanged after a rejected restore");
+        }
+        // And the untouched workspace is still the seeded one.
+        assert_eq!(export_snapshot(&connection)["tables"], exported["tables"]);
+    }
+
+    #[test]
+    fn legacy_backup_without_optional_tables_restores_and_clears_them() {
+        let mut connection = migrated_connection();
+        seed_workspace(&connection);
+        let mut legacy = export_snapshot(&connection);
+        let expected = legacy["tables"].clone();
+        for table in ["task_resume_points", "brain_dump_items", "study_day_markers"] {
+            legacy["tables"].as_object_mut().unwrap().remove(table);
+        }
+        restore_backup_into(&mut connection, &legacy.to_string()).unwrap();
+        let restored = export_snapshot(&connection);
+        for table in BACKUP_TABLES {
+            if ["task_resume_points", "brain_dump_items", "study_day_markers"].contains(&table) {
+                assert_eq!(restored["tables"][table], json!([]), "{table} cleared");
+            } else {
+                assert_eq!(restored["tables"][table], expected[table], "{table} preserved");
+            }
+        }
+    }
+
 }

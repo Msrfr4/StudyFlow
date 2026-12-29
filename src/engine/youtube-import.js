@@ -29,7 +29,21 @@ export function parseYtdlpProgress(line) {
   return Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : null;
 }
 
-export function safeAudioFileName(title) {
+const AUDIO_FORMATS = {
+  m4a: "audio/mp4", mp4: "audio/mp4", webm: "audio/webm", opus: "audio/opus",
+  ogg: "audio/ogg", mp3: "audio/mpeg", aac: "audio/aac",
+};
+
+/** Normalize a downloaded container to { extension, mimeType } or null. */
+export function audioFormat(extension) {
+  const ext = String(extension ?? "").toLowerCase().replace(/^\./, "");
+  const mimeType = AUDIO_FORMATS[ext];
+  if (!mimeType) return null;
+  return { extension: ext === "mp4" ? "m4a" : ext, mimeType };
+}
+
+export function safeAudioFileName(title, extension = "m4a") {
+  const format = audioFormat(extension) ?? { extension: "m4a" };
   const clean = String(title ?? "").replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
-  return `${clean || "YouTube audio"}.m4a`;
+  return `${clean || "YouTube audio"}.${format.extension}`;
 }

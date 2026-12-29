@@ -28,3 +28,5 @@ export function evaluateLatestRelease(
   currentVersion: string,
   release: unknown,
 ): UpdateCheckResult;
+export const UPDATE_CHECK_INTERVAL_MS: number;
+export function shouldCheckForUpdateOnLaunch(lastCheckAt: unknown, now?: number): boolean;

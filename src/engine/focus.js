@@ -200,10 +200,39 @@ export function shouldAutoRestartFocus(state, enabled) {
 
 /**
  * The fresh session that replaces a completed one when auto-restart is on:
- * same task, mode and duration, zero elapsed, already running — and a NEW
+ * same task, mode and duration, zero elapsed, running from `now` — and a NEW
  * session id, so the completed session (saved under its own stable id) can
  * never be double-counted or credited twice.
  */
+/** Brief grace period before an auto-restart actually starts. */
+export const AUTO_RESTART_COUNTDOWN_SECONDS = 5;
+
+/**
+ * Decide what a session ending means for auto-restart. Only a natural
+ * completion (timer reached its target, in-app or reported by the
+ * background notification service) may auto-restart, and then only
+ * after the countdown so the user can cancel. A manual Finish or a
+ * Discard is the user ending the session deliberately: it never
+ * auto-restarts, even if the target had been reached and the toggle
+ * is on. Returns { action: "countdown", seconds } or { action: "none" }.
+ */
+export function planAutoRestart(state, { enabled, source } = {}) {
+  if (source !== "natural-complete" && source !== "notification-complete") {
+    return { action: "none" };
+  }
+  if (!shouldAutoRestartFocus(state, enabled)) return { action: "none" };
+  return { action: "countdown", seconds: AUTO_RESTART_COUNTDOWN_SECONDS };
+}
+
+/** Whole seconds left until `deadlineMs`, clamped at 0 (ceil so the
+ * banner shows the full countdown first and reaches 0 only at expiry). */
+export function autoRestartCountdownRemaining(deadlineMs, nowMs = Date.now()) {
+  const deadline = Number(deadlineMs);
+  const now = Number(nowMs);
+  if (!Number.isFinite(deadline) || !Number.isFinite(now)) return 0;
+  return Math.max(0, Math.ceil((deadline - now) / 1000));
+}
+
 export function buildAutoRestartedFocusState(state, { now = Date.now(), sessionId } = {}) {
   return {
     taskId: state?.taskId || "",

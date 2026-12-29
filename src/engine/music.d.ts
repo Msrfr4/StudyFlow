@@ -24,6 +24,30 @@ export function nextTrackIndex(current: number, count: number, loopMode?: LoopMo
 export function prevTrackIndex(current: number, count: number, loopMode?: LoopMode): number;
 export function totalTrackBytes(tracks: readonly { size?: number }[]): number;
 
+export interface MusicPlaybackState {
+  version: 1;
+  trackId: string | null;
+  positionSeconds: number;
+  queueIds: string[];
+  loopMode: LoopMode;
+  kind: "music" | "soundscape";
+}
+export const MUSIC_PLAYBACK_PERSIST_INTERVAL_MS: number;
+export function buildMusicPlaybackState(input?: {
+  trackId?: string | null;
+  positionSeconds?: number;
+  queueIds?: readonly string[];
+  loopMode?: string | null;
+  kind?: string | null;
+}): MusicPlaybackState;
+export function parseMusicPlaybackState(raw: string | object | null | undefined): MusicPlaybackState | null;
+export function resolveRestoredPlayback(
+  saved: string | object | null | undefined,
+  availableTrackIds: readonly string[],
+  durationsById?: ReadonlyMap<string, number | null> | Record<string, number | null | undefined>,
+): MusicPlaybackState;
+export function shouldPersistPlaybackPosition(lastSavedAtMs: number, nowMs: number, intervalMs?: number): boolean;
+
 export interface TrackPlayerState {
   selectedTrackId: string | null;
   loadedTrackId: string | null;
@@ -33,7 +57,7 @@ export interface TrackPlayerState {
 }
 
 export type TrackPlayResult =
-  | { status: "playing" | "paused" | "cancelled" | "stale" | "play-failed"; trackId: string }
+  | { status: "playing" | "paused" | "cancelled" | "stale" | "play-failed" | "restored" | "load-failed"; trackId: string }
   | { status: "not-found"; trackId: string; restoredTrackId: string | null }
   | { status: "ignored"; trackId: string | null };
 
@@ -49,6 +73,7 @@ export interface TrackPlayerAudioAdapter {
 
 export interface TrackPlayer {
   play(trackId: string): Promise<TrackPlayResult>;
+  restore(trackId: string): Promise<TrackPlayResult>;
   pause(): TrackPlayerState;
   dispose(): TrackPlayerState;
   handleTrackRemoved(trackId: string): boolean;

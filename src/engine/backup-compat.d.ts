@@ -5,6 +5,8 @@ export interface PreparedWorkspaceBackup {
   tables: Record<string, unknown[]>;
   [key: string]: unknown;
 }
+export const MAX_BACKUP_BYTES: number;
+export function assertBackupFileSize(size: number): void;
 export const REQUIRED_WORKSPACE_BACKUP_TABLES: readonly string[];
 export const OPTIONAL_WORKSPACE_BACKUP_TABLES: readonly string[];
 export const WORKSPACE_BACKUP_TABLES: readonly string[];

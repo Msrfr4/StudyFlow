@@ -1,36 +1,220 @@
 //! "Import audio from link": download a YouTube video's audio track into
 //! My music with the bundled yt-dlp sidecar (fetched at build time by
-//! scripts/fetch-ytdlp.mjs, SHA-256 pinned). Main window only. The URL is
-//! re-validated here — the frontend check is UX, this is the boundary.
+//! scripts/fetch-ytdlp.mjs, SHA-256 pinned, declared as
+//! bundle.externalBin "binaries/yt-dlp" in tauri.conf.json). Main window
+//! only. The URL is re-validated here — the frontend check is UX, this is
+//! the boundary.
+//!
+//! Hardening: --ignore-config (a user yt-dlp config must not inject
+//! options/commands), stdin closed, stderr drained on its own thread (a
+//! chatty child cannot deadlock on a full pipe), bounded stdout lines on
+//! a bounded channel, a hard timeout enforced through the final wait, a
+//! one-at-a-time concurrency guard, a temp-dir size cap while downloading
+//! (unknown-size streams cannot fill the disk), and a uniquely created
+//! temp dir removed on every exit path.
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Serialize;
-use std::io::{BufRead, BufReader};
-use std::path::PathBuf;
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{mpsc, Mutex, MutexGuard};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 pub struct YoutubeImportState {
     child: Mutex<Option<Child>>,
+    running: AtomicBool,
+    cancelled: AtomicBool,
 }
 
 impl Default for YoutubeImportState {
     fn default() -> Self {
-        Self { child: Mutex::new(None) }
+        Self {
+            child: Mutex::new(None),
+            running: AtomicBool::new(false),
+            cancelled: AtomicBool::new(false),
+        }
     }
+}
+
+/// Clears the concurrency flag on drop, including error paths.
+struct RunningGuard<'a>(&'a AtomicBool);
+impl Drop for RunningGuard<'_> {
+    fn drop(&mut self) { self.0.store(false, Ordering::SeqCst); }
+}
+
+/// Removes the temp download dir on every exit path.
+struct TempDirGuard(PathBuf);
+impl Drop for TempDirGuard {
+    fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
 }
 
 #[derive(Serialize)]
 pub struct YoutubeAudio {
     pub title: String,
     pub duration_seconds: Option<f64>,
-    /// Base64 of the downloaded .m4a (capped, see MAX_BYTES).
+    /// Actual container yt-dlp produced ("m4a", "webm", "opus", ...):
+    /// the frontend names/types the stored file from these, never assumes.
+    pub extension: String,
+    pub mime_type: String,
+    /// Base64 of the downloaded audio (capped, see MAX_BYTES).
     pub base64: String,
 }
 
 const MAX_BYTES: u64 = 60 * 1024 * 1024;
+/// Temp-dir ceiling while downloading: --max-filesize only aborts when
+/// yt-dlp knows the size up front, so an unknown-size stream is stopped
+/// here instead of filling the disk. Slack covers .part/fragment overlap
+/// around a just-under-the-cap final file.
+const MAX_TEMP_BYTES: u64 = MAX_BYTES + 16 * 1024 * 1024;
 const MAX_DURATION_SECONDS: f64 = 3.0 * 3600.0;
+/// A 60 MB audio file on a slow link finishes well inside this; past it
+/// the child is killed instead of hanging the import forever.
+const IMPORT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// Stdout lines are progress/metadata only; anything longer is truncated
+/// (and the rest of that line discarded) rather than buffered unbounded.
+const MAX_LINE_BYTES: usize = 8192;
+const MAX_TITLE_CHARS: usize = 300;
+static IMPORT_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Extension -> (stored extension, MIME) for containers `ba[ext=m4a]/ba`
+/// can produce. Unknown extensions are not audio we accept.
+pub fn audio_format(extension: &str) -> Option<(&'static str, &'static str)> {
+    match extension.to_ascii_lowercase().as_str() {
+        "m4a" | "mp4" => Some(("m4a", "audio/mp4")),
+        "webm" => Some(("webm", "audio/webm")),
+        "opus" => Some(("opus", "audio/opus")),
+        "ogg" => Some(("ogg", "audio/ogg")),
+        "mp3" => Some(("mp3", "audio/mpeg")),
+        "aac" => Some(("aac", "audio/aac")),
+        _ => None,
+    }
+}
+
+/// Lock the child slot, recovering from poisoning: a panicked holder must
+/// not make the child unkillable for the rest of the session.
+fn lock_child(state: &YoutubeImportState) -> MutexGuard<'_, Option<Child>> {
+    state.child.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn kill_child(state: &YoutubeImportState) {
+    // Take the child out and drop the lock before waiting, so a cancel
+    // (sync command, main thread) never blocks the import's own lock
+    // handling — and vice versa — while the process dies.
+    let child = lock_child(state).take();
+    if let Some(mut child) = child {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+fn find_downloaded_audio(dir: &Path) -> Option<(PathBuf, &'static str, &'static str)> {
+    let mut best: Option<(u64, PathBuf, &'static str, &'static str)> = None;
+    for entry in std::fs::read_dir(dir).ok()?.filter_map(|e| e.ok()) {
+        // Regular files only: never follow a symlink out of the temp dir.
+        match entry.file_type() {
+            Ok(kind) if kind.is_file() => {}
+            _ => continue,
+        }
+        let path = entry.path();
+        let Some(ext) = path.extension().and_then(|x| x.to_str()) else { continue };
+        let Some((extension, mime)) = audio_format(ext) else { continue };
+        let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+        if size == 0 {
+            continue;
+        }
+        if best.as_ref().map(|(s, ..)| size > *s).unwrap_or(true) {
+            best = Some((size, path, extension, mime));
+        }
+    }
+    best.map(|(_, path, extension, mime)| (path, extension, mime))
+}
+
+/// Total size of the (flat) temp dir, .part files included.
+fn dir_size_bytes(dir: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    entries
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().map(|k| k.is_file()).unwrap_or(false))
+        .filter_map(|e| e.metadata().ok())
+        .map(|m| m.len())
+        .sum()
+}
+
+/// Create a fresh temp dir that did not exist before (create_dir fails
+/// on an existing path, including a pre-planted symlink/junction at a
+/// guessed name), retrying with a new suffix on collision.
+fn create_temp_dir() -> Result<PathBuf, String> {
+    for _ in 0..16 {
+        let unique = IMPORT_COUNTER.fetch_add(1, Ordering::SeqCst);
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let tmp = std::env::temp_dir()
+            .join(format!("studyflow-yt-{}-{unique}-{nanos}", std::process::id()));
+        match std::fs::create_dir(&tmp) {
+            Ok(()) => return Ok(tmp),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Err("Could not create a temporary download folder.".into())
+}
+
+/// Parse the `--print before_dl:%(duration)s\t%(title)s` payload.
+/// Duration comes first so a title containing tabs survives intact.
+/// Non-finite/negative durations (live streams report NA) become None;
+/// the title is stripped of control characters and length-capped.
+fn parse_before_dl(rest: &str) -> (String, Option<f64>) {
+    let mut parts = rest.splitn(2, '\t');
+    let duration = parts
+        .next()
+        .and_then(|d| d.trim().parse::<f64>().ok())
+        .filter(|d| d.is_finite() && *d >= 0.0);
+    let raw: String = parts
+        .next()
+        .unwrap_or("")
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(MAX_TITLE_CHARS)
+        .collect();
+    let title = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    (title, duration)
+}
+
+/// Read one line, buffering at most `max` bytes of it and discarding the
+/// remainder of an over-long line. Ok(None) at EOF with no bytes read.
+fn next_bounded_line<R: BufRead>(reader: &mut R, max: usize) -> std::io::Result<Option<String>> {
+    let mut out: Vec<u8> = Vec::new();
+    let mut any = false;
+    loop {
+        let buf = reader.fill_buf()?;
+        if buf.is_empty() {
+            break;
+        }
+        any = true;
+        let newline = buf.iter().position(|&b| b == b'\n');
+        let content_len = newline.unwrap_or(buf.len());
+        if out.len() < max {
+            let take = (max - out.len()).min(content_len);
+            out.extend_from_slice(&buf[..take]);
+        }
+        reader.consume(content_len + usize::from(newline.is_some()));
+        if newline.is_some() {
+            break;
+        }
+    }
+    if !any {
+        return Ok(None);
+    }
+    while out.last() == Some(&b'\r') {
+        out.pop();
+    }
+    Ok(Some(String::from_utf8_lossy(&out).into_owned()))
+}
 
 fn valid_video_id(id: &str) -> bool {
     id.len() == 11 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
@@ -70,26 +254,79 @@ pub fn canonical_watch_url(input: &str) -> Result<String, String> {
     }
 }
 
+/// Candidate sidecar locations, best first.
+///
+/// Packaged: Tauri's externalBin installs the sidecar beside the app
+/// executable with the target-triple suffix stripped — `yt-dlp.exe` on
+/// Windows. Dev: `tauri dev` does not copy externalBin next to the debug
+/// exe, so fall back to where scripts/fetch-ytdlp.mjs actually puts the
+/// fetched file (`src-tauri/binaries/yt-dlp-<triple>.exe`), reached via
+/// the resource dir or, in debug builds only, the compile-time manifest
+/// dir. The manifest path is never trusted in a release build (it points
+/// at the build machine's checkout).
+fn sidecar_candidates(
+    exe_dir: Option<&Path>,
+    resource_dir: Option<&Path>,
+    manifest_dir: Option<&Path>,
+) -> Vec<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    let mut push = |path: PathBuf| {
+        if !candidates.contains(&path) {
+            candidates.push(path);
+        }
+    };
+    if let Some(dir) = exe_dir {
+        push(dir.join("yt-dlp.exe"));
+        push(dir.join("yt-dlp"));
+    }
+    for base in [resource_dir, manifest_dir].into_iter().flatten() {
+        let binaries = base.join("binaries");
+        push(binaries.join("yt-dlp-x86_64-pc-windows-msvc.exe"));
+        push(binaries.join("yt-dlp.exe"));
+        push(binaries.join("yt-dlp"));
+    }
+    candidates
+}
+
+/// A usable sidecar is a non-empty regular file. The empty placeholders
+/// scripts/fetch-ytdlp.mjs drops for non-Windows/Android builds (so
+/// externalBin config validation passes there) are rejected here, as are
+/// directories squatting on the name.
+fn usable_sidecar(path: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else { return false };
+    if !meta.is_file() || meta.len() == 0 {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if meta.permissions().mode() & 0o111 == 0 {
+            return false;
+        }
+    }
+    true
+}
+
 fn ytdlp_path(app: &AppHandle) -> Result<PathBuf, String> {
-    // Packaged: sidecar sits beside the app executable (externalBin).
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            for name in ["yt-dlp.exe", "yt-dlp"] {
-                let candidate = dir.join(name);
-                if candidate.exists() {
-                    return Ok(candidate);
-                }
-            }
-        }
-    }
-    // Dev: fetched into src-tauri/binaries by scripts/fetch-ytdlp.mjs.
-    if let Ok(resource) = app.path().resource_dir() {
-        let candidate = resource.join("binaries").join("yt-dlp.exe");
-        if candidate.exists() {
-            return Ok(candidate);
-        }
-    }
-    Err("The bundled downloader is missing from this build. Reinstall StudyFlow to restore it.".into())
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf));
+    let resource_dir = app.path().resource_dir().ok();
+    #[cfg(debug_assertions)]
+    let manifest_dir = Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")));
+    #[cfg(not(debug_assertions))]
+    let manifest_dir: Option<PathBuf> = None;
+    sidecar_candidates(
+        exe_dir.as_deref(),
+        resource_dir.as_deref(),
+        manifest_dir.as_deref(),
+    )
+    .into_iter()
+    .find(|candidate| usable_sidecar(candidate))
+    .ok_or_else(|| {
+        "The bundled downloader is missing from this build. Reinstall StudyFlow to restore it."
+            .to_string()
+    })
 }
 
 #[tauri::command]
@@ -102,102 +339,230 @@ pub async fn import_youtube_audio(
     if !crate::main_window_only(window.label()) {
         return Err("Audio import is only available in the main window.".into());
     }
+    // One import at a time: a second call must not share/kill the first
+    // call's child or temp dir. Reset the cancel flag BEFORE claiming
+    // the slot (cancel only sets it while an import is running), so a
+    // cancel aimed at this import can never be overwritten by the reset.
+    state.cancelled.store(false, Ordering::SeqCst);
+    if state.running.swap(true, Ordering::SeqCst) {
+        return Err("Another audio import is already running. Wait for it to finish or cancel it first.".into());
+    }
+    let _running = RunningGuard(&state.running);
     let watch = canonical_watch_url(&url)?;
     let ytdlp = ytdlp_path(&app)?;
-    let tmp = std::env::temp_dir().join(format!("studyflow-yt-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&tmp);
-    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    let tmp = create_temp_dir()?;
+    let _tmp_guard = TempDirGuard(tmp.clone());
     let out_template = tmp.join("audio.%(ext)s");
 
     let mut cmd = Command::new(&ytdlp);
     cmd.args([
+        // A user-level yt-dlp config could add exec/output options; the
+        // bundled downloader runs with exactly these arguments.
+        "--ignore-config",
+        "--no-cache-dir",
         "--no-playlist",
         "--no-warnings",
         "--newline",
         "-f", "ba[ext=m4a]/ba",
         "--max-filesize", "60M",
-        "--match-filter", "duration <= 10800",
-        "--print", "before_dl:%(title)s\t%(duration)s",
+        "--match-filter", "duration <= 10800 & !is_live",
+        "--socket-timeout", "30",
+        "--retries", "3",
+        "--fragment-retries", "3",
+        // Duration first: titles may contain tabs (see parse_before_dl).
+        "--print", "before_dl:%(duration)s\t%(title)s",
         "-o",
     ])
     .arg(&out_template)
     .arg(&watch)
+    .stdin(Stdio::null())
     .stdout(Stdio::piped())
-    .stderr(Stdio::piped());
+    .stderr(Stdio::piped())
+    // yt-dlp is a frozen Python app; a stray PYTHON* in the environment
+    // must not redirect its interpreter/home.
+    .env_remove("PYTHONHOME")
+    .env_remove("PYTHONPATH")
+    .env_remove("PYTHONSTARTUP");
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     let mut child = cmd.spawn().map_err(|e| format!("Could not start the downloader: {e}"))?;
-    let stdout = child.stdout.take().ok_or("Downloader output unavailable.")?;
-    {
-        let mut slot = state.child.lock().map_err(|_| "Import state unavailable.")?;
-        *slot = Some(child);
-    }
-
-    let mut title = String::new();
-    let mut duration: Option<f64> = None;
-    for line in BufReader::new(stdout).lines() {
-        let line = line.map_err(|e| e.to_string())?;
-        if let Some(rest) = line.strip_prefix("before_dl:") {
-            let mut parts = rest.splitn(2, '\t');
-            title = parts.next().unwrap_or("").trim().to_string();
-            duration = parts.next().and_then(|d| d.trim().parse::<f64>().ok());
-            if let Some(d) = duration {
-                if d > MAX_DURATION_SECONDS {
-                    let _ = cancel_youtube_import(state.clone());
-                    return Err("That video is longer than 3 hours — too long to import as music.".into());
-                }
+    let stdout = match child.stdout.take() {
+        Some(stdout) => stdout,
+        None => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("Downloader output unavailable.".into());
+        }
+    };
+    let stderr = child.stderr.take();
+    *lock_child(&state) = Some(child);
+    // Drain stderr continuously so the child can never block on a full
+    // stderr pipe while we read stdout. Content is discarded: error
+    // reporting stays generic rather than echoing URLs/paths back.
+    if let Some(mut stderr) = stderr {
+        std::thread::spawn(move || {
+            let mut sink = [0u8; 8192];
+            while let Ok(read) = stderr.read(&mut sink) {
+                if read == 0 { break; }
             }
-        } else if line.starts_with("[download]") {
-            if let Some(pct) = line
-                .split_whitespace()
-                .nth(1)
-                .and_then(|p| p.trim_end_matches('%').parse::<f64>().ok())
-            {
-                let _ = app.emit("youtube-import-progress", pct.clamp(0.0, 100.0));
+        });
+    }
+    // Stdout lines arrive over a bounded channel (backpressure instead
+    // of unbounded buffering) so the wait can enforce timeout/cancel
+    // instead of blocking forever on a silent child.
+    let (line_tx, line_rx) = mpsc::sync_channel::<String>(64);
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(stdout);
+        loop {
+            match next_bounded_line(&mut reader, MAX_LINE_BYTES) {
+                Ok(Some(line)) => { if line_tx.send(line).is_err() { break; } }
+                _ => break,
             }
         }
+    });
+
+    let deadline = Instant::now() + IMPORT_TIMEOUT;
+    let mut title = String::new();
+    let mut duration: Option<f64> = None;
+    let mut failure: Option<String> = None;
+    let mut last_size_check = Instant::now();
+    loop {
+        if state.cancelled.load(Ordering::SeqCst) {
+            failure = Some("Import cancelled.".into());
+            break;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            failure = Some("The download timed out after 15 minutes and was stopped.".into());
+            break;
+        }
+        if last_size_check.elapsed() >= Duration::from_secs(1) {
+            last_size_check = Instant::now();
+            if dir_size_bytes(&tmp) > MAX_TEMP_BYTES {
+                failure = Some("That audio is larger than 60 MB \u{2014} too large for My music.".into());
+                break;
+            }
+        }
+        match line_rx.recv_timeout(remaining.min(Duration::from_millis(500))) {
+            Ok(line) => {
+                if let Some(rest) = line.strip_prefix("before_dl:") {
+                    let (parsed_title, parsed_duration) = parse_before_dl(rest);
+                    title = parsed_title;
+                    duration = parsed_duration;
+                    if let Some(d) = duration {
+                        if d > MAX_DURATION_SECONDS {
+                            failure = Some("That video is longer than 3 hours \u{2014} too long to import as music.".into());
+                            break;
+                        }
+                    }
+                } else if line.starts_with("[download]") {
+                    if let Some(pct) = line.split_whitespace().nth(1)
+                        .and_then(|p| p.trim_end_matches('%').parse::<f64>().ok())
+                        .filter(|p| p.is_finite())
+                    {
+                        let _ = app.emit("youtube-import-progress", pct.clamp(0.0, 100.0));
+                    }
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    if let Some(message) = failure {
+        kill_child(&state);
+        return Err(message);
     }
 
-    let mut slot = state.child.lock().map_err(|_| "Import state unavailable.")?;
-    let mut child = slot.take().ok_or("Import was cancelled.")?;
-    let status = child.wait().map_err(|e| e.to_string())?;
-    drop(slot);
+    // Stdout closed; the child may still be finishing (or hung). Wait
+    // with the same deadline/cancel enforcement instead of a bare
+    // wait(), and without holding the child lock.
+    let mut child = match lock_child(&state).take() {
+        Some(child) => child,
+        None => return Err("Import cancelled.".into()),
+    };
+    let status = loop {
+        if state.cancelled.load(Ordering::SeqCst) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("Import cancelled.".into());
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("The download timed out after 15 minutes and was stopped.".into());
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => std::thread::sleep(Duration::from_millis(100)),
+            Err(e) => return Err(e.to_string()),
+        }
+    };
+    if state.cancelled.load(Ordering::SeqCst) {
+        return Err("Import cancelled.".into());
+    }
     if !status.success() {
-        let _ = std::fs::remove_dir_all(&tmp);
         return Err("The download failed. The video may be private, age-restricted, or unavailable in your region.".into());
     }
-    let file = std::fs::read_dir(&tmp)
+    let (file, extension, mime_type) =
+        find_downloaded_audio(&tmp).ok_or("No audio track was downloaded.")?;
+    if std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0) > MAX_BYTES {
+        return Err("That audio is larger than 60 MB \u{2014} too large for My music.".into());
+    }
+    // Bounded read as well as the metadata check: never pull more than
+    // the cap (+1 to detect overflow) into memory.
+    let mut bytes = Vec::new();
+    std::fs::File::open(&file)
         .map_err(|e| e.to_string())?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .find(|p| p.extension().map(|x| x == "m4a" || x == "webm" || x == "opus").unwrap_or(false))
-        .ok_or("No audio track was downloaded.")?;
-    let bytes = std::fs::read(&file).map_err(|e| e.to_string())?;
-    let _ = std::fs::remove_dir_all(&tmp);
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
     if bytes.len() as u64 > MAX_BYTES {
-        return Err("That audio is larger than 60 MB — too large for My music.".into());
+        return Err("That audio is larger than 60 MB \u{2014} too large for My music.".into());
+    }
+    if bytes.is_empty() {
+        return Err("No audio track was downloaded.".into());
     }
     if title.is_empty() {
         title = "YouTube audio".into();
     }
-    Ok(YoutubeAudio { title, duration_seconds: duration, base64: STANDARD.encode(bytes) })
+    Ok(YoutubeAudio {
+        title,
+        duration_seconds: duration,
+        extension: extension.into(),
+        mime_type: mime_type.into(),
+        base64: STANDARD.encode(bytes),
+    })
 }
 
 #[tauri::command]
-pub fn cancel_youtube_import(state: State<'_, YoutubeImportState>) -> Result<(), String> {
-    let mut slot = state.child.lock().map_err(|_| "Import state unavailable.")?;
-    if let Some(mut child) = slot.take() {
-        let _ = child.kill();
-        let _ = child.wait();
+pub fn cancel_youtube_import(
+    window: tauri::Window,
+    state: State<'_, YoutubeImportState>,
+) -> Result<(), String> {
+    if !crate::main_window_only(window.label()) {
+        return Err("Audio import is only available in the main window.".into());
+    }
+    // Only a running import can be cancelled; a stale cancel must not
+    // poison the next import.
+    if state.running.load(Ordering::SeqCst) {
+        state.cancelled.store(true, Ordering::SeqCst);
+        kill_child(&state);
     }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::canonical_watch_url;
+    use super::{
+        audio_format, canonical_watch_url, create_temp_dir, dir_size_bytes,
+        find_downloaded_audio, next_bounded_line, parse_before_dl, sidecar_candidates,
+        usable_sidecar, TempDirGuard,
+    };
+    use std::io::Cursor;
+    use std::path::Path;
 
     #[test]
     fn accepts_single_video_links() {
@@ -214,5 +579,110 @@ mod tests {
         assert!(canonical_watch_url("https://www.youtube.com/playlist?list=PL123").is_err());
         assert!(canonical_watch_url("https://evil.example/watch?v=dQw4w9WgXcQ").is_err());
         assert!(canonical_watch_url("http://www.youtube.com/watch?v=dQw4w9WgXcQ").is_err());
+    }
+
+    #[test]
+    fn format_labelling_matches_actual_container() {
+        assert_eq!(audio_format("m4a"), Some(("m4a", "audio/mp4")));
+        assert_eq!(audio_format("webm"), Some(("webm", "audio/webm")));
+        assert_eq!(audio_format("opus"), Some(("opus", "audio/opus")));
+        assert_eq!(audio_format("WEBM"), Some(("webm", "audio/webm")));
+        assert_eq!(audio_format("part"), None);
+        assert_eq!(audio_format("exe"), None);
+    }
+
+    #[test]
+    fn sidecar_candidates_match_external_bin_layout() {
+        // Packaged: beside the exe, triple suffix stripped by Tauri.
+        // Dev: the fetched triple-suffixed name under binaries/.
+        let candidates = sidecar_candidates(
+            Some(Path::new("/app")),
+            Some(Path::new("/res")),
+            Some(Path::new("/src-tauri")),
+        );
+        assert_eq!(candidates[0], Path::new("/app").join("yt-dlp.exe"));
+        assert_eq!(candidates[1], Path::new("/app").join("yt-dlp"));
+        assert!(candidates.contains(
+            &Path::new("/res").join("binaries").join("yt-dlp-x86_64-pc-windows-msvc.exe")
+        ));
+        assert!(candidates.contains(
+            &Path::new("/src-tauri").join("binaries").join("yt-dlp-x86_64-pc-windows-msvc.exe")
+        ));
+        // No duplicates, exe dir wins over dev fallbacks.
+        let mut deduped = candidates.clone();
+        deduped.sort();
+        deduped.dedup();
+        assert_eq!(deduped.len(), candidates.len());
+    }
+
+    #[test]
+    fn placeholder_sidecar_is_not_usable() {
+        let tmp = create_temp_dir().unwrap();
+        let _guard = TempDirGuard(tmp.clone());
+        let empty = tmp.join("yt-dlp.exe");
+        std::fs::write(&empty, b"").unwrap();
+        assert!(!usable_sidecar(&empty), "empty placeholder must be rejected");
+        assert!(!usable_sidecar(&tmp), "directory must be rejected");
+        assert!(!usable_sidecar(&tmp.join("missing.exe")));
+        let real = tmp.join("yt-dlp-real.exe");
+        std::fs::write(&real, b"MZ....").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        assert!(usable_sidecar(&real));
+    }
+
+    #[test]
+    fn before_dl_metadata_parsing() {
+        let (title, duration) = parse_before_dl("212.5\tSong\tWith Tabs");
+        assert_eq!(title, "Song With Tabs");
+        assert_eq!(duration, Some(212.5));
+        // Live/unknown duration and junk values never become NaN/negative.
+        assert_eq!(parse_before_dl("NA\tLive").1, None);
+        assert_eq!(parse_before_dl("nan\tX").1, None);
+        assert_eq!(parse_before_dl("inf\tX").1, None);
+        assert_eq!(parse_before_dl("-5\tX").1, None);
+        // Control characters stripped, title capped.
+        let (title, _) = parse_before_dl(&format!("10\tA\u{7}B{}", "x".repeat(500)));
+        assert!(!title.contains('\u{7}'));
+        assert_eq!(title.chars().count(), super::MAX_TITLE_CHARS);
+    }
+
+    #[test]
+    fn bounded_lines_truncate_and_resync() {
+        let data = format!("{}\nshort\r\nlast-no-newline", "a".repeat(100));
+        let mut reader = Cursor::new(data.into_bytes());
+        assert_eq!(next_bounded_line(&mut reader, 10).unwrap().unwrap(), "a".repeat(10));
+        assert_eq!(next_bounded_line(&mut reader, 10).unwrap().unwrap(), "short");
+        assert_eq!(next_bounded_line(&mut reader, 10).unwrap().unwrap(), "last-no-ne");
+        assert_eq!(next_bounded_line(&mut reader, 10).unwrap(), None);
+    }
+
+    #[test]
+    fn temp_dirs_are_unique_and_guarded() {
+        let a = create_temp_dir().unwrap();
+        let b = create_temp_dir().unwrap();
+        assert_ne!(a, b);
+        assert!(a.is_dir() && b.is_dir());
+        drop(TempDirGuard(a.clone()));
+        assert!(!a.exists());
+        drop(TempDirGuard(b.clone()));
+        assert!(!b.exists());
+    }
+
+    #[test]
+    fn downloaded_audio_pick_ignores_partials_and_empty() {
+        let tmp = create_temp_dir().unwrap();
+        let _guard = TempDirGuard(tmp.clone());
+        std::fs::write(tmp.join("audio.m4a.part"), b"partial-data").unwrap();
+        std::fs::write(tmp.join("audio.webm"), b"").unwrap();
+        assert!(find_downloaded_audio(&tmp).is_none());
+        std::fs::write(tmp.join("audio.m4a"), b"12345").unwrap();
+        let (file, ext, mime) = find_downloaded_audio(&tmp).unwrap();
+        assert_eq!(file, tmp.join("audio.m4a"));
+        assert_eq!((ext, mime), ("m4a", "audio/mp4"));
+        assert_eq!(dir_size_bytes(&tmp), 12 + 5);
     }
 }

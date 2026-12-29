@@ -27,7 +27,16 @@ export function isLightTheme(value) {
   return THEMES.find((t) => t.id === normalizeTheme(value)).mode === "light";
 }
 
-/** Top-bar toggle: flip to a light/dark counterpart. */
-export function toggledTheme(value) {
-  return isLightTheme(value) ? "deep-tide" : "paper";
+/**
+ * Top-bar toggle: flip to a light/dark counterpart. `remembered` is the
+ * theme the user last used on the other side (persisted by the app), so
+ * Vampire -> light -> back returns to Vampire instead of resetting to
+ * Deep Tide. A remembered theme on the same side (or unknown) is ignored.
+ */
+export function toggledTheme(value, remembered) {
+  const wantLight = !isLightTheme(value);
+  if (remembered && THEMES.some((t) => t.id === remembered) && isLightTheme(remembered) === wantLight) {
+    return remembered;
+  }
+  return wantLight ? "paper" : "deep-tide";
 }
