@@ -850,7 +850,7 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
     <>
       <div className="amb-section-head">
         <strong>Soundscapes</strong>
-        <span>Generated offline</span>
+        <span>Real recordings · offline</span>
       </div>
       <div className="amb-grid">
         {SOUNDSCAPES.map((profile) => {
@@ -952,8 +952,8 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
 
       {ambienceSectionOrder(tracks.length).map((section) => (
         section === "music"
-          ? <div key="music">{myMusicSection}</div>
-          : <div key="soundscapes">{soundscapesSection}</div>
+          ? <div key="music" className="amb-section amb-section-music">{myMusicSection}</div>
+          : <div key="soundscapes" className="amb-section amb-section-soundscapes">{soundscapesSection}</div>
       ))}
 
       {error && <div className="audio-error" role="status">{error}</div>}
@@ -1016,7 +1016,7 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
             <span>{formatTrackTime(displayDuration || null)}</span>
           </div>
         ) : (
-          <div className="amb-live-row">{soundscapePlaying ? "Generated live · seamless loop" : "Tap a soundscape or press play"}</div>
+          <div className="amb-live-row">{soundscapePlaying ? "Real recording · seamless loop" : "Tap a soundscape or press play"}</div>
         )}
         <label className="amb-volume-row">
           {volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}

@@ -67,9 +67,8 @@ test("avatar shows top-right in the top bar and clicking it opens Profile", () =
   assert.match(topActions, /settings\.profile_avatar\?<img src=\{settings\.profile_avatar\}/);
   // Fallback initial when no picture is set.
   assert.match(topActions, /firstName\(settings\.display_name\)/);
-  // Also on the profile hero, sidebar workspace, and dashboard banner.
+  // Also on the profile hero and dashboard banner (no sidebar card).
   assert.match(app, /profile-avatar">\{avatar\?<img/);
-  assert.match(app, /workspace-avatar">\{settings\.profile_avatar\?<img/);
   assert.match(app, /banner-avatar/);
   // Upload / change / remove controls exist on the profile page.
   assert.match(app, /Add picture/);
@@ -77,12 +76,33 @@ test("avatar shows top-right in the top bar and clicking it opens Profile", () =
   assert.match(app, /removeAvatar/);
 });
 
-test("sidebar workspace is a profile card that opens Profile, no dead dropdown", () => {
+test("no sidebar profile card; fresh install is neutral, no demo name", () => {
   const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
-  assert.match(app, /className=\{`workspace-switch profile-card/);
-  assert.match(app, /profile-card[^>]*onClick=\{openProfile\}/);
-  assert.ok(!app.includes('aria-label="Local workspace"'));
-  assert.match(app, /settings\.display_name\|\|"My workspace"/);
+  // The sidebar-top profile/workspace card was removed entirely; profile
+  // access is the top-right avatar button + Settings only.
+  assert.doesNotMatch(app, /workspace-switch|profile-card|workspace-avatar|workspace-copy/);
+  assert.match(app, /className="avatar-button"[^>]*onClick=\{openProfile\}/);
+  // Fresh install: default display name is empty (neutral greeting/avatar
+  // initial), never a seeded demo name.
+  assert.match(app, /const defaultSettings: Settings = \{[^}]*display_name: ""/);
+  assert.doesNotMatch(app, /\bAlex\b/);
+  const db = readFileSync(new URL("../src/lib/db.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(db, /\bAlex\b/);
+  // Demo/sample data must not set a display name either.
+  const demo = db.slice(db.indexOf("createDemoData"));
+  assert.doesNotMatch(demo.slice(0, demo.indexOf("getStudyRhythmData")), /display_name/);
+  // Initial migration seeds no display_name row at all.
+  const migration = readFileSync(
+    new URL("../src-tauri/migrations/001_initial.sql", import.meta.url), "utf8");
+  assert.doesNotMatch(migration, /display_name/);
+  assert.doesNotMatch(migration, /\bAlex\b/);
+  // Neutral profile fallback copy in Settings for an unnamed user.
+  assert.match(app, /"Your personal workspace"/);
+  assert.match(app, /placeholder="e\.g\. Your name"/);
+  assert.doesNotMatch(app, /e\.g\. Mohamed/);
+  // Dead card CSS is gone too.
+  const css = readFileSync(new URL("../src/styles/app.css", import.meta.url), "utf8");
+  assert.doesNotMatch(css, /workspace-switch|profile-card|workspace-avatar|workspace-copy/);
 });
 
 test("profile lives in Settings, no sidebar Profile nav", () => {
