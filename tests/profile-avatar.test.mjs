@@ -67,8 +67,8 @@ test("avatar shows top-right in the top bar and clicking it opens Profile", () =
   assert.match(topActions, /settings\.profile_avatar\?<img src=\{settings\.profile_avatar\}/);
   // Fallback initial when no picture is set.
   assert.match(topActions, /firstName\(settings\.display_name\)/);
-  // Also on the profile hero and dashboard banner (no sidebar card).
-  assert.match(app, /profile-avatar">\{avatar\?<img/);
+  // Also in the Settings picture row and dashboard banner (no sidebar card, no hero).
+  assert.match(app, /profile-avatar-preview">\{avatar\?<img/);
   assert.match(app, /banner-avatar/);
   // Upload / change / remove controls exist on the profile page.
   assert.match(app, /Add picture/);
@@ -97,7 +97,7 @@ test("no sidebar profile card; fresh install is neutral, no demo name", () => {
   assert.doesNotMatch(migration, /display_name/);
   assert.doesNotMatch(migration, /\bAlex\b/);
   // Neutral profile fallback copy in Settings for an unnamed user.
-  assert.match(app, /"Your personal workspace"/);
+  assert.doesNotMatch(app, /profile-hero|Your name and picture/);
   assert.match(app, /placeholder="e\.g\. Your name"/);
   assert.doesNotMatch(app, /e\.g\. Mohamed/);
   // Dead card CSS is gone too.
@@ -110,7 +110,8 @@ test("profile lives in Settings, no sidebar Profile nav", () => {
   assert.doesNotMatch(app, /Profile & connections/);
   assert.doesNotMatch(app, /setPage\("profile"\)/);
   assert.match(app, /id="settings-profile"/);
-  assert.match(app, /<ProfileSection connectivity=/);
+  assert.match(app, /<ProfileSection displayName=/);
+  assert.doesNotMatch(app, /YouTube Music|Google Calendar|Local workspace|AboutSettings/);
   assert.match(app, /const openProfile=\(\)=>\{setSettingsFocusProfile\(true\);setMoreOpen\(false\);setPage\("settings"\);\}/);
   assert.match(app, /getElementById\("settings-profile"\)\?\.scrollIntoView/);
 });
