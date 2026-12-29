@@ -1,0 +1,28 @@
+# In-app auto-update setup (one-time, Mohamed)
+
+The app already contains the Tauri updater: on launch it checks
+`https://github.com/Msrfr4/StudyFlow/releases/latest/download/latest.json`
+(at most once a day), prompts "Update available — Update now?", downloads
+the signed NSIS installer, installs passively, and relaunches. Settings ->
+Updates has a manual check + Update now. Skipping a version on launch
+suppresses that version's launch prompt.
+
+## What Mohamed must do once
+
+1. Keep the updater private key safe. It was generated for this setup and
+   delivered as a file (studyflow-updater.key). NEVER commit it. If it is
+   lost, in-app updates stop working for already-installed copies.
+2. In GitHub repo Settings -> Secrets and variables -> Actions, add:
+   - `TAURI_SIGNING_PRIVATE_KEY` = the full contents of studyflow-updater.key
+   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` = (empty — key has no password)
+3. In `.github/workflows/windows-release.yml` build step, pass those env vars
+   and publish `latest.json` + the `.sig` file with each release. Easiest:
+   switch the release job to `tauri-apps/tauri-action@v0` with
+   `includeUpdaterJson: true`, env TAURI_SIGNING_PRIVATE_KEY(_PASSWORD),
+   tagName `v__VERSION__`. (Workflow files cannot be edited by Luna's
+   GitHub App — no workflows permission.)
+4. Bump version in package.json + src-tauri/tauri.conf.json + Cargo.toml,
+   tag the release. The next launch of older copies offers the update.
+
+Until a signed release with latest.json exists, the launch check fails
+silently and the manual check reports no in-app update.
