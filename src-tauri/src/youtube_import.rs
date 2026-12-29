@@ -26,7 +26,14 @@ use tauri::{AppHandle, Emitter, Manager, State};
 pub struct YoutubeImportState {
     child: Mutex<Option<Child>>,
     running: AtomicBool,
-    cancelled: AtomicBool,
+    /// Generation of the currently admitted import (0 = none).
+    active_generation: AtomicU64,
+    /// Generation the user cancelled (0 = none). Cancellation is owned
+    /// by generation: a rejected second import can never clear the
+    /// first import's cancellation, and a stale cancel can never poison
+    /// a later import.
+    cancelled_generation: AtomicU64,
+    next_generation: AtomicU64,
 }
 
 impl Default for YoutubeImportState {
@@ -34,15 +41,58 @@ impl Default for YoutubeImportState {
         Self {
             child: Mutex::new(None),
             running: AtomicBool::new(false),
-            cancelled: AtomicBool::new(false),
+            active_generation: AtomicU64::new(0),
+            cancelled_generation: AtomicU64::new(0),
+            next_generation: AtomicU64::new(0),
         }
     }
 }
 
 /// Clears the concurrency flag on drop, including error paths.
-struct RunningGuard<'a>(&'a AtomicBool);
+struct RunningGuard<'a> {
+    running: &'a AtomicBool,
+    active_generation: &'a AtomicU64,
+    generation: u64,
+}
 impl Drop for RunningGuard<'_> {
-    fn drop(&mut self) { self.0.store(false, Ordering::SeqCst); }
+    fn drop(&mut self) {
+        // Only clear if we still own the slot.
+        let _ = self.active_generation.compare_exchange(
+            self.generation, 0, Ordering::SeqCst, Ordering::SeqCst);
+        self.running.store(false, Ordering::SeqCst);
+    }
+}
+
+impl YoutubeImportState {
+    /// Admit one import, returning its generation token. A rejected
+    /// second import touches no shared cancellation state.
+    fn admit(&self) -> Result<u64, String> {
+        if self.running.swap(true, Ordering::SeqCst) {
+            return Err("Another audio import is already running. Wait for it to finish or cancel it first.".into());
+        }
+        let generation = self.next_generation.fetch_add(1, Ordering::SeqCst) + 1;
+        self.active_generation.store(generation, Ordering::SeqCst);
+        Ok(generation)
+    }
+    fn is_cancelled(&self, generation: u64) -> bool {
+        generation != 0 && self.cancelled_generation.load(Ordering::SeqCst) == generation
+    }
+    /// Cancel the currently admitted import, if any. Returns true if a
+    /// running import was marked cancelled.
+    fn request_cancel(&self) -> bool {
+        if !self.running.load(Ordering::SeqCst) { return false; }
+        let generation = self.active_generation.load(Ordering::SeqCst);
+        if generation == 0 { return false; }
+        self.cancelled_generation.store(generation, Ordering::SeqCst);
+        true
+    }
+}
+
+/// Kill and reap a child on every failure path: dropping a Child handle
+/// does not terminate the process.
+fn kill_and_reap(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// Removes the temp download dir on every exit path.
@@ -339,15 +389,17 @@ pub async fn import_youtube_audio(
     if !crate::main_window_only(window.label()) {
         return Err("Audio import is only available in the main window.".into());
     }
-    // One import at a time: a second call must not share/kill the first
-    // call's child or temp dir. Reset the cancel flag BEFORE claiming
-    // the slot (cancel only sets it while an import is running), so a
-    // cancel aimed at this import can never be overwritten by the reset.
-    state.cancelled.store(false, Ordering::SeqCst);
-    if state.running.swap(true, Ordering::SeqCst) {
-        return Err("Another audio import is already running. Wait for it to finish or cancel it first.".into());
+    // One import at a time, owned by a generation token: a rejected
+    // second call must not reset the first import's cancellation.
+    let generation = state.admit()?;
+    let _running = RunningGuard {
+        running: &state.running,
+        active_generation: &state.active_generation,
+        generation,
+    };
+    if state.is_cancelled(generation) {
+        return Err("Import cancelled.".into());
     }
-    let _running = RunningGuard(&state.running);
     let watch = canonical_watch_url(&url)?;
     let ytdlp = ytdlp_path(&app)?;
     let tmp = create_temp_dir()?;
@@ -388,6 +440,9 @@ pub async fn import_youtube_audio(
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
+    if state.is_cancelled(generation) {
+        return Err("Import cancelled.".into());
+    }
     let mut child = cmd.spawn().map_err(|e| format!("Could not start the downloader: {e}"))?;
     let stdout = match child.stdout.take() {
         Some(stdout) => stdout,
@@ -399,6 +454,10 @@ pub async fn import_youtube_audio(
     };
     let stderr = child.stderr.take();
     *lock_child(&state) = Some(child);
+    if state.is_cancelled(generation) {
+        kill_child(&state);
+        return Err("Import cancelled.".into());
+    }
     // Drain stderr continuously so the child can never block on a full
     // stderr pipe while we read stdout. Content is discarded: error
     // reporting stays generic rather than echoing URLs/paths back.
@@ -430,7 +489,7 @@ pub async fn import_youtube_audio(
     let mut failure: Option<String> = None;
     let mut last_size_check = Instant::now();
     loop {
-        if state.cancelled.load(Ordering::SeqCst) {
+        if state.is_cancelled(generation) {
             failure = Some("Import cancelled.".into());
             break;
         }
@@ -484,7 +543,7 @@ pub async fn import_youtube_audio(
         None => return Err("Import cancelled.".into()),
     };
     let status = loop {
-        if state.cancelled.load(Ordering::SeqCst) {
+        if state.is_cancelled(generation) {
             let _ = child.kill();
             let _ = child.wait();
             return Err("Import cancelled.".into());
@@ -497,10 +556,13 @@ pub async fn import_youtube_audio(
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) => std::thread::sleep(Duration::from_millis(100)),
-            Err(e) => return Err(e.to_string()),
+            Err(e) => {
+                kill_and_reap(&mut child);
+                return Err(e.to_string());
+            }
         }
     };
-    if state.cancelled.load(Ordering::SeqCst) {
+    if state.is_cancelled(generation) {
         return Err("Import cancelled.".into());
     }
     if !status.success() {
@@ -545,10 +607,9 @@ pub fn cancel_youtube_import(
     if !crate::main_window_only(window.label()) {
         return Err("Audio import is only available in the main window.".into());
     }
-    // Only a running import can be cancelled; a stale cancel must not
-    // poison the next import.
-    if state.running.load(Ordering::SeqCst) {
-        state.cancelled.store(true, Ordering::SeqCst);
+    // Only the currently admitted generation can be cancelled; a stale
+    // cancel must not poison the next import.
+    if state.request_cancel() {
         kill_child(&state);
     }
     Ok(())
@@ -559,7 +620,7 @@ mod tests {
     use super::{
         audio_format, canonical_watch_url, create_temp_dir, dir_size_bytes,
         find_downloaded_audio, next_bounded_line, parse_before_dl, sidecar_candidates,
-        usable_sidecar, TempDirGuard,
+        usable_sidecar, TempDirGuard, YoutubeImportState,
     };
     use std::io::Cursor;
     use std::path::Path;
@@ -579,6 +640,24 @@ mod tests {
         assert!(canonical_watch_url("https://www.youtube.com/playlist?list=PL123").is_err());
         assert!(canonical_watch_url("https://evil.example/watch?v=dQw4w9WgXcQ").is_err());
         assert!(canonical_watch_url("http://www.youtube.com/watch?v=dQw4w9WgXcQ").is_err());
+    }
+
+    #[test]
+    fn rejected_second_import_keeps_first_cancellation() {
+        // Regression: cancel before spawn, then a second import arrives
+        // and is rejected — it must not clear the first cancellation.
+        let state = YoutubeImportState::default();
+        let first = state.admit().unwrap();
+        assert!(state.request_cancel());
+        assert!(state.is_cancelled(first));
+        assert!(state.admit().is_err(), "second import rejected while first runs");
+        assert!(state.is_cancelled(first), "rejected import must not reset cancellation");
+        // After the first import finishes, a new generation is not
+        // poisoned by the old cancellation.
+        state.running.store(false, super::Ordering::SeqCst);
+        let second = state.admit().unwrap();
+        assert_ne!(first, second);
+        assert!(!state.is_cancelled(second));
     }
 
     #[test]
