@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Backup reliability (multi-AI review consensus)
+
+- Backup export now uses the native save dialog and a real filesystem write (`tauri-plugin-dialog` + `tauri-plugin-fs`, main window only) instead of a Blob/anchor download, which Android WebViews can ignore silently. Success is shown only after the write resolves; cancelling the dialog is silent; failures say no file was written.
+- Automatic rotating backups: once per day after startup, and a snapshot of the current workspace before every restore, written atomically by a new Rust command into `backups/` under the app data folder, newest seven kept, corrupt payloads rejected before they can evict good backups. These protect against bad restores and bugs only — uninstall deletes them, so manual export outside the app is still the real safety copy.
+- `package-lock.json` committed; both GitHub workflows now install with `npm ci`.
+
 ## 0.5.0 — 2026-12-26
 
 First public release: Windows NSIS installer and Android APK on GitHub Releases, MIT license, mobile-first Android UI, spotlight tour, background notification controls, Gemini AI chat/translator, statistics insights, and repo branding. The PR #24 entries below shipped in this release.

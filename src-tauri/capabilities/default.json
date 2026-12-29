@@ -11,6 +11,8 @@
     "core:window:allow-close",
     "core:event:allow-listen",
     "sql:default",
-    "sql:allow-execute"
+    "sql:allow-execute",
+    "dialog:allow-save",
+    "fs:allow-write-text-file"
   ]
 }

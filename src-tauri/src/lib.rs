@@ -610,6 +610,59 @@ fn close_mini_window(app: AppHandle, window: tauri::WebviewWindow, label: String
     Ok(())
 }
 
+
+// Automatic rotating backups: the frontend sends the exported workspace
+// JSON; Rust writes it atomically (temp file + rename) into backups/
+// under the app data folder and keeps the newest seven. These protect
+// against bad restores and bugs only — uninstall deletes them, so they
+// never replace a manual export outside the app.
+const AUTO_BACKUP_KEEP: usize = 7;
+
+fn write_auto_backup_in(dir: &std::path::Path, backup_json: &str, stamp: &str) -> Result<String, String> {
+    // Validate before touching disk: a corrupt payload must never evict
+    // a good backup through rotation.
+    let parsed: Value = serde_json::from_str(backup_json)
+        .map_err(|e| format!("Automatic backup was not valid JSON: {e}"))?;
+    if parsed.get("application").and_then(Value::as_str) != Some("StudyFlow") {
+        return Err("Automatic backup payload is not a StudyFlow workspace.".into());
+    }
+    fs::create_dir_all(dir).map_err(|e| format!("Could not create the backups folder: {e}"))?;
+    let file_name = format!("StudyFlow-auto-backup-{stamp}.json");
+    let target = dir.join(&file_name);
+    let temp = dir.join(format!(".{file_name}.tmp"));
+    fs::write(&temp, backup_json).map_err(|e| format!("Could not write the automatic backup: {e}"))?;
+    fs::rename(&temp, &target).map_err(|e| {
+        let _ = fs::remove_file(&temp);
+        format!("Could not finish the automatic backup: {e}")
+    })?;
+    // Rotate: newest first by file name (the stamp sorts chronologically).
+    let mut backups: Vec<String> = fs::read_dir(dir)
+        .map_err(|e| format!("Could not list automatic backups: {e}"))?
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with("StudyFlow-auto-backup-") && name.ends_with(".json"))
+        .collect();
+    backups.sort();
+    backups.reverse();
+    for stale in backups.iter().skip(AUTO_BACKUP_KEEP) {
+        let _ = fs::remove_file(dir.join(stale));
+    }
+    Ok(target.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn write_auto_backup(app: AppHandle, window: tauri::WebviewWindow, backup_json: String) -> Result<String, String> {
+    require_main(&window)?;
+    let dir = app.path().app_data_dir()
+        .map_err(|e| format!("Could not find the app data folder: {e}"))?
+        .join("backups");
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs().to_string())
+        .unwrap_or_else(|_| "0".into());
+    write_auto_backup_in(&dir, &backup_json, &stamp)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let migrations = vec![
@@ -645,7 +698,9 @@ pub fn run() {
                 .add_migrations("sqlite:studyflow.db", migrations)
                 .build(),
         )
-        .plugin(tauri_plugin_opener::init());
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init());
     // Android only: foreground service owning the focus-timer + media
     // shade notifications (background Pause/Resume/Finish/Cancel and
     // media controls). The plugin is not linked on desktop, and no
@@ -695,6 +750,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             restore_backup,
+            write_auto_backup,
             apply_generated_plan,
             save_focus_session,
             connections::open_external_url,
@@ -1166,5 +1222,35 @@ mod tests {
         assert_eq!(row[1], ("name", SqlValue::Text("Math".into())));
         assert_eq!(row[2], ("archived", SqlValue::Integer(1)));
         assert_eq!(row[3], ("description", SqlValue::Null));
+    }
+
+    #[test]
+    fn auto_backup_writes_atomically_and_rotates_to_seven() {
+        let dir = std::env::temp_dir().join(format!("studyflow-auto-backup-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let payload = r#"{"application":"StudyFlow","formatVersion":1,"tables":{}}"#;
+        for i in 0..9 {
+            write_auto_backup_in(&dir, payload, &format!("{:010}", 1_700_000_000 + i)).unwrap();
+        }
+        let mut names: Vec<String> = fs::read_dir(&dir).unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        assert_eq!(names.len(), AUTO_BACKUP_KEEP, "rotation keeps the newest seven: {names:?}");
+        assert!(names[0].contains("1700000002"), "oldest two rotated out: {names:?}");
+        assert!(!names.iter().any(|n| n.ends_with(".tmp")), "no temp file left behind");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn auto_backup_rejects_corrupt_payload_without_evicting_good_ones() {
+        let dir = std::env::temp_dir().join(format!("studyflow-auto-backup-bad-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let payload = r#"{"application":"StudyFlow","formatVersion":1,"tables":{}}"#;
+        write_auto_backup_in(&dir, payload, "1700000000").unwrap();
+        assert!(write_auto_backup_in(&dir, "not json", "1700000001").is_err());
+        assert!(write_auto_backup_in(&dir, r#"{"application":"Other"}"#, "1700000002").is_err());
+        let count = fs::read_dir(&dir).unwrap().count();
+        assert_eq!(count, 1, "the good backup survives corrupt attempts");
+        let _ = fs::remove_dir_all(&dir);
     }
 }
