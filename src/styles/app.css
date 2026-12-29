@@ -1350,3 +1350,5 @@ img.focus-minimal-mark{object-fit:cover;background:none;padding:0}
 .theme-card-body p{margin:0;font-size:11px;line-height:1.5;color:var(--muted);flex:1}
 .theme-mode{font-size:9px;letter-spacing:1px;text-transform:uppercase;color:var(--subtle);font-weight:700}
 .theme-apply{align-self:flex-start;margin-top:7px}
+
+.settings-profile-block{display:flex;flex-direction:column;gap:13px;scroll-margin-top:16px}

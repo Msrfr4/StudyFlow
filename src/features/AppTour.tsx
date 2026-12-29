@@ -118,7 +118,7 @@ const STEP_COPY: Record<string, TourStepCopy> = {
     icon: MoreHorizontal,
     eyebrow: "More",
     title: "Everything else lives here",
-    body: "More holds Calendar, Exams & deadlines, Statistics, Subjects, Profile & connections, Settings — and App tour, so you can replay this walkthrough any time.",
+    body: "More holds Calendar, Exams & deadlines, Statistics, Subjects, Settings (your profile lives there) — and App tour, so you can replay this walkthrough any time.",
     hint: "On desktop these live in the sidebar instead.",
   },
   "settings-replay": {

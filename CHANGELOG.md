@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Profile moves into Settings
+
+- The sidebar "Profile & connections" page is gone. Profile (name,
+  picture, connections) now lives at the top of Settings, reachable from
+  Settings itself, the top-right avatar, or the sidebar profile card —
+  the avatar and card open Settings scrolled to the Profile section.
+
 ### Profile picture
 
 - Add a profile picture on the Profile page (PNG/JPG/WebP from this PC).

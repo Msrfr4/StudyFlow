@@ -63,7 +63,7 @@ test("avatar shows top-right in the top bar and clicking it opens Profile", () =
   const topActions = app.slice(app.indexOf('className="top-actions"'), app.indexOf("</header>"));
   // Avatar button is the last control in the top bar (top-right).
   assert.ok(topActions.indexOf("avatar-button") > topActions.indexOf("Toggle theme"));
-  assert.match(topActions, /className="avatar-button"[^>]*onClick=\{\(\)=>setPage\("profile"\)\}/);
+  assert.match(topActions, /className="avatar-button"[^>]*onClick=\{openProfile\}/);
   assert.match(topActions, /settings\.profile_avatar\?<img src=\{settings\.profile_avatar\}/);
   // Fallback initial when no picture is set.
   assert.match(topActions, /firstName\(settings\.display_name\)/);
@@ -80,7 +80,17 @@ test("avatar shows top-right in the top bar and clicking it opens Profile", () =
 test("sidebar workspace is a profile card that opens Profile, no dead dropdown", () => {
   const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
   assert.match(app, /className=\{`workspace-switch profile-card/);
-  assert.match(app, /profile-card[^>]*onClick=\{\(\)=>setPage\("profile"\)\}/);
+  assert.match(app, /profile-card[^>]*onClick=\{openProfile\}/);
   assert.ok(!app.includes('aria-label="Local workspace"'));
   assert.match(app, /settings\.display_name\|\|"My workspace"/);
+});
+
+test("profile lives in Settings, no sidebar Profile nav", () => {
+  const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(app, /Profile & connections/);
+  assert.doesNotMatch(app, /setPage\("profile"\)/);
+  assert.match(app, /id="settings-profile"/);
+  assert.match(app, /<ProfileSection connectivity=/);
+  assert.match(app, /const openProfile=\(\)=>\{setSettingsFocusProfile\(true\);setMoreOpen\(false\);setPage\("settings"\);\}/);
+  assert.match(app, /getElementById\("settings-profile"\)\?\.scrollIntoView/);
 });
