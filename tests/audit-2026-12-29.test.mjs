@@ -79,7 +79,7 @@ test("youtube format labelling follows the actual container", () => {
   assert.equal(safeAudioFileName("Song: Live", "webm"), "Song Live.webm");
   assert.equal(safeAudioFileName("Song", "bogus"), "Song.m4a");
   const rust = read("src-tauri/src/youtube_import.rs");
-  for (const needle of ["--ignore-config", "IMPORT_TIMEOUT", "TempDirGuard", "running.swap", "main_window_only(window.label())"]) {
+  for (const needle of ["--ignore-config", "IMPORT_TIMEOUT", "TempDirGuard", "active_generation.compare_exchange", "main_window_only(window.label())"]) {
     assert.ok(rust.includes(needle), `youtube_import missing ${needle}`);
   }
 });
