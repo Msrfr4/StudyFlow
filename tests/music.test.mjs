@@ -5,7 +5,9 @@ import {
   createTrackPlayer,
   formatBytes,
   formatTrackTime,
+  DEFAULT_LOOP_MODE,
   nextLoopMode,
+  normalizeLoopMode,
   nextTrackIndex,
   prevTrackIndex,
   stripExtension,
@@ -68,10 +70,18 @@ test("next/prev track index honour loop modes and manual vs auto advance", () =>
   assert.equal(prevTrackIndex(0, 0, "all"), -1);
 });
 
-test("loop mode cycles off -> all -> one and total bytes sums the library", () => {
-  assert.equal(nextLoopMode("off"), "all");
+test("loop-all is the default and the mode cycles all -> one -> off", () => {
+  assert.equal(DEFAULT_LOOP_MODE, "all");
+  assert.equal(normalizeLoopMode(null), "all"); // never chosen: queue repeats
+  assert.equal(normalizeLoopMode("bogus"), "all");
+  assert.equal(normalizeLoopMode("off"), "off"); // explicit choice respected
+  assert.equal(normalizeLoopMode("one"), "one");
   assert.equal(nextLoopMode("all"), "one");
   assert.equal(nextLoopMode("one"), "off");
+  assert.equal(nextLoopMode("off"), "all");
+  // Queue end with the default mode restarts from the first track.
+  assert.equal(nextTrackIndex(2, 3, DEFAULT_LOOP_MODE, true), 0);
+  assert.equal(nextTrackIndex(0, 1, DEFAULT_LOOP_MODE, true), 0);
   assert.equal(totalTrackBytes([{ size: 100 }, { size: 250 }, {}]), 350);
   assert.equal(totalTrackBytes(null), 0);
 });

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ElementType } from "react";
 import {
   ArrowLeft, ArrowRight, BarChart3, CalendarDays, CheckCircle2,
-  Languages, ListChecks, MessageSquare, MoreHorizontal, Music,
+  Languages, ListChecks, MoreHorizontal, Music,
   SlidersHorizontal, Sparkles, Target, Timer, Zap,
 } from "lucide-react";
 import {
@@ -87,8 +87,8 @@ const STEP_COPY: Record<string, TourStepCopy> = {
     accent: "violet",
     eyebrow: "Focus room",
     title: "Translate without leaving focus",
-    body: "The AI translator flips study notes between English and Arabic (and more) right here, so a hard paragraph never breaks your session.",
-    hint: "It uses your Gemini API key from Settings — see the AI chat step.",
+    body: "The translator flips study notes between English and Arabic (and more) right here, so a hard paragraph never breaks your session.",
+    hint: "English ↔ Arabic works offline; other languages use the internet or a downloaded offline pack.",
   },
   "focus-ambience": {
     icon: Music,
@@ -98,13 +98,13 @@ const STEP_COPY: Record<string, TourStepCopy> = {
     body: "Play generated soundscapes like rain, or your own songs from My music. Only one source plays at a time and no streaming is needed.",
     hint: "Add your songs in Settings → My music.",
   },
-  "ai-chat": {
-    icon: MessageSquare,
+  translator: {
+    icon: Languages,
     accent: "violet",
-    eyebrow: "AI chat",
-    title: "Help when you get stuck",
-    body: "Ask for explanations, worked examples, quizzes, or summaries — in Arabic or English. Type below and send.",
-    hint: "AI needs your Gemini API key: add it in Settings → Gemini AI. The key is kept in memory for this session only, so you re-enter it after restarting the app.",
+    eyebrow: "Translator",
+    title: "Translate anything, offline too",
+    body: "Type or paste text and it translates as you go, with language detection, listening, favorites, and saved words.",
+    hint: "English ↔ Arabic is built in for offline use; download packs for other languages on this page.",
   },
   statistics: {
     icon: BarChart3,
@@ -118,14 +118,14 @@ const STEP_COPY: Record<string, TourStepCopy> = {
     icon: MoreHorizontal,
     eyebrow: "More",
     title: "Everything else lives here",
-    body: "More holds Calendar, Exams & deadlines, Statistics, Subjects, Profile & connections, Settings — and App tour, so you can replay this walkthrough any time.",
+    body: "More holds Calendar, Exams & deadlines, Statistics, Subjects, Settings (your profile lives there) — and App tour, so you can replay this walkthrough any time.",
     hint: "On desktop these live in the sidebar instead.",
   },
   "settings-replay": {
     icon: SlidersHorizontal,
     eyebrow: "Settings",
     title: "Make StudyFlow yours",
-    body: "Settings holds your study preferences, available hours, theme, Gemini API key, My music, and workspace backup. Your data stays on this device.",
+    body: "Settings holds your study preferences, available hours, theme, My music, and workspace backup. Your data stays on this device.",
     hint: "Replay this tour any time from More → App tour, or right here.",
   },
 };

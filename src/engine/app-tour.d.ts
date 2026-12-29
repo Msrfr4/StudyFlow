@@ -6,7 +6,7 @@ export type TourPage =
   | "planner"
   | "tasks"
   | "focus"
-  | "ai"
+  | "translator"
   | "statistics"
   | "settings";
 

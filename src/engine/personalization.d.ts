@@ -1,0 +1,11 @@
+export function normalizeDisplayName(value: unknown): string;
+export function firstName(value: unknown): string;
+export function isRtlName(value: unknown): boolean;
+export function greetingLine(name: string, hour?: number, seed?: string): string;
+export function dashboardBannerLine(name: string, seed?: string): string;
+export function goalLine(name: string, reached: boolean, seed?: string): string;
+export function emptyTasksLine(name: string): string;
+export function plannerLine(name: string): string;
+export function planReadyLine(name: string, mode?: "day" | "week"): string;
+export function focusLine(name: string, state: "idle" | "running" | "paused" | "complete", seed?: string): string;
+export function sessionCompleteNotification(name: string, minutes: number): string;

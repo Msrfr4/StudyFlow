@@ -1,0 +1,244 @@
+import { useState } from "react";
+import { Download, ExternalLink, Lock, RefreshCw, ShieldCheck } from "lucide-react";
+import { openExternalUrl } from "../lib/integrations";
+import { CURRENT_APP_VERSION, checkForUpdates } from "../lib/update-check";
+import type { UpdateCheckResult } from "../lib/update-check";
+
+// Settings -> Backup + Updates.
+//
+// Backups: plain JSON export/import works exactly as before. The optional
+// encrypted export wraps that same backup in an AES-256-GCM envelope whose
+// key is derived from the user's password with Argon2id in Rust; importing
+// an encrypted file needs the password typed here first. The password is
+// held only in this component's state, cleared after every attempt, and
+// never persisted anywhere.
+//
+// Updates: a manual check against GitHub Releases. Nothing downloads or
+// installs automatically — an available update only offers a button that
+// opens the release page in the user's browser.
+
+const MIN_PASSWORD_LENGTH = 8;
+
+export function BackupSettings({
+  onExport,
+  onExportEncrypted,
+  onImport,
+}: {
+  onExport: () => void;
+  onExportEncrypted: (password: string) => Promise<void>;
+  onImport: (file: File, password: string) => Promise<void>;
+}) {
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [busy, setBusy] = useState<"export" | "import" | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const passwordReady = password.length >= MIN_PASSWORD_LENGTH;
+  const passwordsMatch = password === confirmPassword;
+
+  async function handleExportEncrypted() {
+    if (!passwordReady || !passwordsMatch || busy) return;
+    setBusy("export");
+    setMessage(null);
+    try {
+      await onExportEncrypted(password);
+      setMessage(
+        "Encrypted backup exported. Store the password somewhere safe — without it, this backup cannot be restored, and there is no recovery.",
+      );
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      setPassword("");
+      setConfirmPassword("");
+      setBusy(null);
+    }
+  }
+
+  async function handleImport(file: File) {
+    if (busy) return;
+    setBusy("import");
+    setMessage(null);
+    try {
+      await onImport(file, password);
+    } finally {
+      setPassword("");
+      setConfirmPassword("");
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section className="panel settings-section">
+      <div className="settings-section-head">
+        <div className="settings-icon"><Download size={18} /></div>
+        <div>
+          <h2>Backup</h2>
+          <p>Your records are stored locally in SQLite on this device.</p>
+        </div>
+      </div>
+      <div className="settings-row">
+        <div>
+          <strong>Back up your workspace</strong>
+          <span>Export subjects, tasks, exams, sessions, and preferences to a portable JSON file.</span>
+        </div>
+        <button className="button secondary small" onClick={onExport}>
+          <Download size={14} /> Export backup
+        </button>
+      </div>
+      <div className="settings-row">
+        <div>
+          <strong>Backup password</strong>
+          <span>
+            For encrypted backups only (at least {MIN_PASSWORD_LENGTH} characters). The same
+            password decrypts the file on import. It is never stored — if you forget it, the
+            encrypted backup cannot be restored.
+          </span>
+        </div>
+        <div>
+          <input
+            type="password"
+            aria-label="Backup password"
+            autoComplete="new-password"
+            placeholder="Backup password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />{" "}
+          <input
+            type="password"
+            aria-label="Confirm backup password"
+            autoComplete="new-password"
+            placeholder="Confirm password"
+            value={confirmPassword}
+            onChange={(event) => setConfirmPassword(event.target.value)}
+          />
+        </div>
+      </div>
+      <div className="settings-row">
+        <div>
+          <strong>Encrypted backup</strong>
+          <span>
+            Export the same workspace encrypted with AES-256-GCM; the key is derived from your
+            password with Argon2id. Safe to store in cloud drives or send to yourself.
+            {password && !passwordReady && ` Password needs at least ${MIN_PASSWORD_LENGTH} characters.`}
+            {passwordReady && confirmPassword && !passwordsMatch && " The two passwords do not match."}
+          </span>
+        </div>
+        <button
+          className="button secondary small"
+          disabled={!passwordReady || !passwordsMatch || busy !== null}
+          onClick={() => void handleExportEncrypted()}
+        >
+          <Lock size={14} /> {busy === "export" ? "Encrypting…" : "Export encrypted"}
+        </button>
+      </div>
+      <div className="settings-row">
+        <div>
+          <strong>Restore a backup</strong>
+          <span>
+            Restore a previous StudyFlow backup — plain or encrypted. For an encrypted file,
+            type its password above first, then choose the file. This replaces the current workspace.
+          </span>
+        </div>
+        <label className="button secondary small">
+          {busy === "import" ? "Restoring…" : "Import backup"}
+          <input
+            type="file"
+            accept="application/json,.json"
+            hidden
+            disabled={busy !== null}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) void handleImport(file);
+              event.currentTarget.value = "";
+            }}
+          />
+        </label>
+      </div>
+      {message && <div className="privacy-note" role="status">{message}</div>}
+      <div className="privacy-note">
+        <ShieldCheck size={14} /> No account is required. Core planning and focus features work offline.
+      </div>
+    </section>
+  );
+}
+
+export function UpdatesSettings() {
+  const [checking, setChecking] = useState(false);
+  const [result, setResult] = useState<Exclude<UpdateCheckResult, { status: "invalid" }> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleCheck() {
+    if (checking) return;
+    setChecking(true);
+    setError(null);
+    try {
+      setResult(await checkForUpdates());
+    } catch (checkError) {
+      setResult(null);
+      setError(checkError instanceof Error ? checkError.message : String(checkError));
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  async function handleOpenRelease() {
+    if (!result) return;
+    setError(null);
+    try {
+      await openExternalUrl(result.releaseUrl);
+    } catch (openError) {
+      setError(openError instanceof Error ? openError.message : String(openError));
+    }
+  }
+
+  return (
+    <section className="panel settings-section">
+      <div className="settings-section-head">
+        <div className="settings-icon"><RefreshCw size={18} /></div>
+        <div>
+          <h2>Updates</h2>
+          <p>You are running StudyFlow {CURRENT_APP_VERSION}. Updates are checked and installed manually — nothing downloads automatically.</p>
+        </div>
+      </div>
+      <div className="settings-row">
+        <div>
+          <strong>Check for updates</strong>
+          <span>
+            Asks GitHub Releases (Msrfr4/StudyFlow) for the latest version. This is the only
+            update-related network request, and it sends no study data.
+          </span>
+        </div>
+        <button className="button secondary small" disabled={checking} onClick={() => void handleCheck()}>
+          <RefreshCw size={14} /> {checking ? "Checking…" : "Check for updates"}
+        </button>
+      </div>
+      {result?.status === "update-available" && (
+        <div className="settings-row">
+          <div>
+            <strong>StudyFlow {result.latestVersion} is available</strong>
+            <span>
+              Download the new installer from the official GitHub release page and run it yourself.
+              The Windows installer is currently unsigned, so SmartScreen may warn — only continue
+              for a build you downloaded from that official page (More info → Run anyway).
+            </span>
+          </div>
+          <button className="button primary small" onClick={() => void handleOpenRelease()}>
+            <ExternalLink size={14} /> Open release page
+          </button>
+        </div>
+      )}
+      {result?.status === "up-to-date" && (
+        <div className="privacy-note" role="status">
+          <ShieldCheck size={14} /> You are on the latest release ({result.latestVersion}).
+        </div>
+      )}
+      {result?.status === "ahead" && (
+        <div className="privacy-note" role="status">
+          <ShieldCheck size={14} /> Your build ({result.currentVersion}) is newer than the latest
+          published release ({result.latestVersion}).
+        </div>
+      )}
+      {error && <div className="privacy-note" role="alert">{error}</div>}
+    </section>
+  );
+}

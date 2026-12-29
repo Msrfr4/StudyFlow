@@ -1,16 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { GripHorizontal, X } from "lucide-react";
-import { FocusTranslator, setSessionAI } from "./StudyAI";
-import { createAiSessionTracker, normalizeAiSession } from "../engine/study-ai.js";
-import { deriveMiniTimerState } from "../engine/mini-widgets.js";
+import { FocusTranslator } from "./Translator";
+import { deriveMiniTimerState, parseMiniSize, resizeMiniSize, clampMiniSize, miniSizeStorageKey, miniPosStorageKey, MINI_SIZE_PRESETS } from "../engine/mini-widgets.js";
+import type { MiniKind, MiniSize } from "../engine/mini-widgets.js";
 
 // Native always-on-top mini windows (desktop). Each is its own Tauri window
 // loading index.html?mini=timer|translator, so minimizing the main window
 // leaves them floating above other apps. Timer state is pushed by the main
-// window through Rust (event + stored snapshot); the Gemini key/model come
-// from Rust in-memory session state (initial read + targeted change
-// events, version-guarded) — never disk or localStorage.
+// window through Rust (event + stored snapshot). The translator needs no
+// shared state: it uses the same hybrid engine as the Translator page.
 
 interface MiniTimerState {
   remaining: number;
@@ -75,7 +74,80 @@ async function closeMini(label: string) {
   }
 }
 
+
+// Restore persisted size/position, persist native move/resize, and expose
+// corner-drag + preset resizing. localStorage is shared across Tauri
+// windows (same origin), so in-app floaters and native minis agree.
+function useMiniWindowSize(kind: MiniKind) {
+  const [size, setSize] = useState<MiniSize>(() => parseMiniSize(localStorage.getItem(miniSizeStorageKey(kind)), kind));
+  const sizeRef = useRef(size); sizeRef.current = size;
+  const applySize = async (next: MiniSize, persist = true) => {
+    const clamped = clampMiniSize(kind, next.width, next.height);
+    setSize(clamped);
+    if (persist) { try { localStorage.setItem(miniSizeStorageKey(kind), JSON.stringify(clamped)); } catch {} }
+    try {
+      const { getCurrentWindow, LogicalSize } = await import("@tauri-apps/api/window");
+      await getCurrentWindow().setSize(new LogicalSize(clamped.width, clamped.height));
+    } catch { /* Browser preview: CSS size only. */ }
+  };
+  useEffect(() => {
+    let cancelled = false; const unlisteners: Array<() => void> = [];
+    void (async () => {
+      try {
+        const { getCurrentWindow, LogicalSize, LogicalPosition } = await import("@tauri-apps/api/window");
+        const win = getCurrentWindow();
+        const saved = parseMiniSize(localStorage.getItem(miniSizeStorageKey(kind)), kind);
+        await win.setSize(new LogicalSize(saved.width, saved.height));
+        try {
+          const pos = JSON.parse(localStorage.getItem(miniPosStorageKey(kind)) || "null");
+          if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) await win.setPosition(new LogicalPosition(pos.x, pos.y));
+        } catch {}
+        if (cancelled) return;
+        unlisteners.push(await win.onResized(async ({ payload }) => {
+          const scale = await win.scaleFactor().catch(() => 1);
+          const next = clampMiniSize(kind, payload.width / scale, payload.height / scale);
+          setSize(next);
+          try { localStorage.setItem(miniSizeStorageKey(kind), JSON.stringify(next)); } catch {}
+        }));
+        unlisteners.push(await win.onMoved(async ({ payload }) => {
+          const scale = await win.scaleFactor().catch(() => 1);
+          try { localStorage.setItem(miniPosStorageKey(kind), JSON.stringify({ x: Math.round(payload.x / scale), y: Math.round(payload.y / scale) })); } catch {}
+        }));
+      } catch { /* Browser preview. */ }
+    })();
+    return () => { cancelled = true; unlisteners.forEach(un => un()); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind]);
+  const startResize = (event: ReactPointerEvent) => {
+    event.preventDefault(); event.stopPropagation();
+    const startX = event.clientX, startY = event.clientY, start = sizeRef.current;
+    const move = (e: PointerEvent) => { void applySize(resizeMiniSize(kind, start, e.clientX - startX, e.clientY - startY), false); };
+    const up = (e: PointerEvent) => {
+      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
+      void applySize(resizeMiniSize(kind, start, e.clientX - startX, e.clientY - startY));
+    };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+  };
+  return { size, applySize, startResize };
+}
+
+function MiniResizeHandle({ onPointerDown, label }: { onPointerDown: (e: ReactPointerEvent) => void; label: string }) {
+  return <button type="button" className="mini-resize-handle" aria-label={label} title="Drag to resize"
+    onPointerDown={onPointerDown}><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M11 1 1 11M11 6 6 11" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" fill="none"/></svg></button>;
+}
+
+function MiniSizePresets({ kind, size, onPick }: { kind: MiniKind; size: MiniSize; onPick: (s: MiniSize) => void }) {
+  return <span className="mini-size-presets" role="group" aria-label="Mini size">
+    {MINI_SIZE_PRESETS[kind].map(preset => <button key={preset.id} type="button"
+      className={size.width === preset.width && size.height === preset.height ? "selected" : ""}
+      aria-label={`Size ${preset.id}`} aria-pressed={size.width === preset.width && size.height === preset.height}
+      onClick={() => onPick({ width: preset.width, height: preset.height })}
+      onPointerDown={e => e.stopPropagation()}>{preset.id}</button>)}
+  </span>;
+}
+
 export function MiniTimerWindow() {
+  const { size, applySize, startResize } = useMiniWindowSize("timer");
   const [snapshot, setSnapshot] = useState<MiniTimerState>(FALLBACK);
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
@@ -121,6 +193,8 @@ export function MiniTimerWindow() {
     : state.mode === "short" ? "SHORT BREAK" : state.mode === "long" ? "LONG BREAK" : "FOCUS";
   return <div className="mini-window mini-window-timer" onPointerDown={startWindowDrag}>
     <button type="button" className="mini-widget-close" aria-label="Close mini timer" onClick={() => void closeMini("mini-timer")}><X size={13}/></button>
+    <MiniSizePresets kind="timer" size={size} onPick={next => void applySize(next)}/>
+    <MiniResizeHandle label="Resize mini timer" onPointerDown={startResize}/>
     <div className="timer-stage mini-timer-stage">
       <div className="timer-aura"/><div className="timer-halo halo-one"/>
       <svg className="timer-svg" viewBox="0 0 300 300">
@@ -137,37 +211,14 @@ export function MiniTimerWindow() {
 }
 
 export function MiniTranslatorWindow() {
-  useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
-    // Race-safe sync: subscribe to targeted ai-session-changed events
-    // BEFORE the initial read, and let the version tracker drop any
-    // snapshot that is older than one already applied. A key saved,
-    // changed, or cleared in the main window's Settings therefore
-    // reaches this already-open window immediately, and a slow initial
-    // read can never overwrite a newer event. Empty key = cleared.
-    const tracker = createAiSessionTracker();
-    const apply = (payload: unknown) => {
-      const session = normalizeAiSession(payload);
-      if (session && tracker.accept(session.version)) setSessionAI(session.key, session.model);
-    };
-    void (async () => {
-      try {
-        const { listen } = await import("@tauri-apps/api/event");
-        const un = await listen("ai-session-changed", event => apply(event.payload));
-        if (cancelled) { un(); return; }
-        unlisten = un;
-        const { invoke } = await import("@tauri-apps/api/core");
-        apply(await invoke("get_ai_session"));
-      } catch { /* Hint in the translator explains where to add the key. */ }
-    })();
-    return () => { cancelled = true; unlisten?.(); };
-  }, []);
+  const { size, applySize, startResize } = useMiniWindowSize("translator");
   return <div className="mini-window mini-window-translator">
     <div className="mini-widget-head" onPointerDown={startWindowDrag}>
       <GripHorizontal size={15}/><strong>Translator</strong><span>Drag to move</span>
+      <MiniSizePresets kind="translator" size={size} onPick={next => void applySize(next)}/>
       <button type="button" aria-label="Close mini translator" onClick={() => void closeMini("mini-translator")}><X size={15}/></button>
     </div>
     <FocusTranslator compact/>
+    <MiniResizeHandle label="Resize mini translator" onPointerDown={startResize}/>
   </div>;
 }

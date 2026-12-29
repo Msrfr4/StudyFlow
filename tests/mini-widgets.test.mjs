@@ -47,3 +47,30 @@ test("deriveMiniTimerState interpolates flowtime and leaves paused state alone",
   const paused = { ...flow, running: false };
   assert.equal(deriveMiniTimerState(paused, 9_999_999).elapsed, 120);
 });
+
+import { clampMiniSize, parseMiniSize, resizeMiniSize, MINI_SIZE_PRESETS } from "../src/engine/mini-widgets.js";
+
+test("mini size clamps to bounds and timer stays square", () => {
+  assert.deepEqual(clampMiniSize("timer", 50, 900), { width: 420, height: 420 });
+  assert.deepEqual(clampMiniSize("timer", 100, 100), { width: 140, height: 140 });
+  assert.deepEqual(clampMiniSize("translator", 100, 9999), { width: 260, height: 720 });
+  assert.deepEqual(clampMiniSize("translator", 400, 500), { width: 400, height: 500 });
+});
+
+test("parseMiniSize falls back to defaults and clamps saved values", () => {
+  assert.deepEqual(parseMiniSize(null, "timer"), { width: 204, height: 204 });
+  assert.deepEqual(parseMiniSize("nope", "translator"), { width: 330, height: 320 });
+  assert.deepEqual(parseMiniSize('{"width":300,"height":300}', "timer"), { width: 300, height: 300 });
+  assert.deepEqual(parseMiniSize('{"width":9999,"height":10}', "translator"), { width: 640, height: 240 });
+});
+
+test("corner drag resizes, timer follows dominant axis", () => {
+  assert.deepEqual(resizeMiniSize("translator", { width: 330, height: 320 }, 70, -20), { width: 400, height: 300 });
+  assert.deepEqual(resizeMiniSize("timer", { width: 204, height: 204 }, 96, 10), { width: 300, height: 300 });
+  assert.deepEqual(resizeMiniSize("timer", { width: 204, height: 204 }, -500, -500), { width: 140, height: 140 });
+  for (const kind of ["timer", "translator"]) {
+    for (const preset of MINI_SIZE_PRESETS[kind]) {
+      assert.deepEqual(clampMiniSize(kind, preset.width, preset.height), { width: preset.width, height: preset.height });
+    }
+  }
+});

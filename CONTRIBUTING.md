@@ -14,7 +14,7 @@ pull request:
    discard a user's records or focus history.
 2. **Offline core stays offline.** Planning, focus, and statistics must work
    with no account and no internet connection. Network features are opt-in
-   only (for example the bring-your-own-key Gemini chat).
+   only (for example online translation, with an offline fallback).
 3. **Propose, don't overwrite.** The scheduler suggests plans and waits for
    approval; it never silently moves locked or manually placed blocks, and it
    never shames missed work.
@@ -81,8 +81,9 @@ without a local toolchain — see [docs/BUILD_WITH_GITHUB.md](docs/BUILD_WITH_GI
   (`src/engine/`) so it stays testable without the UI.
 - Parameterize all SQL; never interpolate user input into queries. Backup
   restore identifiers must stay within the hardcoded allowlists.
-- Never persist the user's Gemini API key — it is session-memory only by
-  design, and changes must preserve that.
+- The translator's bundled Bergamot models are fetched at build time by
+  `scripts/fetch-bergamot.mjs` with pinned SHA-256 hashes; never commit
+  model binaries, and bump the pins deliberately when they change.
 - English UI text; user content (subjects, tasks, notes) may be in any
   language, so keep layouts tolerant of long text and RTL content.
 

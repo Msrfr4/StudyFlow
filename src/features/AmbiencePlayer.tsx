@@ -9,7 +9,7 @@ import {
 import { createSoundscape, SOUNDSCAPES } from "../engine/soundscape.js";
 import type { SoundscapeHandle, SoundscapeProfile } from "../engine/soundscape.js";
 import {
-  AUDIO_EXTENSIONS, createTrackPlayer, formatBytes, formatTrackTime, nextLoopMode,
+  AUDIO_EXTENSIONS, createTrackPlayer, formatBytes, formatTrackTime, nextLoopMode, normalizeLoopMode,
   nextTrackIndex, prevTrackIndex, totalTrackBytes,
 } from "../engine/music.js";
 import type { LoopMode, TrackPlayer, TrackPlayerState } from "../engine/music.js";
@@ -17,7 +17,10 @@ import {
   MUSIC_CHANGED_EVENT, addTrack, deleteTrack, getTrack, listTracks,
 } from "../lib/music-store";
 import type { MusicTrackMeta } from "../lib/music-store";
-import { buildMediaNotificationPayload, decideMediaNotificationAction } from "../engine/media-notification.js";
+import {
+  ambienceSectionOrder, buildMediaNotificationPayload,
+  decideMediaNotificationAction,
+} from "../engine/media-notification.js";
 import {
   listenMediaNotificationActions, syncMediaNotification, syncWebMediaSession,
   takePendingMediaNotificationActions,
@@ -58,10 +61,9 @@ function readSavedVolume(): number {
 
 function readSavedLoopMode(): LoopMode {
   try {
-    const saved = localStorage.getItem("studyflow-music-loop");
-    return saved === "all" || saved === "one" ? saved : "off";
+    return normalizeLoopMode(localStorage.getItem("studyflow-music-loop"));
   } catch {
-    return "off";
+    return normalizeLoopMode(null);
   }
 }
 
@@ -446,7 +448,7 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
     toggleSoundscape(selectedProfile);
   }
 
-  function skip(direction: 1 | -1) {
+  function skip(direction: 1 | -1, fromMediaControls = false) {
     if (lastKind === "music" && currentTrack) {
       const index = tracks.findIndex((track) => track.id === currentTrack.id);
       if (direction === -1 && position > 3 && audioRef.current && player.hasLoadedSelection()) {
@@ -469,7 +471,10 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
     }
     const index = SOUNDSCAPES.findIndex((item) => item.id === selectedProfile);
     const next = SOUNDSCAPES[(index + direction + SOUNDSCAPES.length) % SOUNDSCAPES.length];
-    selectProfile(next.id);
+    // From system media controls, next/prev means "play that one" even
+    // while paused; in-app buttons only change the selection when idle.
+    if (fromMediaControls && !soundscapePlaying) toggleSoundscape(next.id);
+    else selectProfile(next.id);
   }
 
   // --- Android media notification (shade + Web MediaSession) ---
@@ -483,9 +488,17 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
     }
   }, [mediaActive, lastKind, currentTrack, trackPlaying]);
 
+
+
   const stopPlayback = useCallback(() => {
     stopSoundscape(0.4);
     pauseMusic();
+    // Stop (not just pause): rewind so the next Play starts the track
+    // from the beginning, whether tapped in-app, in the Android shade,
+    // or on Windows system media controls.
+    const audio = audioRef.current;
+    if (audio && playerRef.current?.hasLoadedSelection()) audio.currentTime = 0;
+    setPosition(0);
     setMediaActive(false);
   }, [pauseMusic, stopSoundscape]);
 
@@ -510,8 +523,8 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
       play: () => { if (!mediaHandlersRef.current.playing) mediaHandlersRef.current.toggleNowPlaying(); },
       pause: () => { if (mediaHandlersRef.current.playing) mediaHandlersRef.current.toggleNowPlaying(); },
       stop: () => mediaHandlersRef.current.stopPlayback(),
-      next: () => mediaHandlersRef.current.skip(1),
-      prev: () => mediaHandlersRef.current.skip(-1),
+      next: () => mediaHandlersRef.current.skip(1, true),
+      prev: () => mediaHandlersRef.current.skip(-1, true),
     });
   }, [mediaSignature]);
   // Music position for system media controls (best-effort layer).
@@ -526,8 +539,8 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
         play: () => { if (!mediaHandlersRef.current.playing) mediaHandlersRef.current.toggleNowPlaying(); },
         pause: () => { if (mediaHandlersRef.current.playing) mediaHandlersRef.current.toggleNowPlaying(); },
         stop: () => mediaHandlersRef.current.stopPlayback(),
-        next: () => mediaHandlersRef.current.skip(1),
-        prev: () => mediaHandlersRef.current.skip(-1),
+        next: () => mediaHandlersRef.current.skip(1, true),
+        prev: () => mediaHandlersRef.current.skip(-1, true),
       },
       { positionSeconds: position, durationSeconds: duration > 0 ? duration : currentTrack.duration ?? 0 },
     );
@@ -564,8 +577,8 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
       const handlers = mediaHandlersRef.current;
       if (decision === "toggle") handlers.toggleNowPlaying();
       else if (decision === "stop") handlers.stopPlayback();
-      else if (decision === "next") handlers.skip(1);
-      else if (decision === "prev") handlers.skip(-1);
+      else if (decision === "next") handlers.skip(1, true);
+      else if (decision === "prev") handlers.skip(-1, true);
     };
     void (async () => {
       unlisten = await listenMediaNotificationActions((action) => {
@@ -597,19 +610,8 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
   const NowIcon = nowPlayingMusic ? Music : PROFILE_ICONS[selectedProfile];
   const displayDuration = duration > 0 ? duration : currentTrack?.duration ?? 0;
 
-  return (
-    <section className="panel ambience-panel amb-player" aria-label="Focus ambience and music">
-      <div className="ambience-heading" data-tour="focus-ambience">
-        <div>
-          <div className="eyebrow">SET THE ATMOSPHERE</div>
-          <h3>Ambience &amp; music</h3>
-        </div>
-        <div className={`ambience-status ${playing ? "on" : ""}`}>{playing ? "PLAYING" : musicLoading ? "LOADING" : "OFF"}</div>
-      </div>
-      <p className="ambience-copy">
-        Generated soundscapes and your own music, all stored on this device. No streaming needed.
-      </p>
-
+  const soundscapesSection = (
+    <>
       <div className="amb-section-head">
         <strong>Soundscapes</strong>
         <span>Generated offline</span>
@@ -629,19 +631,25 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
               onClick={() => toggleSoundscape(profile.id)}
             >
               <span className={`amb-art amb-art-${profile.id}`}>
-                <Icon size={27} strokeWidth={1.7} />
-                <span className="amb-card-play" aria-hidden="true">
-                  {isPlaying ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}
-                </span>
-                {isPlaying && <Equalizer />}
+                <Icon size={19} strokeWidth={1.7} />
               </span>
-              <strong>{profile.label}</strong>
-              <small>{isPlaying ? "Now playing" : profile.subtitle}</small>
+              <span className="amb-card-text">
+                <strong>{profile.label}</strong>
+                <small>{isPlaying ? "Now playing" : profile.subtitle}</small>
+              </span>
+              {isPlaying ? <Equalizer /> : (
+                <span className="amb-card-play" aria-hidden="true">
+                  <Play size={13} fill="currentColor" />
+                </span>
+              )}
             </button>
           );
         })}
       </div>
-
+    </>
+  );
+  const myMusicSection = (
+    <>
       <div className="amb-section-head">
         <strong>My music</strong>
         <span>{tracks.length ? `${tracks.length} track${tracks.length === 1 ? "" : "s"} · ${formatBytes(totalTrackBytes(tracks))}` : "Your uploads"}</span>
@@ -690,6 +698,27 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
           })}
         </div>
       )}
+    </>
+  );
+
+  return (
+    <section className="panel ambience-panel amb-player" aria-label="Focus ambience and music">
+      <div className="ambience-heading" data-tour="focus-ambience">
+        <div>
+          <div className="eyebrow">SET THE ATMOSPHERE</div>
+          <h3>Ambience &amp; music</h3>
+        </div>
+        <div className={`ambience-status ${playing ? "on" : ""}`}>{playing ? "PLAYING" : musicLoading ? "LOADING" : "OFF"}</div>
+      </div>
+      <p className="ambience-copy">
+        Generated soundscapes and your own music, all stored on this device. No streaming needed.
+      </p>
+
+      {ambienceSectionOrder(tracks.length).map((section) => (
+        section === "music"
+          ? <div key="music">{myMusicSection}</div>
+          : <div key="soundscapes">{soundscapesSection}</div>
+      ))}
 
       {error && <div className="audio-error" role="status">{error}</div>}
 
@@ -727,11 +756,11 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
               className={`amb-control amb-loop ${loopMode !== "off" ? "active" : ""}`}
               aria-label={`Loop: ${loopMode === "off" ? "off" : loopMode === "all" ? "all tracks" : "this track"}`}
               aria-pressed={loopMode !== "off"}
-              title={nowPlayingMusic ? "Loop mode" : "Loop applies to your music"}
-              disabled={!nowPlayingMusic}
+              title="Loop mode for your music queue"
               onClick={cycleLoopMode}
             >
               {loopMode === "one" ? <Repeat1 size={16} /> : <Repeat size={16} />}
+              <span className="amb-loop-label">{loopMode === "all" ? "Loop all" : loopMode === "one" ? "Loop one" : "Loop off"}</span>
             </button>
           </div>
         </div>
