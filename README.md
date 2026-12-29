@@ -40,7 +40,7 @@ the core experience works fully offline and needs no account.
 One codebase (Tauri 2 + React + TypeScript + Rust) ships as a Windows desktop
 app and an Android app. Data is **not** synced between devices; each device
 keeps its own local database, and you can move a workspace manually with the
-built-in JSON backup/restore.
+built-in backup/restore (plain JSON, or password-encrypted).
 
 ## Screenshots
 
@@ -48,13 +48,9 @@ built-in JSON backup/restore.
 | --- | --- |
 | ![StudyFlow dashboard](docs/assets/dashboard.png) | ![StudyFlow focus room](docs/assets/focus-room.png) |
 
-| Statistics | AI Chat |
+| Statistics | Android — Focus |
 | --- | --- |
-| ![StudyFlow statistics](docs/assets/statistics.png) | ![StudyFlow AI chat](docs/assets/ai-chat.png) |
-
-| Android — Focus | Android — AI Chat |
-| --- | --- |
-| ![StudyFlow focus on Android](docs/assets/mobile-focus.png) | ![StudyFlow AI chat on Android](docs/assets/mobile-ai-chat.png) |
+| ![StudyFlow statistics](docs/assets/statistics.png) | ![StudyFlow focus on Android](docs/assets/mobile-focus.png) |
 
 ## Features
 
@@ -64,7 +60,7 @@ built-in JSON backup/restore.
 | **Ambience** | Locally synthesized soundscapes (rain, ocean, forest, piano, fireplace, and more) with crossfades — no streaming required — plus **My music**: play your own audio files from inside the focus room, stored on-device only. |
 | **Plan** | Subjects, tasks with subtasks, and exams with chapter/topic preparation tracking. A deterministic, explainable scheduler proposes a daily and seven-day plan inside your availability windows, respecting busy blocks, breaks, and a daily capacity cap. It proposes and waits for your approval — it never silently overwrites locked or manually placed blocks, and missed work is replanned without shaming. |
 | **Insights** | Statistics built from your recorded focus sessions: daily and weekly totals, streaks and planned-rest/exception days that preserve continuity, per-subject breakdowns, an activity heatmap, and plain-language insights into your study rhythm. |
-| **AI (optional)** | An optional Gemini-powered study chat and translator, **bring your own API key**. Your key is held in memory for the app session only — never written to disk, SQLite, or backups — so you re-enter it after restarting. You can also import a persona (a JSON file with a name and system prompt) to shape how the assistant talks to you. AI is online-only and entirely opt-in; everything else works offline. |
+| **Translator** | Instant translation with language detection, listening (text-to-speech), history, favorites, saved words, and an English dictionary card for single words. English ↔ Arabic works fully offline with bundled Mozilla Bergamot models; other languages translate online, or offline after downloading a language pack. The same translator lives in the Focus Room and the floating mini window. No API key needed. |
 | **Privacy & data** | Offline-first local SQLite storage; no account and no sign-in required. Export a versioned JSON workspace backup and restore it transactionally from Settings. Dark and light themes. |
 
 ## Download
@@ -131,6 +127,13 @@ npm run tauri:android:init   # first time only — generates the Gradle project
 npm run tauri:android:build
 ```
 
+`npm run build` first runs `scripts/fetch-bergamot.mjs`, which downloads
+the bundled English ↔ Arabic offline translation models (~51 MB gzipped,
+pinned and SHA-256 verified) into `public/bergamot/`; repeat builds reuse
+the verified copies, so only the first build needs the network for them.
+For `tauri:dev`, run `npm run fetch:bergamot` once so offline translation
+works in development too.
+
 The generated Android Gradle project (`src-tauri/gen/android`) is not
 committed; CI initializes it on each clean runner. You can also build both
 platforms in GitHub Actions without a local toolchain — see
@@ -148,8 +151,8 @@ StudyFlow is a single Tauri 2 application:
 
 - **Frontend** — React + TypeScript (`src/`). Presentation and interaction
   state, plus pure, independently testable engine modules (`src/engine/`) for
-  scheduling, focus timing, replanning, insights, soundscapes, and AI request
-  handling. Engine logic is covered by Node's built-in test runner (`tests/`).
+  scheduling, focus timing, replanning, insights, soundscapes, and
+  translation. Engine logic is covered by Node's built-in test runner (`tests/`).
 - **Native layer** — Rust (`src-tauri/`). Registers the SQL plugin and its
   versioned schema migrations, and provides native commands such as
   transactional backup restore (with hardcoded table/column allowlists) and
@@ -172,16 +175,31 @@ More detail lives in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - **Local-first by design.** Subjects, tasks, plans, and focus history live in
   a SQLite database on your device. StudyFlow does not upload your academic
   records, and the core app needs no account and no internet connection.
-- **AI is opt-in and bring-your-own-key.** If you use the Gemini chat or
-  translator, your prompts are sent to Google's Gemini API with your own API
-  key, which is kept in memory for the session only — never saved to disk,
-  SQLite, or backups. Only the most recent part of a conversation is sent, to
-  bound cost. API usage may incur charges on your Google account.
+- **Translator.** English ↔ Arabic translation runs on-device with bundled
+  Mozilla Bergamot models. When you are online, other languages (and
+  English ↔ Arabic, for quality) may be sent to the MyMemory translation
+  service; if that is unreachable, translation falls back to the offline
+  models silently. Downloadable offline language packs come from Mozilla's
+  model registry and are stored on-device. Translation history, favorites,
+  and saved words stay in local storage and are not part of workspace
+  backups.
 - **Your music stays yours.** Audio files you add under *My music* are stored
   on-device only and are not included in workspace backups.
 - **Backups are files you control.** Export produces a JSON snapshot you can
   store or move however you like; restore validates it and replaces the local
-  workspace in a single transaction.
+  workspace in a single transaction. You can also export an **encrypted
+  backup**: the same snapshot wrapped in AES-256-GCM, with the key derived
+  from your password by Argon2id (19 MiB, 2 iterations) and a fresh random
+  salt and nonce per file. The password is never stored, and there is no
+  recovery if you forget it — a wrong password, or any tampering with the
+  file, fails decryption. Plain backups from earlier versions still import
+  unchanged.
+- **Updates are manual.** Settings → Updates can check GitHub Releases for a
+  newer version (one request to `api.github.com`, no study data sent) and
+  open the release page in your browser. StudyFlow never downloads or
+  installs an update by itself; you download the installer and run it. The
+  Windows installer is currently **unsigned** (no code-signing certificate
+  has been bought), so SmartScreen may warn — see the note under Download.
 
 See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
 

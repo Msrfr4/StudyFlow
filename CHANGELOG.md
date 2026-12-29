@@ -7,6 +7,74 @@
 - Backup export now uses the native save dialog and a real filesystem write (`tauri-plugin-dialog` + `tauri-plugin-fs`, main window only) instead of a Blob/anchor download, which Android WebViews can ignore silently. Success is shown only after the write resolves; cancelling the dialog is silent; failures say no file was written.
 - Automatic rotating backups: once per day after startup, and a snapshot of the current workspace before every restore, written atomically by a new Rust command into `backups/` under the app data folder, newest seven kept, corrupt payloads rejected before they can evict good backups. These protect against bad restores and bugs only — uninstall deletes them, so manual export outside the app is still the real safety copy.
 - `package-lock.json` committed; both GitHub workflows now install with `npm ci`.
+### Real-recording soundscapes, My music first, compact cards
+
+- Soundscapes are now real recordings (rain, ocean, forest, soft keys,
+  piano, fireplace, wind, night crickets/frogs) instead of synthesized
+  audio: seamless 45-75 s loops, loudness normalized to about -23 LUFS,
+  stereo Opus bundled offline (about 4.0 MB). Sources and licenses
+  (public domain / CC BY) are in docs/SOUNDSCAPE_CREDITS.md.
+- My music now leads the Focus Room ambience panel when the user has
+  added tracks; soundscapes follow. With no uploads, soundscapes lead
+  and the add-music prompt follows.
+- Soundscape cards are compact rows instead of large tiles.
+- Soundscapes play through a real audio element and the Web
+  MediaSession is no longer Android-only, so Windows system media
+  controls and media keys (play/pause/stop/next/prev) work for
+  soundscapes from outside the app, like My music.
+
+### Sidebar reordered by daily use
+
+- Navigation groups are now Daily (Dashboard, Focus room, Translator),
+  Planning (Study planner, My tasks, Calendar), and Academic (Subjects,
+  Exams & deadlines, Statistics). Mobile bottom bar and app tour follow
+  the same order.
+
+### Profile moves into Settings
+
+- The sidebar "Profile & connections" page is gone. Profile (name,
+  picture, connections) now lives at the top of Settings, reachable from
+  Settings itself, the top-right avatar, or the sidebar profile card —
+  the avatar and card open Settings scrolled to the Profile section.
+
+### Profile picture
+
+- Add a profile picture on the Profile page (PNG/JPG/WebP from this PC).
+  It is center-cropped to a circle, resized to 256x256, and stored locally
+  as a small data URL in settings — small enough to travel with workspace
+  backups, with corrupt/oversized values dropped on restore. It shows in
+  the top-right of the top bar (clicking it opens Profile), the sidebar
+  workspace, the dashboard banner, and the profile hero; without one, the
+  name initial shows as before. Change/remove any time.
+
+### Translator page replaces AI chat
+
+- The AI chat page, Gemini settings/API key, and persona prompt import are
+  removed. In their place: a Translator page (also in the Focus Room and
+  the floating mini window) with instant debounced translation, automatic
+  language detection, swap, copy/paste/clear, text-to-speech on both
+  sides, history/favorites/saved words, character count, and an English
+  dictionary card for single words.
+- Hybrid engine: online translation via MyMemory (anonymous, sentence
+  chunking for its 500-byte request cap, 6 s timeout) with a silent
+  fallback to offline Mozilla Bergamot models. English ↔ Arabic models
+  are bundled into the app at build time by `scripts/fetch-bergamot.mjs`
+  (pinned paths + SHA-256, ~51 MB gzipped, not committed); other language
+  pairs can download offline packs from the Mozilla registry into
+  IndexedDB and pivot through English. No API key, no account.
+- Database, backups, and existing user data are untouched. The Rust
+  Gemini session commands are gone; the connectivity probe now also
+  serves the mini translator.
+### Friend-feedback fixes: session length sync, visible pause, external music stop, queue loop
+
+- Settings → Study preferences → Preferred focus session and the Focus Room session-length picker are now one value: changing either updates the other immediately (idle timer retargets at once; a running/paused session keeps its target and the new length applies to the next session). Pomodoro/Deep-work mode switches and finish/discard resets use the preferred length instead of hardcoded 25/60.
+- The running session's Pause control is now the primary, clearly labelled "Pause session" button (Resume likewise), on phone and desktop; shade/mini pause sync unchanged.
+- Music can be stopped from outside the app: Android shade/lock-screen Stop already existed and now also rewinds the track; on Windows the Web MediaSession is no longer Android-gated, so WebView2 surfaces StudyFlow in the system media overlay (SMTC) and media keys (play/pause/stop/next/prev) work without opening the app.
+- My-music queue loop-all is the default (explicit Loop one/off choices still respected), the loop button is always enabled and labelled "Loop all / Loop one / Loop off", and the last track ending restarts the queue from the first track.
+### Encrypted backup and manual update check
+
+- Settings → Backup can now export a **password-encrypted backup**: the existing version-1 workspace snapshot wrapped in AES-256-GCM, key derived with Argon2id (OWASP parameters: 19 MiB, 2 iterations, parallelism 1), fresh random salt/nonce per file, and the envelope header authenticated as GCM additional data. Importing an encrypted file asks for the password (typed in Settings before choosing the file); a wrong password or any tampering is rejected before the restore confirmation, with the workspace untouched. Plain JSON backups export and import exactly as before. The password is never stored and cannot be recovered if forgotten.
+- Settings → Updates adds a **manual update check** against GitHub Releases (`Msrfr4/StudyFlow`): it compares the latest release tag with the running version using semantic-version rules and, only on your click, opens the release page in your browser. Nothing downloads or installs automatically, and no study data is sent. The Windows installer remains unsigned (no signing certificate bought), so SmartScreen may warn on manually downloaded installers — only run builds from the official Releases page.
 
 ## 0.5.0 — 2026-12-26
 
