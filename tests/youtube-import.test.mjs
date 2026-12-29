@@ -25,7 +25,7 @@ test("progress parsing and filename", () => {
   assert.equal(parseYtdlpProgress("[download] 100%"), 100);
   assert.equal(parseYtdlpProgress("hello"), null);
   assert.equal(safeAudioFileName('a/b:c*?"<>|'), "a b c.m4a");
-  assert.equal(safeAudioFileName(""), "YouTube audio.m4a");
+  assert.equal(safeAudioFileName(""), "Untitled track.m4a");
 });
 
 test("yt-dlp sidecar is declared as bundle.externalBin in the Windows config only", () => {
@@ -84,7 +84,7 @@ test("rust sidecar resolution and process hardening", () => {
     "create_temp_dir",
     "try_wait",
     // Duration-first metadata print (titles may contain tabs).
-    "before_dl:%(duration)s\\t%(title)s",
+    "before_dl:SFYT\\t%(duration)s\\t%(title)s",
   ]) {
     assert.ok(rust.includes(needle), `youtube_import.rs missing ${needle}`);
   }

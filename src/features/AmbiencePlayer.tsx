@@ -1056,12 +1056,28 @@ export function MyMusicSettings() {
   const [ytBusy, setYtBusy] = useState(false);
   const [ytProgress, setYtProgress] = useState<number | null>(null);
   const [ytMessage, setYtMessage] = useState("");
+  const [ytNamePrompt, setYtNamePrompt] = useState<{ watch: string; name: string } | null>(null);
+  const [ytFetching, setYtFetching] = useState(false);
 
-  async function handleYoutubeImport() {
-    if (ytBusy) return;
+  async function handleYoutubeDownloadClick() {
+    if (ytBusy || ytFetching) return;
     let watch: string;
     try { watch = canonicalYoutubeWatchUrl(ytUrl); }
     catch (e) { setYtMessage(e instanceof Error ? e.message : "Enter a valid YouTube link."); return; }
+    setYtFetching(true); setYtMessage("Fetching video title…");
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const meta = await invoke<{ title: string; duration_seconds: number | null }>("youtube_video_metadata", { url: watch });
+      setYtMessage("");
+      setYtNamePrompt({ watch, name: meta.title });
+    } catch (e) {
+      setYtMessage(e instanceof Error ? e.message : String(e));
+    } finally { setYtFetching(false); }
+  }
+
+  async function handleYoutubeImport(watch: string, chosenName: string) {
+    if (ytBusy) return;
+    setYtNamePrompt(null);
     setYtBusy(true); setYtProgress(0); setYtMessage("Downloading audio…");
     let unlisten: (() => void) | undefined;
     try {
@@ -1070,12 +1086,11 @@ export function MyMusicSettings() {
       unlisten = await listen<number>("youtube-import-progress", (event) => setYtProgress(event.payload));
       const result = await invoke<{ title: string; base64: string; extension: string; mime_type: string }>("import_youtube_audio", { url: watch });
       const bytes = Uint8Array.from(atob(result.base64), (c) => c.charCodeAt(0));
-      // Name/type from the actual container yt-dlp produced (m4a, webm,
-      // opus, ...), never assumed m4a.
       const format = audioFormat(result.extension) ?? { extension: "m4a", mimeType: result.mime_type || "audio/mp4" };
-      const file = new File([bytes], safeAudioFileName(result.title, format.extension), { type: format.mimeType });
+      const name = chosenName.trim() || result.title;
+      const file = new File([bytes], safeAudioFileName(name, format.extension), { type: format.mimeType });
       await addTrack(file);
-      setYtUrl(""); setYtMessage(`Added “${result.title}” to your library.`);
+      setYtUrl(""); setYtMessage(`Added “${name}” to your library.`);
       await reload();
     } catch (e) {
       setYtMessage(e instanceof Error ? e.message : String(e));
@@ -1168,24 +1183,24 @@ export function MyMusicSettings() {
         <span>Up to 60 MB per file · {AUDIO_EXTENSIONS.join(", ")}</span>
       </div>
 
-      <div className="music-upload-row">
+      <div className="music-upload-row yt-import-row">
         <input
+          className="yt-link-input"
           type="url"
           aria-label="YouTube link"
-          placeholder="Paste a YouTube link to import its audio…"
+          placeholder="Paste a YouTube link…"
           value={ytUrl}
-          disabled={ytBusy}
+          disabled={ytBusy || ytFetching}
           onChange={(event) => setYtUrl(event.target.value)}
-          onKeyDown={(event) => { if (event.key === "Enter") void handleYoutubeImport(); }}
-          style={{ flex: 1, minWidth: 220 }}
+          onKeyDown={(event) => { if (event.key === "Enter") void handleYoutubeDownloadClick(); }}
         />
         {ytBusy ? (
           <button type="button" className="button secondary small" onClick={() => void handleYoutubeCancel()}>
             Cancel{ytProgress !== null ? ` · ${Math.round(ytProgress)}%` : ""}
           </button>
         ) : (
-          <button type="button" className="button primary small" disabled={!ytUrl.trim()} onClick={() => void handleYoutubeImport()}>
-            Import audio from link
+          <button type="button" className="button primary small" disabled={!ytUrl.trim() || ytFetching} onClick={() => void handleYoutubeDownloadClick()}>
+            {ytFetching ? "Fetching…" : "Download"}
           </button>
         )}
       </div>
@@ -1193,6 +1208,23 @@ export function MyMusicSettings() {
         <div className="music-note" role="status">Downloading… {Math.round(ytProgress)}%</div>
       )}
       {ytMessage && !ytBusy && <div className="music-note" role="status">{ytMessage}</div>}
+      {ytNamePrompt && (
+        <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setYtNamePrompt(null); }}>
+          <div className="modal" role="dialog" aria-modal="true" aria-label="Name this track">
+            <div className="modal-heading"><div><div className="eyebrow">MY MUSIC</div><h2>What should we name it?</h2></div></div>
+            <form onSubmit={(e) => { e.preventDefault(); if (ytNamePrompt.name.trim()) void handleYoutubeImport(ytNamePrompt.watch, ytNamePrompt.name); }}>
+              <label className="form-field"><span>Track name</span>
+                <input autoFocus dir="auto" value={ytNamePrompt.name} maxLength={200}
+                  onChange={(e) => setYtNamePrompt({ ...ytNamePrompt, name: e.target.value })} />
+              </label>
+              <div className="form-actions">
+                <button type="button" className="button ghost" onClick={() => setYtNamePrompt(null)}>Cancel</button>
+                <button type="submit" className="button primary" disabled={!ytNamePrompt.name.trim()}>Download</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       <div className="music-note">
         Music is stored <strong>on this device only</strong> and works offline. It is{" "}
