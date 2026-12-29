@@ -9,7 +9,7 @@ import {
 import { createSoundscape, SOUNDSCAPES } from "../engine/soundscape.js";
 import type { SoundscapeHandle, SoundscapeProfile } from "../engine/soundscape.js";
 import {
-  AUDIO_EXTENSIONS, createTrackPlayer, formatBytes, formatTrackTime, nextLoopMode,
+  AUDIO_EXTENSIONS, createTrackPlayer, formatBytes, formatTrackTime, nextLoopMode, normalizeLoopMode,
   nextTrackIndex, prevTrackIndex, totalTrackBytes,
 } from "../engine/music.js";
 import type { LoopMode, TrackPlayer, TrackPlayerState } from "../engine/music.js";
@@ -58,10 +58,9 @@ function readSavedVolume(): number {
 
 function readSavedLoopMode(): LoopMode {
   try {
-    const saved = localStorage.getItem("studyflow-music-loop");
-    return saved === "all" || saved === "one" ? saved : "off";
+    return normalizeLoopMode(localStorage.getItem("studyflow-music-loop"));
   } catch {
-    return "off";
+    return normalizeLoopMode(null);
   }
 }
 
@@ -486,6 +485,12 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
   const stopPlayback = useCallback(() => {
     stopSoundscape(0.4);
     pauseMusic();
+    // Stop (not just pause): rewind so the next Play starts the track
+    // from the beginning, whether tapped in-app, in the Android shade,
+    // or on Windows system media controls.
+    const audio = audioRef.current;
+    if (audio && playerRef.current?.hasLoadedSelection()) audio.currentTime = 0;
+    setPosition(0);
     setMediaActive(false);
   }, [pauseMusic, stopSoundscape]);
 
@@ -727,11 +732,11 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
               className={`amb-control amb-loop ${loopMode !== "off" ? "active" : ""}`}
               aria-label={`Loop: ${loopMode === "off" ? "off" : loopMode === "all" ? "all tracks" : "this track"}`}
               aria-pressed={loopMode !== "off"}
-              title={nowPlayingMusic ? "Loop mode" : "Loop applies to your music"}
-              disabled={!nowPlayingMusic}
+              title="Loop mode for your music queue"
               onClick={cycleLoopMode}
             >
               {loopMode === "one" ? <Repeat1 size={16} /> : <Repeat size={16} />}
+              <span className="amb-loop-label">{loopMode === "all" ? "Loop all" : loopMode === "one" ? "Loop one" : "Loop off"}</span>
             </button>
           </div>
         </div>

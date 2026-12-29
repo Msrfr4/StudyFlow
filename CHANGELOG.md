@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Friend-feedback fixes: session length sync, visible pause, external music stop, queue loop
+
+- Settings → Study preferences → Preferred focus session and the Focus Room session-length picker are now one value: changing either updates the other immediately (idle timer retargets at once; a running/paused session keeps its target and the new length applies to the next session). Pomodoro/Deep-work mode switches and finish/discard resets use the preferred length instead of hardcoded 25/60.
+- The running session's Pause control is now the primary, clearly labelled "Pause session" button (Resume likewise), on phone and desktop; shade/mini pause sync unchanged.
+- Music can be stopped from outside the app: Android shade/lock-screen Stop already existed and now also rewinds the track; on Windows the Web MediaSession is no longer Android-gated, so WebView2 surfaces StudyFlow in the system media overlay (SMTC) and media keys (play/pause/stop/next/prev) work without opening the app.
+- My-music queue loop-all is the default (explicit Loop one/off choices still respected), the loop button is always enabled and labelled "Loop all / Loop one / Loop off", and the last track ending restarts the queue from the first track.
+
 ## 0.5.0 — 2026-12-26
 
 First public release: Windows NSIS installer and Android APK on GitHub Releases, MIT license, mobile-first Android UI, spotlight tour, background notification controls, Gemini AI chat/translator, statistics insights, and repo branding. The PR #24 entries below shipped in this release.
