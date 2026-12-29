@@ -23,3 +23,12 @@ AI-assisted". That is no longer true: Android development is paused,
 Windows is the primary platform, and the AI chat was removed in favour of
 the bundled offline translator. The app is offline-first with local
 SQLite storage and no account.
+
+
+## Tag hygiene note
+
+Release tags currently mix styles (`1.6.0`, `1.5.0`, `v0.5.0`) and the
+`1.5.0` tag points at the same commit as `1.6.0`, so its source archives
+contain the 1.6.0 tree. Future releases should use one tag style
+(`X.Y.Z`, matching the app version) created from the exact release commit.
+Retagging/deleting published tags is an owner action in GitHub Releases.

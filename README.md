@@ -105,13 +105,11 @@ current Windows versions).
 
 ### Android (ARM64) — paused
 
-Android development is paused; this build is provided as-is and may not
-match the current Windows version. Download `app-universal-debug.apk` from
-Releases (or from the **Build StudyFlow for Android** workflow artifact)
-and install it on a 64-bit ARM phone running Android 7.0
-(API 24) or newer. Android will ask you to allow installing unknown apps for
-your browser/file manager — allow it for this install, then confirm
-**Install**.
+Android development is paused and **no APK is published with the current
+1.6.0 release** — Windows is the supported download above. Older debug
+APKs may exist in earlier releases or as **Build StudyFlow for Android**
+workflow artifacts; they are provided as-is, may not match the current
+Windows version, and are not a supported install path.
 
 > **Signing note:** the APK is **debug-signed** for personal/sideload use and
 > is not distributed through the Play Store. Because CI debug signing keys may
