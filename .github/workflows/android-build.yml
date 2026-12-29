@@ -1,3 +1,15 @@
+# STAGED COPY — not active from docs/. Copy this file over
+# .github/workflows/android-build.yml to activate it (Luna's GitHub App
+# has no workflows permission, so Mohamed applies workflow changes).
+# Changes vs the active workflow: `npm ci` (package-lock.json is now
+# committed, so installs are reproducible). No `cargo test` step here on
+# purpose: host-target `cargo test` on this Ubuntu runner would need the
+# Linux desktop (WebKitGTK) dev libraries and would only re-run the same
+# Rust tests the Windows workflow already gates on the same triggers;
+# Android-target code is still compiled by the APK build below. See
+# docs/CI_WORKFLOW_UPDATE.md. This comment block may be deleted after
+# copying.
+#
 name: Build StudyFlow for Android
 
 # Builds a debug-signed, directly installable APK (sideloading / personal
@@ -107,11 +119,10 @@ jobs:
           echo "ANDROID_HOME=${ANDROID_HOME}"
           echo "NDK_HOME=${NDK_HOME}"
 
-      # NOTE: `npm install`, not `npm ci` — this repo has no
-      # package-lock.json yet (same as the Windows workflow). Switch both
-      # workflows to `npm ci` once a lockfile is committed.
+      # `npm ci`: package-lock.json is committed, so CI installs exactly
+      # the locked dependency tree (same as the Windows workflow).
       - name: Install JavaScript dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Run scheduling and focus tests
         run: npm test
