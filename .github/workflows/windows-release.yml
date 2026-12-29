@@ -1,3 +1,12 @@
+# STAGED COPY — not active from docs/. Copy this file over
+# .github/workflows/windows-release.yml to activate it (Luna's GitHub App
+# has no workflows permission, so Mohamed applies workflow changes).
+# Changes vs the active workflow: `npm ci` (package-lock.json is now
+# committed, so installs are reproducible) and a `cargo test` step so the
+# Rust unit + backup regression tests gate every build. See
+# docs/CI_WORKFLOW_UPDATE.md. This comment block may be deleted after
+# copying.
+#
 name: Build StudyFlow for Windows
 
 on:
@@ -66,13 +75,21 @@ jobs:
           }
 
       - name: Install JavaScript dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Run scheduling and focus tests
         run: npm test
 
       - name: Verify SQLite migrations and relationships
         run: python tests/sqlite_smoke_test.py
+
+      # Rust unit tests, including the backup regression suite
+      # (export/delete/restore round-trip, invalid-backup rollback,
+      # encrypted-backup wrong-password/tamper). Runs on the Windows
+      # runner because that is the primary platform and needs no extra
+      # system libraries beyond MSVC.
+      - name: Run Rust tests (including backup regression)
+        run: cargo test --manifest-path src-tauri/Cargo.toml
 
       - name: Build Tauri application and NSIS installer
         run: npm run tauri:build
