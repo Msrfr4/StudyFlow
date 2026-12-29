@@ -14,6 +14,11 @@ import {
   totalTrackBytes,
   validateAudioFile,
   audioMimeType,
+  buildMusicPlaybackState,
+  parseMusicPlaybackState,
+  resolveRestoredPlayback,
+  shouldPersistPlaybackPosition,
+  MUSIC_PLAYBACK_PERSIST_INTERVAL_MS,
 } from "../src/engine/music.js";
 
 test("validateAudioFile accepts audio MIME types and known extensions", () => {
@@ -410,4 +415,124 @@ test("leaving while a track is starting (dispose) drops the pending load", async
   assert.equal(h.audio.playing, false);
   assert.ok(!h.events.some((event) => event.startsWith("create:")));
   assert.ok(!h.events.some((event) => event.startsWith("play:")));
+});
+
+
+// --- Playback persistence (restore paused after a restart) -------------
+
+test("playback state round-trips track, position, queue order and loop mode", () => {
+  const state = buildMusicPlaybackState({
+    trackId: "b", positionSeconds: 83.26, queueIds: ["c", "a", "b"],
+    loopMode: "one", kind: "music",
+  });
+  assert.deepEqual(state, {
+    version: 1, trackId: "b", positionSeconds: 83.3,
+    queueIds: ["c", "a", "b"], loopMode: "one", kind: "music",
+  });
+  assert.deepEqual(parseMusicPlaybackState(JSON.stringify(state)), state);
+});
+
+test("corrupt playback state degrades to nothing-to-restore, never NaN", () => {
+  assert.equal(parseMusicPlaybackState(null), null);
+  assert.equal(parseMusicPlaybackState(""), null);
+  assert.equal(parseMusicPlaybackState("{not json"), null);
+  assert.equal(parseMusicPlaybackState("[1,2]"), null);
+  const repaired = parseMusicPlaybackState({
+    trackId: 42, positionSeconds: "abc", queueIds: ["a", "a", 7, "", "b"],
+    loopMode: "bogus", kind: "weird",
+  });
+  assert.deepEqual(repaired, {
+    version: 1, trackId: null, positionSeconds: 0,
+    queueIds: ["a", "b"], loopMode: "all", kind: "music",
+  });
+  // No track => no position, however large the stored value.
+  assert.equal(buildMusicPlaybackState({ trackId: null, positionSeconds: 500 }).positionSeconds, 0);
+  assert.equal(buildMusicPlaybackState({ trackId: "a", positionSeconds: -5 }).positionSeconds, 0);
+});
+
+test("restore reconciliation keeps saved queue order, drops deleted, appends new", () => {
+  const saved = buildMusicPlaybackState({
+    trackId: "b", positionSeconds: 40, queueIds: ["c", "gone", "b", "a"], loopMode: "off",
+  });
+  const resolved = resolveRestoredPlayback(saved, ["a", "b", "c", "new"], { b: 180 });
+  assert.deepEqual(resolved.queueIds, ["c", "b", "a", "new"]);
+  assert.equal(resolved.trackId, "b");
+  assert.equal(resolved.positionSeconds, 40);
+  assert.equal(resolved.loopMode, "off");
+});
+
+test("deleted saved track restores nothing; end-of-track position resets", () => {
+  const saved = buildMusicPlaybackState({ trackId: "gone", positionSeconds: 40, queueIds: ["gone", "a"] });
+  const resolved = resolveRestoredPlayback(saved, ["a"]);
+  assert.equal(resolved.trackId, null);
+  assert.equal(resolved.positionSeconds, 0);
+  assert.deepEqual(resolved.queueIds, ["a"]);
+
+  const atEnd = buildMusicPlaybackState({ trackId: "a", positionSeconds: 180, queueIds: ["a"] });
+  assert.equal(resolveRestoredPlayback(atEnd, ["a"], new Map([["a", 180]])).positionSeconds, 0);
+  assert.equal(resolveRestoredPlayback(atEnd, ["a"], { a: 200 }).positionSeconds, 180);
+  // Unknown duration keeps the position.
+  assert.equal(resolveRestoredPlayback(atEnd, ["a"]).positionSeconds, 180);
+  assert.deepEqual(resolveRestoredPlayback(null, ["x", "y"]).queueIds, ["x", "y"]);
+});
+
+test("position persistence is throttled while playing", () => {
+  assert.equal(MUSIC_PLAYBACK_PERSIST_INTERVAL_MS, 5000);
+  assert.equal(shouldPersistPlaybackPosition(0, 1000), true); // first write
+  assert.equal(shouldPersistPlaybackPosition(1000, 1000 + 4999), false);
+  assert.equal(shouldPersistPlaybackPosition(1000, 1000 + 5000), true);
+  assert.equal(shouldPersistPlaybackPosition(1000, Number.NaN), false);
+});
+
+test("restore loads the track paused and never calls play (no autoplay)", async () => {
+  const h = makePlayer();
+  const restoring = h.player.restore("a");
+  assert.equal(h.player.getState().selectedTrackId, "a");
+  assert.equal(h.player.getState().pendingTrackId, "a");
+  h.loads.at(-1).resolve("a");
+  assert.equal((await restoring).status, "restored");
+  assert.deepEqual(
+    (({ selectedTrackId, loadedTrackId, pendingTrackId, playing }) =>
+      ({ selectedTrackId, loadedTrackId, pendingTrackId, playing }))(h.player.getState()),
+    { selectedTrackId: "a", loadedTrackId: "a", pendingTrackId: null, playing: false },
+  );
+  assert.equal(h.audio.src, "blob:a");
+  assert.equal(h.audio.playing, false);
+  assert.ok(!h.events.some((event) => event.startsWith("play:")));
+  assert.ok(!h.events.some((event) => event.startsWith("fade-in")));
+
+  // Pressing Play afterwards resumes the restored source, no reload.
+  const loadsBefore = h.loads.length;
+  assert.equal((await h.player.play("a")).status, "playing");
+  assert.equal(h.loads.length, loadsBefore);
+});
+
+test("restore of a missing track restores the previous selection; stale restore is dropped", async () => {
+  const h = makePlayer();
+  await playLoaded(h, "a");
+  const missing = h.player.restore("gone");
+  h.loads.at(-1).resolve(null);
+  assert.equal((await missing).status, "not-found");
+  assert.equal(h.player.getState().selectedTrackId, "a");
+  assert.equal(h.audio.src, "blob:a");
+
+  // User starts another track while a restore is loading: restore loses.
+  const h2 = makePlayer();
+  const restoring = h2.player.restore("a");
+  const playing = playLoaded(h2, "b");
+  assert.equal((await playing).status, "playing");
+  h2.loads[0].resolve("a");
+  assert.equal((await restoring).status, "stale");
+  assert.equal(h2.audio.src, "blob:b");
+  assert.equal(h2.player.getState().playing, true);
+});
+
+test("restoring the loaded track pauses it; restore ignores empty ids", async () => {
+  const h = makePlayer();
+  await playLoaded(h, "a");
+  assert.equal(h.audio.playing, true);
+  assert.equal((await h.player.restore("a")).status, "restored");
+  assert.equal(h.audio.playing, false);
+  assert.equal(h.player.getState().playing, false);
+  assert.equal((await h.player.restore(null)).status, "ignored");
 });

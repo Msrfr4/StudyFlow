@@ -13,6 +13,20 @@ export const AUTO_DETECT = "auto";
 /** MyMemory anonymous per-request cap, in UTF-8 bytes. */
 export const MYMEMORY_MAX_BYTES = 500;
 
+/** Per-chunk MyMemory timeout; one slow chunk must not hang the page. */
+export const ONLINE_CHUNK_TIMEOUT_MS = 6_000;
+
+/**
+ * Overall deadline for one translation request (online attempt plus
+ * any offline fallback). Without it, a long text split into many
+ * 500-byte chunks could take minutes at the per-chunk timeout.
+ */
+export const TRANSLATION_DEADLINE_MS = 30_000;
+
+/** MyMemory chunks in flight at once: faster than sequential, still
+ *  polite to the anonymous endpoint. Results keep chunk order. */
+export const ONLINE_CHUNK_CONCURRENCY = 3;
+
 /** Pairs whose Bergamot models ship inside the app (see
  *  scripts/fetch-bergamot.mjs, which pins their SHA-256 hashes). */
 export const BUNDLED_PAIRS = ["en-ar", "ar-en"];
@@ -141,6 +155,51 @@ export function canTranslateOffline(from, to, installedPairs = []) {
   const available = new Set([...BUNDLED_PAIRS, ...installedPairs]);
   if (available.has(pairKey(from, to))) return true;
   return available.has(pairKey(from, "en")) && available.has(pairKey("en", to));
+}
+
+/**
+ * Offline status of one directed pair, for the language-picker labels
+ * and the current-pair badge. Availability is pair-relative (a
+ * language can be offline against English yet online-only against
+ * another language), so the UI labels each option against the
+ * language selected on the other side.
+ *
+ * Returns { status, label, missingPairs } where status is:
+ *  - "offline": bundled/installed models (direct or English pivot)
+ *    already cover the pair;
+ *  - "download-pack": downloading missingPairs (a direct pack, or the
+ *    missing pivot leg(s) through English) makes it work offline;
+ *  - "online-only": Mozilla publishes no model that could cover it.
+ */
+export function pairAvailability(from, to, installedPairs = []) {
+  if (from && from === to) {
+    return { status: "offline", label: "Offline available", missingPairs: [] };
+  }
+  if (!from || !to || from === AUTO_DETECT || to === AUTO_DETECT) {
+    return { status: "online-only", label: "Online only", missingPairs: [] };
+  }
+  if (canTranslateOffline(from, to, installedPairs)) {
+    return { status: "offline", label: "Offline available", missingPairs: [] };
+  }
+  const available = new Set([...BUNDLED_PAIRS, ...installedPairs]);
+  const downloadable = new Set(OFFLINE_PACK_PAIRS);
+  const direct = pairKey(from, to);
+  if (downloadable.has(direct)) {
+    return { status: "download-pack", label: "Download pack for offline", missingPairs: [direct] };
+  }
+  // Pivot through English: every leg must already be available or be
+  // a downloadable pack, with at least one leg still to download.
+  const legs = [];
+  if (from !== "en") legs.push(pairKey(from, "en"));
+  if (to !== "en") legs.push(pairKey("en", to));
+  const missingPairs = legs.filter((leg) => !available.has(leg));
+  if (
+    missingPairs.length > 0
+    && missingPairs.every((leg) => downloadable.has(leg))
+  ) {
+    return { status: "download-pack", label: "Download pack for offline", missingPairs };
+  }
+  return { status: "online-only", label: "Online only", missingPairs: [] };
 }
 
 // ---------------------------------------------------------------------------
@@ -386,6 +445,69 @@ export function parseMyMemoryResponse(body) {
   return decodeEntities(translated);
 }
 
+/** Milliseconds left until `deadlineAt` (epoch ms), never negative. */
+export function remainingMs(deadlineAt, now = Date.now()) {
+  if (!Number.isFinite(deadlineAt)) return 0;
+  return Math.max(0, deadlineAt - now);
+}
+
+/**
+ * Map `items` through async `worker(item, index, signal)` with at
+ * most `limit` workers in flight, preserving input order in the
+ * result regardless of completion order.
+ *
+ * The signal handed to workers aborts when the caller's signal
+ * aborts or when any worker fails, so in-flight requests can be
+ * cancelled instead of running to their own timeouts; no new items
+ * are started after a failure. `onProgress(completed, total)` fires
+ * after each success (a throwing callback never fails the work).
+ */
+export async function mapWithConcurrency(items, limit, worker, { signal, onProgress } = {}) {
+  const list = Array.from(items ?? []);
+  const results = new Array(list.length);
+  if (!list.length) return results;
+  const width = Math.max(1, Math.min(Math.floor(limit) || 1, list.length));
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  }
+  let nextIndex = 0;
+  let completed = 0;
+  let firstError = null;
+  const run = async () => {
+    while (!firstError && !controller.signal.aborted) {
+      const index = nextIndex;
+      nextIndex += 1;
+      if (index >= list.length) return;
+      try {
+        results[index] = await worker(list[index], index, controller.signal);
+      } catch (error) {
+        if (!firstError) {
+          firstError = error;
+          controller.abort();
+        }
+        return;
+      }
+      completed += 1;
+      try { onProgress?.(completed, list.length); } catch { /* Progress is advisory. */ }
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: width }, run));
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+  }
+  if (firstError) throw firstError;
+  if (controller.signal.aborted) {
+    const error = new Error("Translation cancelled.");
+    error.name = "AbortError";
+    throw error;
+  }
+  return results;
+}
+
 // ---------------------------------------------------------------------------
 // Dictionary (single English word, dictionaryapi.dev)
 // ---------------------------------------------------------------------------
@@ -558,6 +680,37 @@ export function assertPackSize(bytes, limit, label) {
 }
 
 /**
+ * Return the WebCrypto SubtleCrypto interface, or throw. Pack hash
+ * verification is fail-closed: a WebView without WebCrypto (or
+ * without SHA-256 digest) must refuse the pack, never install or
+ * load it unverified. Takes the crypto object explicitly so the
+ * missing-WebCrypto path is unit-testable.
+ */
+export function requireSubtleCrypto(cryptoLike) {
+  const subtle = cryptoLike?.subtle;
+  if (!subtle || typeof subtle.digest !== "function") {
+    throw new Error(
+      "This WebView cannot verify offline pack downloads (no SHA-256), so the pack was not installed.",
+    );
+  }
+  return subtle;
+}
+
+/**
+ * Parts of a previously installed pack that a replacement pack no
+ * longer contains (e.g. a split src/trg vocab replaced by a shared
+ * vocab). The installer deletes these in the same IndexedDB
+ * transaction that writes the new pack, so a reinstall never leaves
+ * stale model files behind.
+ */
+export function stalePackParts(oldFiles, newFiles) {
+  const keep = new Set((newFiles ?? []).map((file) => file?.part).filter(Boolean));
+  return (oldFiles ?? [])
+    .map((file) => file?.part)
+    .filter((part) => part && !keep.has(part));
+}
+
+/**
  * Pick the model to download for a pair from the Mozilla registry:
  * Release base-memory first (same architecture as the bundled pair),
  * then any Release model. Returns { from, to, architecture, files }
@@ -614,4 +767,49 @@ export function pickVoice(voices, code) {
   return voices.find((voice) => voice?.lang?.toLowerCase() === tag)
     || voices.find((voice) => voice?.lang?.toLowerCase().split("-")[0] === primary)
     || null;
+}
+
+/**
+ * Can this device actually speak `code` right now? Distinguishes the
+ * failure modes the UI must explain differently: no speechSynthesis
+ * at all, speechSynthesis reporting no voices yet (they load
+ * asynchronously in some WebViews), and voices installed but none
+ * for this language. `message` is ready to show; empty when a voice
+ * is available.
+ */
+export function ttsAvailability(voices, code, supported = true) {
+  const name = languageName(code);
+  const tag = ttsTag(code);
+  if (!supported) {
+    return {
+      status: "unsupported",
+      voice: null,
+      message:
+        "Text-to-speech is not available in this WebView, so listening is unavailable here. " +
+        "You can still copy the text into another app to hear it read aloud.",
+    };
+  }
+  if (!Array.isArray(voices) || !voices.length) {
+    return {
+      status: "no-voices",
+      voice: null,
+      message:
+        `No text-to-speech voices are reported yet, so ${name} cannot be spoken. ` +
+        "Wait a moment and try again; if it stays empty, install or enable a voice in " +
+        "Windows Settings → Time & language → Speech → Manage voices, or on Android in " +
+        "Settings → Accessibility → Text-to-speech output.",
+    };
+  }
+  const voice = pickVoice(voices, code);
+  if (!voice) {
+    return {
+      status: "no-voice",
+      voice: null,
+      message:
+        `No ${name} (${tag}) voice is installed, so this text cannot be spoken yet. ` +
+        `Add a ${name} voice in Windows Settings → Time & language → Speech → Manage voices, ` +
+        "or on Android in Settings → Accessibility → Text-to-speech output, then try again.",
+    };
+  }
+  return { status: "available", voice, message: "" };
 }

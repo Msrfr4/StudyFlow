@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { confirmDialog } from "./ConfirmDialog";
 import type { ElementType } from "react";
 import {
@@ -9,10 +9,11 @@ import {
 import { createSoundscape, SOUNDSCAPES } from "../engine/soundscape.js";
 import type { SoundscapeHandle, SoundscapeProfile } from "../engine/soundscape.js";
 import {
-  AUDIO_EXTENSIONS, createTrackPlayer, formatBytes, formatTrackTime, nextLoopMode, normalizeLoopMode,
-  nextTrackIndex, prevTrackIndex, totalTrackBytes,
+  AUDIO_EXTENSIONS, buildMusicPlaybackState, createTrackPlayer, formatBytes, formatTrackTime,
+  nextLoopMode, normalizeLoopMode, nextTrackIndex, parseMusicPlaybackState, prevTrackIndex,
+  resolveRestoredPlayback, shouldPersistPlaybackPosition, totalTrackBytes,
 } from "../engine/music.js";
-import type { LoopMode, TrackPlayer, TrackPlayerState } from "../engine/music.js";
+import type { LoopMode, MusicPlaybackState, TrackPlayer, TrackPlayerState } from "../engine/music.js";
 import {
   MUSIC_CHANGED_EVENT, addTrack, deleteTrack, getTrack, listTracks,
 } from "../lib/music-store";
@@ -66,6 +67,26 @@ function readSavedLoopMode(): LoopMode {
   } catch {
     return normalizeLoopMode(null);
   }
+}
+
+const PLAYBACK_STORAGE_KEY = "studyflow-music-playback";
+
+function readSavedPlayback(): MusicPlaybackState | null {
+  try {
+    return parseMusicPlaybackState(localStorage.getItem(PLAYBACK_STORAGE_KEY));
+  } catch {
+    return null;
+  }
+}
+
+// The legacy loop key stays authoritative when present (it is written on
+// every loop change); the playback snapshot mirrors it for completeness.
+function readInitialLoopMode(saved: MusicPlaybackState | null): LoopMode {
+  try {
+    const legacy = localStorage.getItem("studyflow-music-loop");
+    if (legacy !== null) return normalizeLoopMode(legacy);
+  } catch { /* fall through to the snapshot */ }
+  return saved?.loopMode ?? readSavedLoopMode();
 }
 
 function savePreference(key: string, value: string) {
@@ -135,7 +156,14 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
   const [selectedProfile, setSelectedProfile] = useState<SoundscapeProfile>(readSavedProfile);
   const [soundscapePlaying, setSoundscapePlaying] = useState(false);
   const [volume, setVolume] = useState(readSavedVolume);
-  const [lastKind, setLastKind] = useState<"soundscape" | "music">("soundscape");
+  // Previous session's playback snapshot (track/position/queue/loop),
+  // read once: the track is restored paused once the library loads,
+  // never auto-played. See the restore effect below.
+  const [initialPlayback] = useState(readSavedPlayback);
+  const [savedQueueIds] = useState<string[]>(() => initialPlayback?.queueIds ?? []);
+  const [lastKind, setLastKind] = useState<"soundscape" | "music">(
+    () => initialPlayback?.kind ?? "soundscape",
+  );
   // Selected vs loaded vs pending track identity lives in the track
   // player (engine/music.js); this mirrors its snapshots for rendering.
   const [musicState, setMusicState] = useState<TrackPlayerState>({
@@ -143,7 +171,7 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
   });
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [loopMode, setLoopMode] = useState<LoopMode>(readSavedLoopMode);
+  const [loopMode, setLoopMode] = useState<LoopMode>(() => readInitialLoopMode(initialPlayback));
   const [error, setError] = useState("");
   // Android media notification stays up while paused-after-playing so
   // the shade keeps a Play control; Stop (or leaving the Focus Room)
@@ -159,11 +187,38 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
   const volumeRef = useRef(volume);
   const onPlayingChangeRef = useRef(onPlayingChange);
   onPlayingChangeRef.current = onPlayingChange;
-  const tracksRef = useRef(tracks);
-  tracksRef.current = tracks;
+  // Queue order is the saved order reconciled with the library: deleted
+  // tracks drop out, newly added ones append. The list, Next/Prev and
+  // auto-advance all walk this order.
+  const orderedTracks = useMemo(() => {
+    const byId = new Map(tracks.map((track) => [track.id, track]));
+    return resolveRestoredPlayback({ queueIds: savedQueueIds }, tracks.map((track) => track.id))
+      .queueIds.flatMap((id) => {
+        const track = byId.get(id);
+        return track ? [track] : [];
+      });
+  }, [tracks, savedQueueIds]);
+  const orderedTracksRef = useRef(orderedTracks);
+  orderedTracksRef.current = orderedTracks;
   const loopModeRef = useRef(loopMode);
   loopModeRef.current = loopMode;
   const endedHandlerRef = useRef<() => void>(() => undefined);
+  // Playback persistence: positionRef mirrors `position` for flushes
+  // from event handlers; restoreAttemptedRef gates every write until
+  // the saved snapshot has been reconciled with the loaded library, so
+  // mounting can never overwrite it with an empty selection.
+  const positionRef = useRef(0);
+  const restoreAttemptedRef = useRef(false);
+  const lastPersistAtRef = useRef(0);
+  const pendingRestoreRef = useRef<{ trackId: string; positionSeconds: number } | null>(null);
+  const userChoseKindRef = useRef(false);
+  type PersistOverrides = {
+    trackId?: string | null;
+    positionSeconds?: number;
+    loopMode?: LoopMode;
+    kind?: "music" | "soundscape";
+  };
+  const persistPlaybackRef = useRef<(overrides?: PersistOverrides) => void>(() => undefined);
 
   const currentTrackId = musicState.selectedTrackId;
   const pendingTrackId = musicState.pendingTrackId;
@@ -173,6 +228,36 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
   const selectedOption = SOUNDSCAPES.find((item) => item.id === selectedProfile) ?? SOUNDSCAPES[0];
   // The shared slider tops out at 70% (the soundscape safety limit from
   // before); music files use the full slider range, so 70% is full volume.
+
+  function updatePosition(value: number) {
+    positionRef.current = value;
+    setPosition(value);
+  }
+
+  // Single write path for the playback snapshot. Reassigned every render
+  // so flushes from stable handlers (timeupdate, pagehide, unmount)
+  // always see the latest selection/queue/loop/kind.
+  persistPlaybackRef.current = (overrides = {}) => {
+    if (!restoreAttemptedRef.current) return;
+    const trackId = overrides.trackId !== undefined ? overrides.trackId : currentTrackId;
+    savePreference(PLAYBACK_STORAGE_KEY, JSON.stringify(buildMusicPlaybackState({
+      trackId,
+      positionSeconds: trackId
+        ? overrides.positionSeconds ?? positionRef.current
+        : 0,
+      queueIds: orderedTracks.map((track) => track.id),
+      loopMode: overrides.loopMode ?? loopMode,
+      kind: overrides.kind ?? lastKind,
+    })));
+    lastPersistAtRef.current = Date.now();
+  };
+
+  // Selection/queue/loop/kind changes persist immediately; position
+  // while playing is throttled in the timeupdate handler instead.
+  const queueSignature = orderedTracks.map((track) => track.id).join("\n");
+  useEffect(() => {
+    persistPlaybackRef.current();
+  }, [currentTrackId, loopMode, lastKind, queueSignature]);
 
   useEffect(() => {
     onPlayingChangeRef.current?.(playing);
@@ -237,7 +322,15 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
     // while it is still the selected track; events from a previous
     // source during a switch are ignored.
     audio.addEventListener("timeupdate", () => {
-      if (playerRef.current?.hasLoadedSelection()) setPosition(audio?.currentTime ?? 0);
+      if (!playerRef.current?.hasLoadedSelection()) return;
+      const current = audio?.currentTime ?? 0;
+      updatePosition(current);
+      // Throttled position checkpoint (pause/seek/hide/unmount flush
+      // immediately), so a crash/restart resumes near where it stopped
+      // without writing localStorage several times a second.
+      if (shouldPersistPlaybackPosition(lastPersistAtRef.current, Date.now())) {
+        persistPlaybackRef.current({ positionSeconds: current });
+      }
     });
     const onDuration = () => {
       if (audio && playerRef.current?.hasLoadedSelection() && Number.isFinite(audio.duration)) {
@@ -305,29 +398,55 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
   // was still starting cannot begin playing over a soundscape.
   const pauseMusic = useCallback(() => {
     playerRef.current?.pause();
+    // Flush the exact pause position (timeupdate writes are throttled).
+    persistPlaybackRef.current();
   }, []);
 
   const playTrack = useCallback(async (track: MusicTrackMeta) => {
     const trackPlayer = playerRef.current;
     if (!trackPlayer) return;
     const state = trackPlayer.getState();
+    // A restored-but-not-yet-loaded track keeps its saved position:
+    // pressing Play on it (even while its paused restore is still
+    // loading, which play() would otherwise read as "cancel") starts
+    // it at that position. Playing anything else supersedes the restore.
+    const pendingRestore = pendingRestoreRef.current?.trackId === track.id
+      ? pendingRestoreRef.current
+      : null;
+    if (!pendingRestore) pendingRestoreRef.current = null;
     const willLoad = state.pendingTrackId !== track.id && state.loadedTrackId !== track.id;
     const willStart = state.pendingTrackId !== track.id
       && !(state.loadedTrackId === track.id && state.selectedTrackId === track.id && state.playing);
     if (willStart) stopSoundscape(0.8);
+    userChoseKindRef.current = true;
     setLastKind("music");
     setError("");
     if (willLoad) {
-      setPosition(0);
+      updatePosition(pendingRestore?.positionSeconds ?? 0);
       setDuration(track.duration ?? 0);
     }
-    const result = await trackPlayer.play(track.id);
+    let result = await trackPlayer.play(track.id);
+    if (pendingRestore && result.status === "cancelled") {
+      // That click cancelled the paused restore load; it meant Play.
+      result = await trackPlayer.play(track.id);
+    }
+    if (pendingRestore && result.status === "playing") {
+      const audio = audioRef.current;
+      if (audio && trackPlayer.hasLoadedSelection() && pendingRestore.positionSeconds > 0) {
+        try { audio.currentTime = pendingRestore.positionSeconds; } catch { /* seek on metadata */ }
+        updatePosition(pendingRestore.positionSeconds);
+      }
+      pendingRestoreRef.current = null;
+      persistPlaybackRef.current();
+    } else if (result.status === "paused" || result.status === "cancelled") {
+      persistPlaybackRef.current();
+    }
     if (result.status === "not-found") {
       setError(`“${track.title}” could not be found on this device. It may have been deleted.`);
       // The previous selection was restored; show its real position.
       const audio = audioRef.current;
-      const restored = tracksRef.current.find((item) => item.id === result.restoredTrackId) ?? null;
-      setPosition(audio && trackPlayer.hasLoadedSelection() ? audio.currentTime : 0);
+      const restored = orderedTracksRef.current.find((item) => item.id === result.restoredTrackId) ?? null;
+      updatePosition(audio && trackPlayer.hasLoadedSelection() ? audio.currentTime : 0);
       setDuration(
         audio && trackPlayer.hasLoadedSelection() && Number.isFinite(audio.duration)
           ? audio.duration
@@ -345,13 +464,14 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
     // Ignore a late "ended" from a previous source while a switch is
     // loading or the loaded source is no longer the selection.
     if (!player.markEnded()) return;
-    const list = tracksRef.current;
+    const list = orderedTracksRef.current;
     const index = list.findIndex((track) => track.id === player.getState().selectedTrackId);
     const next = nextTrackIndex(index, list.length, loopModeRef.current, true);
     const audio = audioRef.current;
     if (next === -1) {
-      setPosition(0);
+      updatePosition(0);
       if (audio) audio.currentTime = 0;
+      persistPlaybackRef.current({ positionSeconds: 0 });
       return;
     }
     void playTrack(list[next]);
@@ -365,10 +485,95 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
     const hadSelection = player.getState().selectedTrackId !== null;
     if (player.retainTracks(tracks.map((track) => track.id))
       && hadSelection && player.getState().selectedTrackId === null) {
-      setPosition(0);
+      pendingRestoreRef.current = null;
+      updatePosition(0);
       setDuration(0);
     }
   }, [player, tracks, tracksLoading]);
+
+  // Restore the previous session once the library is known: same track
+  // selected and loaded PAUSED at its saved position (never auto-play),
+  // queue order and loop mode already applied above. A saved track that
+  // was deleted since simply clears the snapshot.
+  useEffect(() => {
+    // A library load error is not "track deleted": keep the snapshot
+    // and retry when a later reload succeeds.
+    if (tracksLoading || tracksError || restoreAttemptedRef.current) return;
+    restoreAttemptedRef.current = true;
+    const saved = initialPlayback;
+    if (!saved?.trackId) {
+      persistPlaybackRef.current({ trackId: null, positionSeconds: 0, kind: "soundscape" });
+      if (lastKind !== "soundscape") setLastKind("soundscape");
+      return;
+    }
+    const resolved = resolveRestoredPlayback(
+      saved,
+      tracks.map((track) => track.id),
+      new Map(tracks.map((track) => [track.id, track.duration])),
+    );
+    if (!resolved.trackId) {
+      setLastKind("soundscape");
+      updatePosition(0);
+      persistPlaybackRef.current({ trackId: null, positionSeconds: 0, kind: "soundscape" });
+      return;
+    }
+    const track = tracks.find((item) => item.id === resolved.trackId) ?? null;
+    // Don't override a soundscape the user already started while the
+    // library was loading; the track still restores paused behind it.
+    if (!userChoseKindRef.current) setLastKind(resolved.kind);
+    updatePosition(resolved.positionSeconds);
+    setDuration(track?.duration ?? 0);
+    pendingRestoreRef.current = {
+      trackId: resolved.trackId,
+      positionSeconds: resolved.positionSeconds,
+    };
+    void player.restore(resolved.trackId).then((result) => {
+      if (result.status === "restored") {
+        if (player.getState().selectedTrackId !== resolved.trackId
+          || !player.hasLoadedSelection()) return;
+        const audio = audioRef.current;
+        if (audio && resolved.positionSeconds > 0) {
+          try { audio.currentTime = resolved.positionSeconds; } catch { /* seek on metadata */ }
+        }
+        updatePosition(resolved.positionSeconds);
+        pendingRestoreRef.current = null;
+        persistPlaybackRef.current({ positionSeconds: resolved.positionSeconds });
+      } else if (result.status === "not-found" || result.status === "load-failed") {
+        pendingRestoreRef.current = null;
+        updatePosition(0);
+        setDuration(0);
+        setLastKind("soundscape");
+        persistPlaybackRef.current({ trackId: null, positionSeconds: 0, kind: "soundscape" });
+      }
+      // "stale": the user already took over playback; their action
+      // persists its own state (playTrack keeps the saved position).
+    });
+    // Runs once, when the library first loads successfully
+    // (restoreAttemptedRef); later library changes go through
+    // retainTracks/queue reconciliation instead.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tracks, tracksLoading, tracksError]);
+
+  // Flush position when the app is backgrounded/closed, where unmount
+  // cleanup may never run.
+  useEffect(() => {
+    const flush = () => {
+      const audio = audioRef.current;
+      const current = audio && playerRef.current?.hasLoadedSelection()
+        ? audio.currentTime
+        : positionRef.current;
+      persistPlaybackRef.current({ positionSeconds: current });
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", flush);
+    };
+  }, []);
 
   // Leaving the Focus Room stops everything, including a track that is
   // still loading: dispose invalidates its generation, clears the
@@ -376,6 +581,14 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
   useEffect(() => {
     const pendingStops = pendingStopsRef.current;
     return () => {
+      // Remember where playback stopped before tearing the player down,
+      // so returning (or restarting the app) restores it paused there.
+      const audio = audioRef.current;
+      persistPlaybackRef.current({
+        positionSeconds: audio && player.hasLoadedSelection()
+          ? audio.currentTime
+          : positionRef.current,
+      });
       player.dispose();
       soundscapeRef.current?.stop(0.25);
       soundscapeRef.current = null;
@@ -389,6 +602,7 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
   }, [player]);
 
   function toggleSoundscape(profile: SoundscapeProfile) {
+    userChoseKindRef.current = true;
     setSelectedProfile(profile);
     savePreference("studyflow-soundscape", profile);
     setLastKind("soundscape");
@@ -432,6 +646,7 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
       toggleSoundscape(profile);
       return;
     }
+    userChoseKindRef.current = true;
     setSelectedProfile(profile);
     savePreference("studyflow-soundscape", profile);
     setLastKind("soundscape");
@@ -462,23 +677,27 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
 
   function skip(direction: 1 | -1, fromMediaControls = false) {
     if (lastKind === "music" && currentTrack) {
-      const index = tracks.findIndex((track) => track.id === currentTrack.id);
+      const index = orderedTracks.findIndex((track) => track.id === currentTrack.id);
       if (direction === -1 && position > 3 && audioRef.current && player.hasLoadedSelection()) {
         audioRef.current.currentTime = 0;
-        setPosition(0);
+        pendingRestoreRef.current = null;
+        updatePosition(0);
+        persistPlaybackRef.current({ positionSeconds: 0 });
         return;
       }
       const next = direction === 1
-        ? nextTrackIndex(index, tracks.length, loopMode)
-        : prevTrackIndex(index, tracks.length, loopMode);
+        ? nextTrackIndex(index, orderedTracks.length, loopMode)
+        : prevTrackIndex(index, orderedTracks.length, loopMode);
       if (next === -1) {
         // Pausing here also cancels a still-loading start.
         pauseMusic();
         if (audioRef.current && player.hasLoadedSelection()) audioRef.current.currentTime = 0;
-        setPosition(0);
+        pendingRestoreRef.current = null;
+        updatePosition(0);
+        persistPlaybackRef.current({ positionSeconds: 0 });
         return;
       }
-      void playTrack(tracks[next]);
+      void playTrack(orderedTracks[next]);
       return;
     }
     const index = SOUNDSCAPES.findIndex((item) => item.id === selectedProfile);
@@ -510,7 +729,9 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
     // or on Windows system media controls.
     const audio = audioRef.current;
     if (audio && playerRef.current?.hasLoadedSelection()) audio.currentTime = 0;
-    setPosition(0);
+    pendingRestoreRef.current = null;
+    updatePosition(0);
+    persistPlaybackRef.current({ positionSeconds: 0 });
     setMediaActive(false);
   }, [pauseMusic, stopSoundscape]);
 
@@ -607,6 +828,7 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
     const next = nextLoopMode(loopMode);
     setLoopMode(next);
     savePreference("studyflow-music-loop", next);
+    persistPlaybackRef.current({ loopMode: next });
   }
 
   function seek(value: number) {
@@ -614,7 +836,9 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
     // Never seek the previous track's source while a switch is loading.
     if (!audio || !Number.isFinite(value) || !player.hasLoadedSelection()) return;
     audio.currentTime = value;
-    setPosition(value);
+    pendingRestoreRef.current = null;
+    updatePosition(value);
+    persistPlaybackRef.current({ positionSeconds: value });
   }
 
   const nowPlayingMusic = lastKind === "music" && currentTrack !== null;
@@ -677,7 +901,7 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
         </div>
       ) : (
         <div className="amb-track-list">
-          {tracks.map((track) => {
+          {orderedTracks.map((track) => {
             const isCurrent = track.id === currentTrackId;
             const isPlaying = isCurrent && trackPlaying;
             const isLoading = track.id === pendingTrackId;
@@ -810,7 +1034,7 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
       </div>
 
       <div className="audio-footnote">
-        <Headphones size={13} /> Sound stops automatically when you leave Focus Room.
+        <Headphones size={13} /> Sound stops when you leave Focus Room; your track, position, queue and loop mode are remembered on this device.
       </div>
     </section>
   );
@@ -897,6 +1121,17 @@ export function MyMusicSettings() {
     setActionError("");
     try {
       await deleteTrack(track.id);
+      // Don't leave a restore snapshot pointing at a deleted track.
+      const saved = readSavedPlayback();
+      if (saved?.trackId === track.id) {
+        savePreference(PLAYBACK_STORAGE_KEY, JSON.stringify(buildMusicPlaybackState({
+          ...saved,
+          trackId: null,
+          positionSeconds: 0,
+          queueIds: saved.queueIds.filter((id) => id !== track.id),
+          kind: "soundscape",
+        })));
+      }
       await reload();
     } catch (deleteError) {
       setActionError(deleteError instanceof Error ? deleteError.message : "That track could not be deleted.");

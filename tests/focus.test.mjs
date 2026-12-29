@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyPreferredSessionMinutes, buildAutoRestartedFocusState, checkpointFocusState, elapsedFocusSeconds, ensureFocusSessionId, focusPrimaryAction, hasPausedFocusSession, isFocusSessionComplete, pausedFocusReplacementConfirmation, focusSessionUnchanged, recoverFocusState, shouldAutoRestartFocus } from "../src/engine/focus.js";
+import { applyPreferredSessionMinutes, buildAutoRestartedFocusState, checkpointFocusState, elapsedFocusSeconds, ensureFocusSessionId, focusPrimaryAction, hasPausedFocusSession, isFocusSessionComplete, pausedFocusReplacementConfirmation, focusSessionUnchanged, recoverFocusState, shouldAutoRestartFocus, planAutoRestart, autoRestartCountdownRemaining, AUTO_RESTART_COUNTDOWN_SECONDS } from "../src/engine/focus.js";
 
 const base = { taskId: "task-1", mode: "pomodoro", targetSeconds: 1500, elapsedSeconds: 120, running: true, startedAt: 100_000, firstStartedAt: 90_000, sessionId: "session-1" };
 
@@ -279,4 +279,50 @@ test("startup applies preferred minutes over a persisted idle 25-minute timer", 
   // refresh() runs applyPreferredSessionMinutes on load, so Focus Room opens at 50:00.
   const persistedIdle = { taskId: "", mode: "pomodoro", targetSeconds: 25 * 60, elapsedSeconds: 0, running: false, startedAt: null, firstStartedAt: null, sessionId: null };
   assert.equal(applyPreferredSessionMinutes(persistedIdle, 50).targetSeconds, 50 * 60);
+});
+
+
+// --- Auto-restart countdown / cancel -----------------------------------
+
+test("natural completion with auto-restart on plans a cancellable countdown", () => {
+  const complete = { ...base, elapsedSeconds: 1500, running: false, startedAt: null };
+  assert.equal(AUTO_RESTART_COUNTDOWN_SECONDS, 5);
+  assert.deepEqual(
+    planAutoRestart(complete, { enabled: true, source: "natural-complete" }),
+    { action: "countdown", seconds: 5 },
+  );
+  assert.deepEqual(
+    planAutoRestart(complete, { enabled: true, source: "notification-complete" }),
+    { action: "countdown", seconds: 5 },
+  );
+  assert.deepEqual(
+    planAutoRestart({ ...complete, mode: "deep" }, { enabled: true, source: "natural-complete" }),
+    { action: "countdown", seconds: 5 },
+  );
+});
+
+test("manual finish and discard never auto-restart, even at the target", () => {
+  const complete = { ...base, elapsedSeconds: 1500, running: false, startedAt: null };
+  for (const source of ["manual-finish", "discard", undefined, "resume"]) {
+    assert.deepEqual(planAutoRestart(complete, { enabled: true, source }), { action: "none" });
+  }
+});
+
+test("countdown only when enabled, timed study mode, and target reached", () => {
+  const complete = { ...base, elapsedSeconds: 1500, running: false, startedAt: null };
+  assert.deepEqual(planAutoRestart(complete, { enabled: false, source: "natural-complete" }), { action: "none" });
+  assert.deepEqual(planAutoRestart({ ...complete, elapsedSeconds: 1499 }, { enabled: true, source: "natural-complete" }), { action: "none" });
+  assert.deepEqual(planAutoRestart({ ...complete, mode: "short", targetSeconds: 300, elapsedSeconds: 300 }, { enabled: true, source: "natural-complete" }), { action: "none" });
+  assert.deepEqual(planAutoRestart({ ...complete, mode: "flowtime", targetSeconds: 0, elapsedSeconds: 7200 }, { enabled: true, source: "natural-complete" }), { action: "none" });
+});
+
+test("countdown remaining shows full seconds first and clamps at zero", () => {
+  const deadline = 100_000;
+  assert.equal(autoRestartCountdownRemaining(deadline, deadline - 5000), 5);
+  assert.equal(autoRestartCountdownRemaining(deadline, deadline - 4999), 5);
+  assert.equal(autoRestartCountdownRemaining(deadline, deadline - 4000), 4);
+  assert.equal(autoRestartCountdownRemaining(deadline, deadline - 1), 1);
+  assert.equal(autoRestartCountdownRemaining(deadline, deadline), 0);
+  assert.equal(autoRestartCountdownRemaining(deadline, deadline + 60_000), 0);
+  assert.equal(autoRestartCountdownRemaining(Number.NaN, deadline), 0);
 });

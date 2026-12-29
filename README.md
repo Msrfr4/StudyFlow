@@ -5,18 +5,17 @@
 <h1 align="center">StudyFlow</h1>
 
 <p align="center">
-  <strong>Calm focus, smart planning — offline-first study companion for Windows &amp; Android</strong>
+  <strong>Calm focus, smart planning — offline-first study companion for Windows</strong>
 </p>
 
 <p align="center">
   <a href="https://github.com/Msrfr4/StudyFlow/actions/workflows/windows-release.yml"><img src="https://github.com/Msrfr4/StudyFlow/actions/workflows/windows-release.yml/badge.svg" alt="Windows CI" /></a>
-  <a href="https://github.com/Msrfr4/StudyFlow/actions/workflows/android-build.yml"><img src="https://github.com/Msrfr4/StudyFlow/actions/workflows/android-build.yml/badge.svg" alt="Android CI" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white" alt="Tauri 2" />
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" alt="React 19" />
   <img src="https://img.shields.io/badge/Rust-stable-DEA584?logo=rust&logoColor=black" alt="Rust" />
   <img src="https://img.shields.io/badge/SQLite-local--first-003B57?logo=sqlite&logoColor=white" alt="SQLite" />
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Android-lightgrey" alt="Windows and Android" />
+  <img src="https://img.shields.io/badge/platform-Windows%20(primary)-lightgrey" alt="Windows primary platform" />
 </p>
 
 <p align="center">
@@ -37,10 +36,17 @@ progress add up. It combines a deterministic study planner, a calm focus room,
 and honest statistics in one app — with your data stored locally in SQLite, so
 the core experience works fully offline and needs no account.
 
-One codebase (Tauri 2 + React + TypeScript + Rust) ships as a Windows desktop
-app and an Android app. Data is **not** synced between devices; each device
-keeps its own local database, and you can move a workspace manually with the
-built-in backup/restore (plain JSON, or password-encrypted).
+**Windows is the primary, actively developed platform.** The same codebase
+(Tauri 2 + React + TypeScript + Rust) can also build an Android app, but
+**Android development is currently paused**: the existing debug-signed APK
+may lag behind the Windows release, is not distributed through the Play
+Store, and receives no feature or support commitment until work resumes.
+
+There is **no sync** — no account, no cloud, no automatic transfer between
+devices. Each installation keeps its own local database. The only way to
+move a workspace is manually, with the built-in backup/restore (plain JSON,
+or password-encrypted); restoring replaces the destination workspace, it
+does not merge two workspaces.
 
 ## Screenshots
 
@@ -48,7 +54,7 @@ built-in backup/restore (plain JSON, or password-encrypted).
 | --- | --- |
 | ![StudyFlow dashboard](docs/assets/dashboard.png) | ![StudyFlow focus room](docs/assets/focus-room.png) |
 
-| Statistics | Android — Focus |
+| Statistics | Android — Focus (paused platform) |
 | --- | --- |
 | ![StudyFlow statistics](docs/assets/statistics.png) | ![StudyFlow focus on Android](docs/assets/mobile-focus.png) |
 
@@ -56,7 +62,7 @@ built-in backup/restore (plain JSON, or password-encrypted).
 
 | Area | What you get |
 | --- | --- |
-| **Focus** | 25-minute and 60-minute presets plus a custom duration; open-ended Flowtime sessions; pause/resume with timestamp-based recovery after a restart; a minimal focus mode; resume points and a brain-dump capture so interruptions don't lose your place. On Windows, floating mini windows keep the timer and controls visible while you work in other apps. On Android, a persistent notification shows the running session and lets you control it from the background. A guided spotlight tour introduces the main screens on first run. |
+| **Focus** | 25-minute and 60-minute presets plus a custom duration; open-ended Flowtime sessions; pause/resume with timestamp-based recovery after a restart; a minimal focus mode; resume points and a brain-dump capture so interruptions don't lose your place. On Windows, floating mini windows keep the timer and controls visible while you work in other apps. On Android (paused, see above), a persistent notification shows the running session and lets you control it from the background. A guided spotlight tour introduces the main screens on first run. |
 | **Ambience** | Real-recording soundscapes (rain, ocean, forest, piano, fireplace, and more; credits in Settings → About & licenses) with crossfades — no streaming required — plus **My music**: play your own audio files from inside the focus room, stored on-device only. |
 | **Plan** | Subjects, tasks with subtasks, and exams with chapter/topic preparation tracking. A deterministic, explainable scheduler proposes a daily and seven-day plan inside your availability windows, respecting busy blocks, breaks, and a daily capacity cap. It proposes and waits for your approval — it never silently overwrites locked or manually placed blocks, and missed work is replanned without shaming. |
 | **Insights** | Statistics built from your recorded focus sessions: daily and weekly totals, streaks and planned-rest/exception days that preserve continuity, per-subject breakdowns, an activity heatmap, and plain-language insights into your study rhythm. |
@@ -81,10 +87,12 @@ Download the NSIS installer (`StudyFlow_0.5.0_x64-setup.exe`) and run it.
 Requires Windows 10/11 (x64) with Microsoft Edge WebView2 (preinstalled on
 current Windows versions).
 
-### Android (ARM64)
+### Android (ARM64) — paused
 
-Download `app-universal-debug.apk` from Releases (or from the **Build StudyFlow for Android**
-workflow artifact) and install it on a 64-bit ARM phone running Android 7.0
+Android development is paused; this build is provided as-is and may not
+match the current Windows version. Download `app-universal-debug.apk` from
+Releases (or from the **Build StudyFlow for Android** workflow artifact)
+and install it on a 64-bit ARM phone running Android 7.0
 (API 24) or newer. Android will ask you to allow installing unknown apps for
 your browser/file manager — allow it for this install, then confirm
 **Install**.
@@ -103,8 +111,9 @@ your browser/file manager — allow it for this install, then confirm
 - Current stable Rust toolchain
 - **Windows:** Microsoft C++ Build Tools with *Desktop development with C++*,
   plus Microsoft Edge WebView2
-- **Android:** JDK 17, Android SDK + NDK (`ANDROID_HOME` / `NDK_HOME` set),
-  and the Rust Android target: `rustup target add aarch64-linux-android`
+- **Android (paused):** JDK 17, Android SDK + NDK (`ANDROID_HOME` /
+  `NDK_HOME` set), and the Rust Android target:
+  `rustup target add aarch64-linux-android`
 
 ### Run in development
 
@@ -122,7 +131,7 @@ npm run build
 # Windows installer (NSIS)
 npm run tauri:build
 
-# Android APK (debug-signed, ARM64)
+# Android APK (debug-signed, ARM64; platform paused)
 npm run tauri:android:init   # first time only — generates the Gradle project
 npm run tauri:android:build
 ```
@@ -135,14 +144,18 @@ For `tauri:dev`, run `npm run fetch:bergamot` once so offline translation
 works in development too.
 
 The generated Android Gradle project (`src-tauri/gen/android`) is not
-committed; CI initializes it on each clean runner. You can also build both
-platforms in GitHub Actions without a local toolchain — see
+committed; CI initializes it on each clean runner. You can also build in
+GitHub Actions without a local toolchain — see
 [docs/BUILD_WITH_GITHUB.md](docs/BUILD_WITH_GITHUB.md).
 
 ### Tests
 
 ```bash
 npm test
+# Rust unit + backup regression tests (restore round-trip, invalid-backup
+# rollback, encrypted-backup wrong-password/tamper)
+cargo test --manifest-path src-tauri/Cargo.toml
+python tests/sqlite_smoke_test.py
 ```
 
 ## Architecture
@@ -158,10 +171,12 @@ StudyFlow is a single Tauri 2 application:
   transactional backup restore (with hardcoded table/column allowlists) and
   platform notification support. A small Tauri plugin crate
   (`crates/tauri-plugin-studyflow-service`) backs the Android background focus
-  notification.
+  notification (Android is paused; the crate is kept building, not extended).
 - **Storage** — SQLite via the official Tauri SQL plugin, stored in Tauri's
   app-config directory for `com.studyflow.desktop` (roaming app data on
-  Windows, private internal storage on Android). All queries are
+  Windows; private internal storage on the paused Android build). There is
+  no sync layer: installations never exchange data automatically, and a
+  backup file moved by hand is the only transfer path. All queries are
   parameterized.
 - **Scheduler** — deterministic and local: it ranks unfinished tasks and exam
   topics by priority, urgency, and remaining work, places sessions only inside
@@ -194,15 +209,19 @@ More detail lives in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   recovery if you forget it — a wrong password, or any tampering with the
   file, fails decryption. Plain backups from earlier versions still import
   unchanged.
-- **Updates ask first.** StudyFlow checks GitHub Releases for a newer
-  version on launch (at most once a day) and from Settings → Updates, and
-  only downloads/installs a signed update inside the app after you confirm
-  "Update now" (choosing "Later" just dismisses the prompt). No study data
-  is sent. Until signed updater artifacts are published with a release,
-  the in-app install reports none available and you can download the
-  installer from the release page yourself. The Windows installer is
-  currently **unsigned** (no code-signing certificate has been bought), so
-  SmartScreen may warn for manual installs — see the note under Download.
+- **Auto-update is built but not live yet.** The Tauri updater code is in
+  the app (it would check GitHub Releases at most once a day and from
+  Settings → Updates, and would only download/install a signed update
+  after you confirm "Update now"; choosing "Later" just dismisses the
+  prompt, and no study data is sent). However, signed updater artifacts
+  are **not currently published** with releases
+  (`createUpdaterArtifacts` is off until the signing secret is configured
+  in CI — see [docs/AUTO_UPDATE.md](docs/AUTO_UPDATE.md)), so today the
+  in-app check finds no installable update and updating means downloading
+  the new installer from the Releases page yourself. The Windows
+  installer is also currently **unsigned** (no code-signing certificate
+  has been bought), so SmartScreen may warn for manual installs — see the
+  note under Download.
 
 See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
 

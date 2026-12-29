@@ -33,7 +33,7 @@ import {
 } from "./lib/db";
 import { buildAvailability, generateStudyPlan, generateStudyWeek } from "./engine/scheduler.js";
 import { exportBackupToFile, exportEncryptedBackupToFile, maybeWriteDailyAutoBackup, writeAutoBackup } from "./lib/backup";
-import { applyPreferredSessionMinutes, buildAutoRestartedFocusState, checkpointFocusState, elapsedFocusSeconds, ensureFocusSessionId, focusPrimaryAction, isFocusSessionComplete, pausedFocusReplacementConfirmation, focusSessionUnchanged, recoverFocusState, shouldAutoRestartFocus, FOCUS_DURATION_PRESETS, isPresetDurationMinutes, validateCustomDurationMinutes } from "./engine/focus.js";
+import { applyPreferredSessionMinutes, buildAutoRestartedFocusState, checkpointFocusState, elapsedFocusSeconds, ensureFocusSessionId, focusPrimaryAction, isFocusSessionComplete, pausedFocusReplacementConfirmation, focusSessionUnchanged, recoverFocusState, planAutoRestart, autoRestartCountdownRemaining, FOCUS_DURATION_PRESETS, isPresetDurationMinutes, validateCustomDurationMinutes } from "./engine/focus.js";
 import { flowtimeBreakSuggestionMinutes } from "./engine/flowtime.js";
 import { buildFocusNotificationPayload, decideFocusNotificationAction } from "./engine/focus-notification.js";
 import { listenFocusNotificationActions, syncFocusNotification, takePendingFocusNotificationActions } from "./lib/focus-notification";
@@ -69,6 +69,7 @@ type Page = typeof NAV[number]["id"] | "settings";
    Calendar/Exams/Statistics/Subjects/Profile/Settings/App tour -> More sheet. */
 type Modal = "task" | "subject" | "exam" | "lecture" | "topic" | null;
 type FocusState = { taskId: string; mode: string; targetSeconds: number; elapsedSeconds: number; running: boolean; startedAt: number | null; firstStartedAt: number | null; sessionId: string | null; needsRecovery?: boolean; recoveryGapSeconds?: number };
+type AutoRestartCountdown = { sessionKey: string | number; deadlineMs: number; completedAtMs: number; secondsLeft: number };
 const defaultSettings: Settings = { theme: "deep-tide", daily_goal_minutes: 180, preferred_session_minutes: 45, short_break_minutes: 10, long_break_minutes: 20, available_days: [1,2,3,4,5,6], availability_start: "16:00", availability_end: "22:00", display_name: "", profile_avatar: "" };
 
 function readDailyEnergyLevel(date: string): EnergyLevel {
@@ -175,6 +176,12 @@ export default function App() {
   const miniTimerVersionRef=useRef(0);
   const autoRestartHandledRef=useRef<string|number|null>(null);
   const [autoRestartFocus,setAutoRestartFocus]=useState(()=>{try{return localStorage.getItem("studyflow-focus-auto-restart")==="1";}catch{return false;}});
+  // Pending auto-restart: the completed session stays paused (unsaved)
+  // during the countdown so Cancel leaves it for a manual Finish.
+  const [autoRestartCountdown,setAutoRestartCountdown]=useState<AutoRestartCountdown|null>(null);
+  const autoRestartCountdownRef=useRef<AutoRestartCountdown|null>(null);
+  function cancelAutoRestartCountdown(){if(autoRestartCountdownRef.current){autoRestartCountdownRef.current=null;setAutoRestartCountdown(null);}}
+  function scheduleAutoRestartCountdown(sessionKey:string|number,completedAtMs:number,seconds:number){const next={sessionKey,deadlineMs:Date.now()+seconds*1000,completedAtMs,secondsLeft:seconds};autoRestartCountdownRef.current=next;setAutoRestartCountdown(next);}
   const [finishingFocus,setFinishingFocus]=useState(false);
   const [search,setSearch]=useState("");
   const [planningDate,setPlanningDate]=useState(localDateKey());
@@ -225,18 +232,47 @@ export default function App() {
   useEffect(()=>{if(focus.mode!=="flowtime"&&focus.running&&focus.startedAt&&focusElapsed>=focus.targetSeconds){
     const alertKey=focus.sessionId||focus.firstStartedAt||focus.startedAt;
     // Completion sound always plays, including when auto-restart is on, so
-    // the user hears that the session ended and a new one has begun.
+    // the user hears that the session ended before the next one begins.
     if(alertedFocusSessionRef.current!==alertKey){alertedFocusSessionRef.current=alertKey;ringTimerAlert();}
     setFocus(current=>current.running?{...current,elapsedSeconds:current.targetSeconds,running:false,startedAt:null}:current);
-    // Auto-restart exactly once per completed session: save/credit it via
-    // the idempotent finish path, then start a fresh session with a new id.
-    // On save failure finishFocus keeps the completed state for manual
-    // retry and nothing restarts (handled key prevents a retry loop).
-    if(shouldAutoRestartFocus({...focus,elapsedSeconds:focusElapsed},autoRestartFocus)&&autoRestartHandledRef.current!==alertKey){
+    // Auto-restart exactly once per completed session, after a brief
+    // cancellable countdown (see the countdown effect): expiry saves/
+    // credits it via the idempotent finish path, then starts a fresh
+    // session with a new id. On save failure finishFocus keeps the
+    // completed state for manual retry and nothing restarts (handled
+    // key prevents a retry loop). Cancel leaves it paused-complete.
+    const plan=planAutoRestart({...focus,elapsedSeconds:focusElapsed},{enabled:autoRestartFocus,source:"natural-complete"});
+    if(plan.action==="countdown"&&autoRestartHandledRef.current!==alertKey){
       autoRestartHandledRef.current=alertKey;
-      void finishFocus({autoRestart:true});
+      scheduleAutoRestartCountdown(alertKey??Date.now(),Date.now(),plan.seconds);
     }
   }},[focus.mode,focus.running,focus.startedAt,focus.firstStartedAt,focus.sessionId,focus.targetSeconds,focusElapsed,autoRestartFocus]);
+  // Countdown ticker: updates the banner each second-ish and, at
+  // expiry, auto-restarts only if this exact completed session is
+  // still current and the toggle is still on. The completed session
+  // is saved as of its completion instant; the new session starts at
+  // expiry, so countdown time is credited to neither.
+  useEffect(()=>{
+    if(!autoRestartCountdown)return;
+    const tick=()=>{
+      const current=autoRestartCountdownRef.current;
+      if(!current||current.sessionKey!==autoRestartCountdown.sessionKey)return;
+      const remaining=autoRestartCountdownRemaining(current.deadlineMs);
+      if(remaining>0){
+        if(remaining!==current.secondsLeft){const next={...current,secondsLeft:remaining};autoRestartCountdownRef.current=next;setAutoRestartCountdown(next);}
+        return;
+      }
+      autoRestartCountdownRef.current=null;setAutoRestartCountdown(null);
+      const focusNow=focusRef.current;
+      const keyNow=focusNow.sessionId||focusNow.firstStartedAt||focusNow.startedAt;
+      if(keyNow!==current.sessionKey||focusNow.running)return;
+      if(planAutoRestart({...focusNow,elapsedSeconds:focusNow.targetSeconds},{enabled:autoRestartFocusRef.current,source:"natural-complete"}).action!=="countdown")return;
+      void finishFocusRef.current({autoRestart:true,atMs:current.completedAtMs,restartAtMs:Date.now()});
+    };
+    const timer=window.setInterval(tick,200);
+    tick();
+    return()=>window.clearInterval(timer);
+  },[autoRestartCountdown?.sessionKey,autoRestartCountdown?.deadlineMs]);
   useEffect(()=>()=>{const context=timerAudioRef.current;timerAudioRef.current=null;if(context&&context.state!=="closed")void context.close().catch(()=>{});},[]);
   const persistenceBucket=Math.floor(now/5000);
   useEffect(()=>{try{const snapshot=focus.running?checkpointFocusState(focus,Date.now()):focus;localStorage.setItem("studyflow-focus",JSON.stringify(snapshot));}catch{/* Focus keeps running in memory if storage is unavailable. */}},[focus,persistenceBucket]);
@@ -307,6 +343,7 @@ export default function App() {
     return true;
   }
   async function handleUseRescue(action:RescueAction){
+    cancelAutoRestartCountdown();
     if(finishInFlightRef.current)return;
     if(!await confirmReplaceFocusSession("Rescue Mode"))return;
     setBreakSuggestion(null);
@@ -390,17 +427,21 @@ export default function App() {
     try{playTimerAlert(context);}catch{}
   }
   function handleToggleAutoRestartFocus(enabled:boolean){
+    if(!enabled)cancelAutoRestartCountdown();
     setAutoRestartFocus(enabled);
     try{localStorage.setItem("studyflow-focus-auto-restart",enabled?"1":"0");}catch{/* Preference still applies for this run. */}
     if(enabled)enableTimerAudio();
   }
-  function startFocus(){enableTimerAudio();setBreakSuggestion(null);setFocus(current=>({...current,running:true,startedAt:Date.now(),firstStartedAt:current.firstStartedAt||Date.now(),sessionId:current.sessionId||crypto.randomUUID(),needsRecovery:false}));}
+  function startFocus(){cancelAutoRestartCountdown();enableTimerAudio();setBreakSuggestion(null);setFocus(current=>({...current,running:true,startedAt:Date.now(),firstStartedAt:current.firstStartedAt||Date.now(),sessionId:current.sessionId||crypto.randomUUID(),needsRecovery:false}));}
   // atMs is the shade-tap timestamp for background actions: pause
   // freezes elapsed at the tap, resume anchors startedAt at the tap,
   // so time between tap and JS delivery is never credited/lost.
-  function pauseFocus(atMs?:number){const at=typeof atMs==="number"&&Number.isFinite(atMs)?atMs:Date.now();setFocus(current=>({...current,elapsedSeconds:elapsedFocusSeconds(current,at),running:false,startedAt:null}));}
-  function resumeFocus(atMs?:number){const at=typeof atMs==="number"&&Number.isFinite(atMs)?atMs:Date.now();enableTimerAudio();setBreakSuggestion(null);setFocus(current=>({...current,running:true,startedAt:at,firstStartedAt:current.firstStartedAt||at,sessionId:current.sessionId||crypto.randomUUID(),needsRecovery:false}));}
-  async function finishFocus(options:{autoRestart?:boolean;atMs?:number}={}){
+  function pauseFocus(atMs?:number){cancelAutoRestartCountdown();const at=typeof atMs==="number"&&Number.isFinite(atMs)?atMs:Date.now();setFocus(current=>({...current,elapsedSeconds:elapsedFocusSeconds(current,at),running:false,startedAt:null}));}
+  function resumeFocus(atMs?:number){cancelAutoRestartCountdown();const at=typeof atMs==="number"&&Number.isFinite(atMs)?atMs:Date.now();enableTimerAudio();setBreakSuggestion(null);setFocus(current=>({...current,running:true,startedAt:at,firstStartedAt:current.firstStartedAt||at,sessionId:current.sessionId||crypto.randomUUID(),needsRecovery:false}));}
+  async function finishFocus(options:{autoRestart?:boolean;atMs?:number;restartAtMs?:number}={}){
+    // A manual Finish (in-app or shade) during the countdown cancels
+    // the pending auto-restart: finishing deliberately never restarts.
+    if(!options.autoRestart)cancelAutoRestartCountdown();
     // Synchronous guard, set before any await: a double-click (or a second
     // Finish button) can never start a second save of the same session.
     if(finishInFlightRef.current)return;
@@ -426,10 +467,12 @@ export default function App() {
         return;
       }
       if(options.autoRestart){
-        // Completed session saved exactly once above; begin the next one
-        // immediately with the same task/mode/duration and a NEW session id.
+        // Completed session saved exactly once above (as of atMs, its
+        // completion instant); begin the next one now — after the
+        // countdown — with the same task/mode/duration and a NEW id.
         setBreakSuggestion(null);
-        setFocus(buildAutoRestartedFocusState(focus,{now:atMs,sessionId:crypto.randomUUID()}));
+        const restartAtMs=typeof options.restartAtMs==="number"&&Number.isFinite(options.restartAtMs)?options.restartAtMs:Date.now();
+        setFocus(buildAutoRestartedFocusState(focus,{now:restartAtMs,sessionId:crypto.randomUUID()}));
       }else{
         setBreakSuggestion(suggestedBreak?{minutes:suggestedBreak,elapsedSeconds:elapsed}:null);
         setFocus({taskId:"",mode:"pomodoro",targetSeconds:settings.preferred_session_minutes*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null,sessionId:null});
@@ -441,7 +484,10 @@ export default function App() {
       setFinishingFocus(false);
     }
   }
+  const finishFocusRef=useRef(finishFocus);
+  finishFocusRef.current=finishFocus;
   async function startSuggestedBreak(minutes:number){
+    cancelAutoRestartCountdown();
     if(finishInFlightRef.current)return;
     if(!await confirmReplaceFocusSession("Starting a break"))return;
     const startedAt=Date.now();
@@ -452,7 +498,7 @@ export default function App() {
   // Shade Cancel passes skipConfirmation: it discards directly without
   // saving (Mohamed's explicit decision for the shade). The in-app
   // discard button keeps the recorded-time confirmation.
-  async function discardFocus(options?:{skipConfirmation?:boolean}){if(finishInFlightRef.current)return;if(options?.skipConfirmation!==true&&!await confirmReplaceFocusSession("Discarding this session"))return;setBreakSuggestion(null);setFocus({taskId:"",mode:"pomodoro",targetSeconds:settings.preferred_session_minutes*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null,sessionId:null});}
+  async function discardFocus(options?:{skipConfirmation?:boolean}){cancelAutoRestartCountdown();if(finishInFlightRef.current)return;if(options?.skipConfirmation!==true&&!await confirmReplaceFocusSession("Discarding this session"))return;setBreakSuggestion(null);setFocus({taskId:"",mode:"pomodoro",targetSeconds:settings.preferred_session_minutes*60,elapsedSeconds:0,running:false,startedAt:null,firstStartedAt:null,sessionId:null});}
 
   // Android ongoing shade notification mirrors the focus session
   // (start/pause/resume/complete/auto-restart/finish/discard all flow
@@ -475,12 +521,16 @@ export default function App() {
     const at=typeof atMs==="number"&&Number.isFinite(atMs)?atMs:Date.now();
     const alertKey=focusRef.current.sessionId||focusRef.current.firstStartedAt||focusRef.current.startedAt;
     if(alertedFocusSessionRef.current!==alertKey){alertedFocusSessionRef.current=alertKey;ringTimerAlert();}
-    if(shouldAutoRestartFocus({...focusRef.current,elapsedSeconds:focusRef.current.targetSeconds},autoRestartFocusRef.current)){
+    const plan=planAutoRestart({...focusRef.current,elapsedSeconds:focusRef.current.targetSeconds},{enabled:autoRestartFocusRef.current,source:"notification-complete"});
+    if(plan.action==="countdown"){
       if(autoRestartHandledRef.current===alertKey)return;
-      autoRestartHandledRef.current=alertKey;
-      // Save the completed session exactly once, then start the next
-      // one anchored at the completion instant the service reported.
-      void finishFocus({autoRestart:true,atMs:at});
+      autoRestartHandledRef.current=alertKey??at;
+      // Same cancellable countdown as in-app completion; the grace
+      // runs from delivery (so a late drain still lets the user
+      // cancel), while the session is saved as of the completion
+      // instant the service reported.
+      setFocus(current=>({...current,elapsedSeconds:current.targetSeconds,running:false,startedAt:null}));
+      scheduleAutoRestartCountdown(alertKey??at,at,plan.seconds);
     }else{
       setFocus(current=>({...current,elapsedSeconds:current.targetSeconds,running:false,startedAt:null}));
     }
@@ -615,6 +665,7 @@ export default function App() {
 
   return <div className={`app-shell ${focusMinimal?"minimal-focus-shell":""} ${sidebarCollapsed?"sidebar-collapsed":""}`}>
     <ConfirmHost/>
+    {autoRestartCountdown&&<div className="auto-restart-countdown" role="status" aria-live="polite"><span>Session complete. Next session starts in {autoRestartCountdown.secondsLeft}s…</span><button type="button" className="button ghost small" onClick={cancelAutoRestartCountdown}>Cancel</button></div>}
     {updateProgress&&<div className="update-progress-banner" role="status" aria-live="polite"><span>Downloading StudyFlow {updateProgress.version} update{updateProgress.pct===null?"…":` — ${Math.round(updateProgress.pct)}%`}</span><span className="update-progress-track"><span style={{width:updateProgress.pct===null?"35%":`${Math.min(100,Math.max(0,updateProgress.pct))}%`}}/></span></div>}
     <aside className="sidebar">
       <div className="brand"><img className="brand-mark" src={STUDYFLOW_LOGO} alt="StudyFlow logo"/><div><strong>StudyFlow</strong><span>YOUR STUDY SPACE</span></div></div>
@@ -1023,7 +1074,7 @@ function FocusPage({displayName,focus,remaining,tasks,sessions,todaySeconds,toda
    {!minimalMode&&<div className="focus-mode-switch" role="group" aria-label="Session mode" data-tour="focus-modes">{[{id:"pomodoro",label:"Pomodoro"},{id:"deep",label:"Deep work"},{id:"flowtime",label:"Flowtime"},{id:"short",label:"Short break"},{id:"long",label:"Long break"}].map(m=><button key={m.id} className={focus.mode===m.id?"selected":""} onClick={()=>onMode(m.id)} disabled={focus.running||focus.elapsedSeconds>0}>{m.label}</button>)}</div>}
    {!minimalMode&&isFlowtime&&<div className="flowtime-mode-hint"><Clock3 size={14}/> Open-ended focus · no countdown or automatic stop</div>}
    {!minimalMode&&(focus.mode==="pomodoro"||focus.mode==="deep")&&<><div className="focus-duration-picker" role="group" aria-label="Session length" data-tour="focus-lengths"><span>SESSION LENGTH</span>{FOCUS_DURATION_PRESETS.map(minutes=><button key={minutes} className={!customDurationSelected&&focus.targetSeconds===minutes*60?"selected":""} onClick={()=>{setCustomDurationOpen(false);setCustomDurationError("");onDuration(minutes);}} disabled={focus.running||focus.elapsedSeconds>0}>{minutes}<small>min</small></button>)}<button className={customDurationSelected?"selected":""} onClick={openCustomDuration} disabled={focus.running||focus.elapsedSeconds>0} aria-expanded={customDurationOpen}>Custom{!isPresetDurationMinutes(focusMinutes)&&<small>{focusMinutes} min</small>}</button></div>{customDurationOpen&&<div className="focus-custom-duration"><label htmlFor="custom-duration-minutes">Minutes</label><input id="custom-duration-minutes" type="number" inputMode="numeric" min={1} max={480} step={1} autoFocus value={customDurationValue} onChange={event=>{setCustomDurationValue(event.target.value);setCustomDurationError("");}} onKeyDown={event=>{if(event.key==="Enter"){event.preventDefault();applyCustomDuration();}}} placeholder="e.g. 90" aria-invalid={Boolean(customDurationError)}/><button type="button" className="button primary small" onClick={applyCustomDuration} disabled={focus.running||focus.elapsedSeconds>0}>Set length</button>{customDurationError&&<span className="focus-custom-error" role="alert">{customDurationError}</span>}</div>}</>}
-   {!isFlowtime&&focus.mode!=="short"&&focus.mode!=="long"&&<label className="focus-auto-restart"><span><strong>Auto-restart session</strong><small>When the timer ends, save it and immediately start the next one. The completion sound still plays.</small></span><button type="button" role="switch" aria-checked={autoRestart} aria-label="Auto-restart session" className={`focus-auto-restart-switch ${autoRestart?"on":""}`} onClick={()=>onToggleAutoRestart(!autoRestart)}><span/></button></label>}
+   {!isFlowtime&&focus.mode!=="short"&&focus.mode!=="long"&&<label className="focus-auto-restart"><span><strong>Auto-restart session</strong><small>When the timer ends, the completion sound plays, then the next session starts after a 5-second countdown you can cancel.</small></span><button type="button" role="switch" aria-checked={autoRestart} aria-label="Auto-restart session" className={`focus-auto-restart-switch ${autoRestart?"on":""}`} onClick={()=>onToggleAutoRestart(!autoRestart)}><span/></button></label>}
    {breakSuggestion!==null&&<div className="flowtime-break-suggestion"><div className="flowtime-break-copy"><strong dir="auto">{firstName(displayName)?`Nice work, ${firstName(displayName)}. Take a breather?`:"Nice work. Take a breather?"}</strong><span>You focused for {formatClock(breakSuggestion.elapsedSeconds)}. A short reset can help you return fresh.</span></div><div className="flowtime-break-length"><span>Break length</span><SelectField ariaLabel="Break length" value={String(suggestedBreakMinutes)} onChange={value=>setSuggestedBreakMinutes(Number(value))} options={[5,10,15,20].map(minutes=>({value:String(minutes),label:`${minutes} minutes`}))}/></div><button className="button primary small" onClick={()=>onStartSuggestedBreak(suggestedBreakMinutes)}>Start break</button><button className="button ghost small" onClick={onDismissBreakSuggestion}>Not now</button></div>}
    {focus.needsRecovery&&<div className="recovery-banner"><AlarmClock size={16}/><div><strong>Session interrupted</strong><span>Your verified focus time is {formatClock(elapsed)}. {focus.recoveryGapSeconds?`An additional ${formatClock(focus.recoveryGapSeconds)} could not be verified because the app may have been closed or Windows was asleep. `:""}Resume from here or save the partial session.</span></div><button onClick={onDiscard} disabled={finishing} aria-label="Dismiss"><X size={16}/></button></div>}
    <div className="timer-stage" data-tour="focus-timer"><div className="timer-aura"/><div className="timer-halo halo-one"/><div className="timer-halo halo-two"/><svg className="timer-svg" viewBox="0 0 300 300"><circle cx="150" cy="150" r="132" className="timer-track"/><circle cx="150" cy="150" r="132" className="timer-progress" style={{strokeDasharray:829,strokeDashoffset:829*(1-pct/100)}}/></svg><div className="timer-center"><span className="timer-state">{focus.running?"IN THE ZONE":sessionComplete?"SESSION COMPLETE":focus.elapsedSeconds>0?"SESSION PAUSED":"READY WHEN YOU ARE"}</span><strong>{formatClock(remaining)}</strong><span>{isFlowtime?"FLOWTIME · ELAPSED":focus.mode==="pomodoro"?"FOCUS SESSION":focus.mode==="deep"?"DEEP WORK":focus.mode==="short"?"SHORT BREAK":"LONG BREAK"}</span></div></div>

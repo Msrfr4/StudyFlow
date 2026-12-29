@@ -1,3 +1,15 @@
+# STAGED COPY — not active from docs/. Copy this file over
+# .github/workflows/android-build.yml to activate it (Luna's GitHub App
+# has no workflows permission, so Mohamed applies workflow changes).
+# Changes vs the active workflow: `npm ci` (package-lock.json is now
+# committed, so installs are reproducible). No `cargo test` step here on
+# purpose: host-target `cargo test` on this Ubuntu runner would need the
+# Linux desktop (WebKitGTK) dev libraries and would only re-run the same
+# Rust tests the Windows workflow already gates on the same triggers;
+# Android-target code is still compiled by the APK build below. See
+# docs/CI_WORKFLOW_UPDATE.md. This comment block may be deleted after
+# copying.
+#
 name: Build StudyFlow for Android
 
 # Builds a debug-signed, directly installable APK (sideloading / personal
@@ -12,8 +24,12 @@ name: Build StudyFlow for Android
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
   push:
     branches:
+      - main
       - "upgrade/**"
 
 permissions:
@@ -26,7 +42,7 @@ concurrency:
 jobs:
   build-android:
     name: Build Android debug APK
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
 
     env:
@@ -50,6 +66,30 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # Override setup-android's legacy default (`tools platform-tools`).
+          # The deprecated `tools` SDK package is no longer published.
+          packages: platform-tools
+
+      - name: Reclaim unused runner disk space
+        shell: bash
+        run: |
+          echo "Disk space before cleanup:"
+          df -h /
+          for path in /usr/share/dotnet /opt/ghc /usr/local/.ghcup; do
+            if [ -e "$path" ]; then
+              sudo rm -rf "$path"
+            fi
+          done
+          if [ -n "${ANDROID_HOME:-}" ]; then
+            for path in "$ANDROID_HOME/emulator" "$ANDROID_HOME/system-images"; do
+              if [ -e "$path" ]; then
+                sudo rm -rf "$path"
+              fi
+            done
+          fi
+          echo "Disk space after cleanup:"
+          df -h /
 
       - name: Install Android platform, build tools and NDK
         run: |
@@ -67,7 +107,7 @@ jobs:
       - name: Set up stable Rust with Android targets
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+          targets: aarch64-linux-android
 
       - name: Show build toolchain
         run: |
@@ -79,28 +119,23 @@ jobs:
           echo "ANDROID_HOME=${ANDROID_HOME}"
           echo "NDK_HOME=${NDK_HOME}"
 
-      # NOTE: `npm install`, not `npm ci` — this repo has no
-      # package-lock.json yet (same as the Windows workflow). Switch both
-      # workflows to `npm ci` once a lockfile is committed.
+      # `npm ci`: package-lock.json is committed, so CI installs exactly
+      # the locked dependency tree (same as the Windows workflow).
       - name: Install JavaScript dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Run scheduling and focus tests
         run: npm test
 
-      # src-tauri/gen/android is committed (generated once with
-      # `tauri android init`), so this step normally skips. It only
-      # regenerates the project if gen/android is ever deleted.
-      - name: Initialize Android project (if not committed)
-        run: |
-          if [ -d src-tauri/gen/android ]; then
-            echo "src-tauri/gen/android already present; skipping tauri android init."
-          else
-            npx tauri android init
-          fi
+      # Tauri's generated Android Gradle project is intentionally not
+      # committed. Regenerate it on each clean GitHub runner.
+      - name: Initialize Android project
+        run: npx tauri android init
 
-      - name: Build debug APK
-        run: npx tauri android build --apk --debug
+      # Most current Android phones use 64-bit ARM. A single-ABI APK
+      # avoids compiling three unused Rust targets and fits hosted-runner disk.
+      - name: Build ARM64 debug APK
+        run: npx tauri android build --apk --debug --target aarch64
 
       - name: Verify expected Android output
         run: |

@@ -1,12 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
-  AUTO_DETECT, LANGUAGES, OFFLINE_PACK_PAIRS, addEntry, cacheKey,
+  AUTO_DETECT, LANGUAGES, OFFLINE_PACK_PAIRS, ONLINE_CHUNK_CONCURRENCY,
+  ONLINE_CHUNK_TIMEOUT_MS, TRANSLATION_DEADLINE_MS, addEntry, cacheKey,
   canTranslateOffline, chunkText, createLruCache, detectLanguage,
   dictionaryUrl, directionFor, hasEntry, isBundledPair,
-  isSingleEnglishWord, languageName, myMemoryUrl, parseDictionaryResponse,
-  parseMyMemoryResponse, parseStoredEntries, pickVoice, registryFileUrl,
-  resolvePair, selectRegistryModel, toggleEntry,
+  isSingleEnglishWord, languageName, mapWithConcurrency, myMemoryUrl,
+  pairAvailability, parseDictionaryResponse, parseMyMemoryResponse,
+  parseStoredEntries, pickVoice, registryFileUrl, remainingMs,
+  requireSubtleCrypto, resolvePair, selectRegistryModel, stalePackParts,
+  toggleEntry, ttsAvailability,
 } from "../src/engine/translator.js";
 
 const bytes = (text) => new TextEncoder().encode(text).length;
@@ -259,4 +263,160 @@ test("pickVoice: exact tag, primary language, none installed", () => {
   assert.equal(pickVoice(voices, "en").name, "British");
   assert.equal(pickVoice(voices, "fr"), null);
   assert.equal(pickVoice([], "en"), null);
+});
+
+test("pairAvailability: offline / download pack / online only labels", () => {
+  // Bundled pair and identity need no download.
+  assert.deepEqual(pairAvailability("en", "ar"), {
+    status: "offline", label: "Offline available", missingPairs: [],
+  });
+  assert.equal(pairAvailability("de", "de").status, "offline");
+  // Direct downloadable pack.
+  assert.deepEqual(pairAvailability("en", "de"), {
+    status: "download-pack", label: "Download pack for offline", missingPairs: ["en-de"],
+  });
+  // Pivot: ar->de has no direct pack, but ar->en is bundled and the
+  // en->de leg is downloadable.
+  assert.deepEqual(pairAvailability("ar", "de").missingPairs, ["en-de"]);
+  assert.deepEqual(pairAvailability("de", "ar").missingPairs, ["de-en"]);
+  // Both pivot legs missing.
+  assert.deepEqual(pairAvailability("de", "fr").missingPairs, ["de-en", "en-fr"]);
+  // One leg installed narrows the download to the other.
+  assert.deepEqual(pairAvailability("de", "fr", ["de-en"]).missingPairs, ["en-fr"]);
+  assert.equal(pairAvailability("de", "fr", ["de-en", "en-fr"]).status, "offline");
+  assert.equal(pairAvailability("en", "de", ["en-de"]).status, "offline");
+  // No Mozilla model can cover these, even via English.
+  assert.deepEqual(pairAvailability("en", "he"), {
+    status: "online-only", label: "Online only", missingPairs: [],
+  });
+  assert.equal(pairAvailability("he", "ar").status, "online-only");
+  assert.equal(pairAvailability("en", "ru").status, "online-only");
+  assert.equal(pairAvailability(AUTO_DETECT, "ar").status, "online-only");
+});
+
+test("mapWithConcurrency: limit respected, order preserved, progress reported", async () => {
+  assert.equal(ONLINE_CHUNK_CONCURRENCY, 3);
+  assert.ok(TRANSLATION_DEADLINE_MS > ONLINE_CHUNK_TIMEOUT_MS);
+  const items = [30, 5, 20, 1, 10, 1, 15];
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const progress = [];
+  const results = await mapWithConcurrency(items, 3, async (ms, index) => {
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    inFlight -= 1;
+    return `${index}:${ms}`;
+  }, { onProgress: (completed, total) => progress.push([completed, total]) });
+  assert.equal(maxInFlight, 3);
+  assert.deepEqual(results, items.map((ms, index) => `${index}:${ms}`));
+  assert.deepEqual(progress.map(([completed]) => completed), [1, 2, 3, 4, 5, 6, 7]);
+  assert.ok(progress.every(([, total]) => total === items.length));
+  assert.deepEqual(await mapWithConcurrency([], 3, async () => 1), []);
+});
+
+test("mapWithConcurrency: failure aborts siblings and starts nothing new", async () => {
+  const started = [];
+  let siblingAborted = false;
+  await assert.rejects(
+    mapWithConcurrency([0, 1, 2, 3, 4], 2, async (_item, index, signal) => {
+      started.push(index);
+      if (index === 0) throw Object.assign(new Error("quota"), { code: "quota" });
+      await new Promise((resolve) => {
+        signal.addEventListener("abort", () => { siblingAborted = true; resolve(); }, { once: true });
+        setTimeout(resolve, 200);
+      });
+      return index;
+    }),
+    (error) => error.code === "quota",
+  );
+  assert.deepEqual(started, [0, 1]);
+  assert.ok(siblingAborted);
+});
+
+test("mapWithConcurrency: caller abort rejects as AbortError", async () => {
+  const controller = new AbortController();
+  const promise = mapWithConcurrency([1, 2], 2, async (_item, _index, signal) => {
+    await new Promise((resolve) => {
+      signal.addEventListener("abort", resolve, { once: true });
+      setTimeout(resolve, 200);
+    });
+    return 1;
+  }, { signal: controller.signal });
+  controller.abort();
+  await assert.rejects(promise, (error) => error.name === "AbortError");
+});
+
+test("remainingMs: deadline arithmetic clamps at zero", () => {
+  assert.equal(remainingMs(10_000, 4_000), 6_000);
+  assert.equal(remainingMs(10_000, 10_000), 0);
+  assert.equal(remainingMs(10_000, 99_000), 0);
+  assert.equal(remainingMs(Number.NaN, 0), 0);
+});
+
+test("requireSubtleCrypto: fail-closed without WebCrypto", () => {
+  for (const missing of [undefined, null, {}, { subtle: null }, { subtle: {} }]) {
+    assert.throws(() => requireSubtleCrypto(missing), /no SHA-256/);
+  }
+  const subtle = { digest: async () => new ArrayBuffer(0) };
+  assert.equal(requireSubtleCrypto({ subtle }), subtle);
+});
+
+test("stalePackParts: replacement pack drops only removed parts", () => {
+  const oldFiles = [{ part: "model" }, { part: "lexicalShortlist" }, { part: "srcVocab" }, { part: "trgVocab" }];
+  const newFiles = [{ part: "model" }, { part: "lexicalShortlist" }, { part: "vocab" }];
+  assert.deepEqual(stalePackParts(oldFiles, newFiles), ["srcVocab", "trgVocab"]);
+  assert.deepEqual(stalePackParts(newFiles, newFiles), []);
+  assert.deepEqual(stalePackParts(null, newFiles), []);
+  assert.deepEqual(stalePackParts(oldFiles, null), ["model", "lexicalShortlist", "srcVocab", "trgVocab"]);
+});
+
+test("ttsAvailability: available, missing voice, no voices, unsupported", () => {
+  const voices = [{ lang: "en-GB", name: "British" }, { lang: "ar-EG", name: "Egyptian" }];
+  const ok = ttsAvailability(voices, "ar");
+  assert.equal(ok.status, "available");
+  assert.equal(ok.voice.name, "Egyptian");
+  assert.equal(ok.message, "");
+
+  const missing = ttsAvailability(voices, "de");
+  assert.equal(missing.status, "no-voice");
+  assert.match(missing.message, /No German \(de-DE\) voice is installed/);
+  assert.match(missing.message, /Manage voices/);
+  assert.match(missing.message, /Text-to-speech output/);
+
+  const none = ttsAvailability([], "en");
+  assert.equal(none.status, "no-voices");
+  assert.match(none.message, /No text-to-speech voices are reported yet/);
+
+  const unsupported = ttsAvailability(voices, "en", false);
+  assert.equal(unsupported.status, "unsupported");
+  assert.match(unsupported.message, /not available in this WebView/);
+});
+
+test("translator wiring: deadline, concurrency, progress, labels, atomic pack, TTS", () => {
+  const lib = readFileSync(new URL("../src/lib/translator.ts", import.meta.url), "utf8");
+  const ui = readFileSync(new URL("../src/features/Translator.tsx", import.meta.url), "utf8");
+  // Online-first order is preserved (Mohamed's decision): the online
+  // attempt still runs before the offline fallback in translateText.
+  assert.ok(lib.indexOf("translateOnline(trimmed") < lib.indexOf("translateOffline(trimmed"));
+  assert.match(lib, /TRANSLATION_DEADLINE_MS/);
+  assert.match(lib, /mapWithConcurrency\(\s*chunks,\s*ONLINE_CHUNK_CONCURRENCY/);
+  assert.match(lib, /onProgress/);
+  // Hash verification fails closed, checked before any download/write.
+  assert.match(lib, /requireSubtleCrypto\(globalThis\.crypto\)/);
+  assert.ok(
+    lib.indexOf("requireSubtleCrypto(globalThis.crypto)") < lib.indexOf("fetchWithTimeout(REGISTRY_URL"),
+    "WebCrypto check must precede pack download",
+  );
+  // Atomic install: old pack read and stale parts deleted inside the
+  // same transaction that writes the new files and pack record.
+  assert.match(lib, /stalePackParts\(old\?\.files, files\)/);
+  assert.ok(lib.indexOf("stalePackParts(old?.files") < lib.indexOf("packStore.put(pack)"));
+  // UI: pair labels, progress indicator, TTS availability message.
+  assert.match(ui, /pairAvailability\(code, state\.target/);
+  assert.match(ui, /availability\.label/);
+  assert.match(ui, /role="progressbar"/);
+  assert.match(ui, /progressText\(state\.progress\)/);
+  assert.match(ui, /ttsAvailability\(/);
+  assert.match(ui, /targetVoice\.message/);
 });

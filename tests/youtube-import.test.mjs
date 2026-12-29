@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
 import { youtubeVideoId, canonicalYoutubeWatchUrl, parseYtdlpProgress, safeAudioFileName } from "../src/engine/youtube-import.js";
+
+const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
 test("youtube video id from watch/short/youtu.be/music", () => {
   assert.equal(youtubeVideoId("https://www.youtube.com/watch?v=dQw4w9WgXcQ&si=abc"), "dQw4w9WgXcQ");
@@ -23,4 +26,60 @@ test("progress parsing and filename", () => {
   assert.equal(parseYtdlpProgress("hello"), null);
   assert.equal(safeAudioFileName('a/b:c*?"<>|'), "a b c.m4a");
   assert.equal(safeAudioFileName(""), "YouTube audio.m4a");
+});
+
+test("yt-dlp sidecar is declared as bundle.externalBin in the main config", () => {
+  const tauri = JSON.parse(read("src-tauri/tauri.conf.json"));
+  assert.deepEqual(tauri.bundle.externalBin, ["binaries/yt-dlp"]);
+  // The declaration moved out of the Windows overlay; it must not be
+  // declared twice (duplicate sidecar bundling on Windows).
+  if (existsSync(new URL("../src-tauri/tauri.windows.conf.json", import.meta.url))) {
+    const windows = JSON.parse(read("src-tauri/tauri.windows.conf.json"));
+    assert.equal(windows.bundle?.externalBin, undefined);
+  }
+  // Fetch dest matches the externalBin name + Windows target triple.
+  const fetchScript = read("scripts/fetch-ytdlp.mjs");
+  assert.ok(fetchScript.includes('"yt-dlp-x86_64-pc-windows-msvc.exe"'));
+  assert.match(fetchScript, /const SHA256 = "[0-9a-f]{64}"/);
+});
+
+test("non-Windows builds get placeholders instead of a hard failure", () => {
+  const fetchScript = read("scripts/fetch-ytdlp.mjs");
+  // externalBin in the main config is validated for the build target,
+  // so Linux/macOS dev and Android targets need placeholder files.
+  for (const triple of [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "aarch64-linux-android",
+  ]) {
+    assert.ok(fetchScript.includes(`"${triple}"`), `missing placeholder ${triple}`);
+  }
+  assert.ok(fetchScript.includes("ensurePlaceholders()"));
+  // Android CI runs on Linux with CI set; a failed Windows-exe download
+  // must not fail that build. Only Windows builds hard-fail.
+  assert.ok(!fetchScript.includes("process.env.CI"), "CI alone must not require yt-dlp");
+  assert.ok(fetchScript.includes('process.platform === "win32"'));
+});
+
+test("rust sidecar resolution and process hardening", () => {
+  const rust = read("src-tauri/src/youtube_import.rs");
+  for (const needle of [
+    // Packaged layout (beside exe, triple stripped) + dev fallback to
+    // the fetched triple-suffixed file under binaries/.
+    'dir.join("yt-dlp.exe")',
+    '"yt-dlp-x86_64-pc-windows-msvc.exe"',
+    "usable_sidecar",
+    // Process hardening.
+    "--ignore-config",
+    "Stdio::null()",
+    "sync_channel",
+    "next_bounded_line",
+    "MAX_TEMP_BYTES",
+    "create_temp_dir",
+    "try_wait",
+    // Duration-first metadata print (titles may contain tabs).
+    "before_dl:%(duration)s\\t%(title)s",
+  ]) {
+    assert.ok(rust.includes(needle), `youtube_import.rs missing ${needle}`);
+  }
 });

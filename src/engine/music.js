@@ -130,6 +130,101 @@ export function totalTrackBytes(tracks) {
   return tracks.reduce((sum, track) => sum + (Number(track?.size) > 0 ? Number(track.size) : 0), 0);
 }
 
+// --- Playback persistence (restore paused after a restart) ------------
+// The player persists { trackId, positionSeconds, queueIds, loopMode,
+// kind } (localStorage in the UI layer). Everything here is pure so the
+// sanitising/reconciling rules are unit-testable: persisted state is
+// untrusted (older builds, hand edits, deleted tracks), so a corrupt
+// value degrades to "nothing to restore", never to NaN positions or a
+// queue pointing at tracks that no longer exist.
+
+/** While playing, position is written at most this often (plus flushes
+ * on pause/seek/track change/hide/unmount in the UI layer). */
+export const MUSIC_PLAYBACK_PERSIST_INTERVAL_MS = 5000;
+
+function cleanTrackIds(ids) {
+  if (!Array.isArray(ids)) return [];
+  const seen = new Set();
+  const clean = [];
+  for (const id of ids) {
+    if (typeof id !== "string" || !id || seen.has(id)) continue;
+    seen.add(id);
+    clean.push(id);
+  }
+  return clean;
+}
+
+function cleanPositionSeconds(value) {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? Math.round(number * 10) / 10 : 0;
+}
+
+/** Normalise a playback snapshot for storage. No track => position 0. */
+export function buildMusicPlaybackState({ trackId, positionSeconds, queueIds, loopMode, kind } = {}) {
+  const id = typeof trackId === "string" && trackId ? trackId : null;
+  return {
+    version: 1,
+    trackId: id,
+    positionSeconds: id ? cleanPositionSeconds(positionSeconds) : 0,
+    queueIds: cleanTrackIds(queueIds),
+    loopMode: normalizeLoopMode(loopMode),
+    kind: kind === "soundscape" ? "soundscape" : "music",
+  };
+}
+
+/** Parse a stored snapshot (JSON string or object); null when unusable. */
+export function parseMusicPlaybackState(raw) {
+  let value = raw;
+  if (typeof raw === "string") {
+    if (!raw.trim()) return null;
+    try { value = JSON.parse(raw); } catch { return null; }
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return buildMusicPlaybackState(value);
+}
+
+/**
+ * Reconcile a saved snapshot with the library that exists now:
+ * - queue keeps the saved order, drops deleted tracks, and appends
+ *   tracks added since (in library order) so nothing is unreachable;
+ * - the saved track restores only if it still exists;
+ * - a position at/past the known duration resets to 0, so pressing
+ *   Play never lands on an instantly-ended track.
+ * `durationsById` is an optional Map/object of known durations.
+ */
+export function resolveRestoredPlayback(saved, availableTrackIds, durationsById) {
+  const state = parseMusicPlaybackState(saved)
+    ?? buildMusicPlaybackState({});
+  const available = cleanTrackIds(availableTrackIds);
+  const availableSet = new Set(available);
+  const queueIds = [
+    ...state.queueIds.filter((id) => availableSet.has(id)),
+    ...available.filter((id) => !state.queueIds.includes(id)),
+  ];
+  const trackId = state.trackId && availableSet.has(state.trackId) ? state.trackId : null;
+  let positionSeconds = trackId ? state.positionSeconds : 0;
+  if (trackId && positionSeconds > 0) {
+    const duration = Number(
+      durationsById instanceof Map ? durationsById.get(trackId) : durationsById?.[trackId],
+    );
+    if (Number.isFinite(duration) && duration > 0 && positionSeconds >= duration) {
+      positionSeconds = 0;
+    }
+  }
+  return { ...state, trackId, positionSeconds, queueIds };
+}
+
+/** Throttle gate for position writes while a track is playing. */
+export function shouldPersistPlaybackPosition(lastSavedAtMs, nowMs, intervalMs = MUSIC_PLAYBACK_PERSIST_INTERVAL_MS) {
+  const last = Number(lastSavedAtMs);
+  const now = Number(nowMs);
+  const interval = Number(intervalMs);
+  if (!Number.isFinite(now)) return false;
+  if (!Number.isFinite(last) || last <= 0) return true;
+  if (!Number.isFinite(interval) || interval <= 0) return true;
+  return now - last >= interval;
+}
+
 /**
  * Async playback controller for the user's music: the single owner of
  * "which track is selected vs actually loaded vs still loading".
@@ -246,7 +341,7 @@ export function createTrackPlayer(options = {}) {
     return { status: "playing", trackId };
   }
 
-  async function loadAndPlay(trackId) {
+  async function loadTrackInternal(trackId, autoplay) {
     const previousSelectedTrackId = selectedTrackId;
     const token = invalidate();
     selectedTrackId = trackId;
@@ -282,7 +377,7 @@ export function createTrackPlayer(options = {}) {
       pendingTrackId = null;
       playing = false;
       emit();
-      return { status: "play-failed", trackId };
+      return { status: autoplay ? "play-failed" : "load-failed", trackId };
     }
     // Replace first, revoke second: the old URL is never revoked while
     // it is still the element's source.
@@ -292,6 +387,15 @@ export function createTrackPlayer(options = {}) {
     emit();
     if (previousUrl && previousUrl !== url) revokeObjectUrl(previousUrl);
 
+    if (!autoplay) {
+      // Restore-after-restart: source loaded and selected, but paused.
+      // audio.play() is never called, so nothing can sound until the
+      // user presses Play (which resumes this loaded source).
+      pendingTrackId = null;
+      playing = false;
+      emit();
+      return { status: "restored", trackId };
+    }
     try {
       await audio.play();
     } catch {
@@ -338,7 +442,28 @@ export function createTrackPlayer(options = {}) {
       }
       return resumeLoaded(trackId);
     }
-    return loadAndPlay(trackId);
+    return loadTrackInternal(trackId, true);
+  }
+
+  /**
+   * Load a track as the paused selection without playing it (restoring
+   * the previous session after a restart). Resolves to "restored" |
+   * "not-found" | "stale" | "load-failed" | "ignored". Restoring the
+   * already-loaded track just pauses/selects it; a pending start of
+   * the same track is superseded, never allowed to begin sounding.
+   */
+  async function restore(trackId) {
+    if (!trackId) return { status: "ignored", trackId: trackId ?? null };
+    if (loadedTrackId === trackId && pendingTrackId !== trackId) {
+      invalidate();
+      selectedTrackId = trackId;
+      pendingTrackId = null;
+      playing = false;
+      emit();
+      audio.pause();
+      return { status: "restored", trackId };
+    }
+    return loadTrackInternal(trackId, false);
   }
 
   // Drop the loaded source and its URL (in that order). Identity is
@@ -437,6 +562,7 @@ export function createTrackPlayer(options = {}) {
 
   return {
     play,
+    restore,
     pause,
     dispose,
     handleTrackRemoved,
