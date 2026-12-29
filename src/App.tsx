@@ -1076,15 +1076,17 @@ function FocusPage({displayName,focus,remaining,tasks,sessions,todaySeconds,toda
   </div>
   {!minimalMode&&<div className="focus-reassurance"><ShieldIcon/> Your progress is saved locally when you finish the session.</div>}
   </section>
+  </div>
+  <aside className="focus-side">
+   {!minimalMode&&<FocusTranslator/>}{minimalMode&&<FocusAmbience onPlayingChange={setSoundOn}/>}
+  </aside>
+
   {!minimalMode&&<div className="focus-under-timer">
    <div className="panel session-summary"><div className="eyebrow">TODAY'S FOCUS</div><h3>{formatDuration(Math.floor(todaySeconds/60))}</h3><span>Recorded focus time</span><div className="session-divider"/><div className="session-detail"><span>Sessions completed</span><strong>{todaySessionCount}</strong></div></div>
    <div className="panel recent-sessions"><div className="panel-heading"><div><div className="eyebrow">YOUR HISTORY</div><h3>Recent sessions</h3></div><Clock3 size={16}/></div>{recent.length?recent.map(s=><div className="recent-session-row" key={s.id}><div className="session-bullet"><Check size={13}/></div><div><strong>{s.task_title||s.mode}</strong><span>{formatTime(s.started_at)} · {s.subject_name||"Focus"}</span></div><small>{formatDuration(Math.round(s.elapsed_seconds/60))}</small></div>):<div className="compact-empty">Your completed sessions will show here.</div>}</div>
+   <FocusAmbience onPlayingChange={setSoundOn}/>
   </div>}
-  </div>
-  <aside className="focus-side">
-   {!minimalMode&&<FocusTranslator/>}
-    <FocusAmbience onPlayingChange={setSoundOn}/>
-  </aside></div>
+</div>
   {miniTimerOpen&&<div className="mini-timer-widget" role="dialog" aria-label="Mini focus timer" style={{left:miniTimerPos.x,top:miniTimerPos.y,width:miniTimerSize.width,height:miniTimerSize.height}} onPointerDown={onMiniPointerDown("timer")} onPointerMove={onMiniPointerMove} onPointerUp={onMiniPointerUp} onPointerCancel={onMiniPointerUp}>
    <button type="button" className="mini-widget-close" aria-label="Close mini timer" onClick={()=>setMiniTimerOpen(false)} onPointerDown={event=>event.stopPropagation()}><X size={13}/></button>
    <span className="mini-timer-presets">{miniSizePresets("timer",miniTimerSize)}</span>{miniResizeHandle("timer")}
