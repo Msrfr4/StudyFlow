@@ -32,7 +32,7 @@ fn json_to_sql(value: &Value) -> Result<SqlValue, String> {
 
 // Custom commands are reachable from every webview, so each one checks the
 // calling window's label. The main window owns the database, the plan, the
-// focus save, the mini-window toggle, and the Gemini session write; the
+// focus save, and the mini-window toggle; the
 // mini windows only get what they render with. Capabilities are also split
 // per window (capabilities/default.json = main, mini.json = minis, no SQL),
 // but label checks hold even if a capability is loosened later.
@@ -433,90 +433,13 @@ fn restore_backup(app: AppHandle, window: tauri::WebviewWindow, backup_json: Str
 
 // --- Native mini windows (desktop picture-in-picture) ----------------------
 // Two separate always-on-top windows (circular timer + translator) so they
-// stay visible when the main StudyFlow window is minimized. The Gemini key
-// lives only in this in-memory state for the app session: never written to
-// disk, localStorage, backups, or logs. Android has no equivalent without
-// a special overlay permission, so the frontend falls back to in-app
-// panels there (toggle returns an error on mobile).
+// stay visible when the main StudyFlow window is minimized. Android has no
+// equivalent without a special overlay permission, so the frontend falls
+// back to in-app panels there (toggle returns an error on mobile). The
+// translator needs no shared state; only the timer snapshot is shared.
 #[derive(Default)]
 struct MiniShared {
-    key: String,
-    model: String,
-    // Incremented on every accepted set_ai_session so the mini-translator
-    // can drop stale snapshots when its initial read races a change event.
-    ai_version: u64,
     timer: String,
-}
-
-#[derive(Clone, serde::Serialize)]
-struct AiSession {
-    key: String,
-    model: String,
-    version: u64,
-}
-
-impl MiniShared {
-    fn ai_session(&self) -> AiSession {
-        AiSession { key: self.key.clone(), model: self.model.clone(), version: self.ai_version }
-    }
-
-    fn update_ai_session(&mut self, key: String, model: String) -> AiSession {
-        self.key = key;
-        self.model = model;
-        self.ai_version = self.ai_version.wrapping_add(1);
-        self.ai_session()
-    }
-}
-
-// The main window owns the Gemini settings, so it is the only window that
-// may write the session. The mini-translator is the only window that may
-// read it back (the main window already holds it in its own memory);
-// the mini-timer never receives the key at all.
-fn ai_session_write_allowed(label: &str) -> bool {
-    label == "main"
-}
-
-fn ai_session_read_allowed(label: &str) -> bool {
-    label == "mini-translator"
-}
-
-#[tauri::command]
-fn set_ai_session(
-    app: AppHandle,
-    window: tauri::WebviewWindow,
-    state: State<'_, Mutex<MiniShared>>,
-    key: String,
-    model: String,
-) -> Result<(), String> {
-    if !ai_session_write_allowed(window.label()) {
-        return Err("Not available in this window.".into());
-    }
-    let session = {
-        let mut shared = state.lock().map_err(|_| "Session state unavailable.".to_string())?;
-        shared.update_ai_session(key, model)
-    };
-    // Targeted delivery to the mini-translator window only — the key is
-    // never broadcast to other windows. A missing window (not opened
-    // yet) is fine: it reads the stored snapshot when it starts. The
-    // payload is never logged.
-    let _ = app.emit_to(
-        tauri::EventTarget::window("mini-translator"),
-        "ai-session-changed",
-        session,
-    );
-    Ok(())
-}
-
-#[tauri::command]
-fn get_ai_session(
-    window: tauri::WebviewWindow,
-    state: State<'_, Mutex<MiniShared>>,
-) -> Result<AiSession, String> {
-    if !ai_session_read_allowed(window.label()) {
-        return Err("Not available in this window.".into());
-    }
-    let shared = state.lock().map_err(|_| "Session state unavailable.".to_string())?;
-    Ok(shared.ai_session())
 }
 
 #[tauri::command]
@@ -665,15 +588,13 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             // Closing the main window must not leave always-on-top minis
-            // (or the in-memory Gemini key) behind. Destroyed is used so
+            // behind. Destroyed is used so
             // the cleanup also runs when the OS tears the window down.
             if window.label() == "main"
                 && matches!(event, tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed)
             {
                 if let Ok(mut shared) = window.state::<Mutex<MiniShared>>().lock() {
-                    shared.key.clear();
                     shared.timer.clear();
-                    shared.ai_version = shared.ai_version.wrapping_add(1);
                 }
                 for label in ["mini-timer", "mini-translator"] {
                     if let Some(mini) = window.app_handle().get_webview_window(label) {
@@ -699,8 +620,6 @@ pub fn run() {
             save_focus_session,
             connections::open_external_url,
             connections::check_connectivity,
-            set_ai_session,
-            get_ai_session,
             set_mini_timer_state,
             get_mini_timer_state,
             toggle_mini_windows,
@@ -1008,45 +927,6 @@ mod tests {
         assert!(save_focus_session_in(&mut connection, &bad_target).is_err());
         assert_eq!(session_count(&connection), 0);
         assert_eq!(task_actual_minutes(&connection), 10);
-    }
-
-    #[test]
-    fn ai_session_write_is_main_window_only() {
-        assert!(ai_session_write_allowed("main"));
-        assert!(!ai_session_write_allowed("mini-translator"));
-        assert!(!ai_session_write_allowed("mini-timer"));
-        assert!(!ai_session_write_allowed("anything-else"));
-    }
-
-    #[test]
-    fn ai_session_read_is_mini_translator_only() {
-        assert!(ai_session_read_allowed("mini-translator"));
-        assert!(!ai_session_read_allowed("main"));
-        assert!(!ai_session_read_allowed("mini-timer"));
-        assert!(!ai_session_read_allowed("anything-else"));
-    }
-
-    #[test]
-    fn ai_session_updates_bump_version_and_clearing_empties_key() {
-        let mut shared = MiniShared::default();
-        assert_eq!(shared.ai_session().version, 0);
-        assert!(shared.ai_session().key.is_empty());
-
-        let saved = shared.update_ai_session("key-one".into(), "model-a".into());
-        assert_eq!(saved.version, 1);
-        assert_eq!(saved.key, "key-one");
-        assert_eq!(saved.model, "model-a");
-
-        // A model-only change still bumps the version so the mini window
-        // can tell it apart from the previous snapshot.
-        let changed = shared.update_ai_session("key-one".into(), "model-b".into());
-        assert_eq!(changed.version, 2);
-        assert_eq!(changed.model, "model-b");
-
-        let cleared = shared.update_ai_session(String::new(), "model-b".into());
-        assert_eq!(cleared.version, 3);
-        assert!(cleared.key.is_empty());
-        assert!(shared.ai_session().key.is_empty());
     }
 
     #[test]

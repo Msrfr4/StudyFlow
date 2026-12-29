@@ -41,7 +41,7 @@ export const TOUR_STEPS = [
   { id: "focus-lengths", page: "focus", target: "focus-lengths", fallbackTarget: "focus-modes" },
   { id: "focus-translator", page: "focus", target: "focus-translator" },
   { id: "focus-ambience", page: "focus", target: "focus-ambience" },
-  { id: "ai-chat", page: "ai", target: "ai-composer" },
+  { id: "translator", page: "translator", target: "translator-main" },
   { id: "statistics", page: "statistics", target: "statistics-overview" },
   // Stays on Statistics and spotlights the nav entry that leads to
   // the secondary pages (More on mobile, Settings in the sidebar).

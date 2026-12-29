@@ -6,7 +6,7 @@
   "description": "A local-first academic planning and focus application for Windows.",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "node scripts/generate-icons.mjs && tsc -b && vite build",
+    "build": "node scripts/fetch-bergamot.mjs && node scripts/generate-icons.mjs && tsc -b && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "test": "node --test tests/*.test.mjs",
     "tauri": "tauri",
@@ -15,9 +15,11 @@
     "tauri:android:init": "tauri android init",
     "tauri:android:dev": "tauri android dev",
     "tauri:android:build": "tauri android build --apk --debug --target aarch64",
-    "prepare": "node scripts/generate-icons.mjs"
+    "prepare": "node scripts/generate-icons.mjs",
+    "fetch:bergamot": "node scripts/fetch-bergamot.mjs"
   },
   "dependencies": {
+    "@mkljczk/bergamot-translator": "0.4.16",
     "@tauri-apps/api": "^2.0.0",
     "@tauri-apps/plugin-sql": "^2.0.0",
     "lucide-react": "^0.468.0",

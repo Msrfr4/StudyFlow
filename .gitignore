@@ -24,3 +24,5 @@ assets/media-generation-*
 *.keystore
 *.jks
 keystore.properties
+# Downloaded at build time by scripts/fetch-bergamot.mjs (pinned + hash-verified)
+public/bergamot/

@@ -1,16 +1,14 @@
 import { useEffect, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { GripHorizontal, X } from "lucide-react";
-import { FocusTranslator, setSessionAI } from "./StudyAI";
-import { createAiSessionTracker, normalizeAiSession } from "../engine/study-ai.js";
+import { FocusTranslator } from "./Translator";
 import { deriveMiniTimerState } from "../engine/mini-widgets.js";
 
 // Native always-on-top mini windows (desktop). Each is its own Tauri window
 // loading index.html?mini=timer|translator, so minimizing the main window
 // leaves them floating above other apps. Timer state is pushed by the main
-// window through Rust (event + stored snapshot); the Gemini key/model come
-// from Rust in-memory session state (initial read + targeted change
-// events, version-guarded) — never disk or localStorage.
+// window through Rust (event + stored snapshot). The translator needs no
+// shared state: it uses the same hybrid engine as the Translator page.
 
 interface MiniTimerState {
   remaining: number;
@@ -137,32 +135,6 @@ export function MiniTimerWindow() {
 }
 
 export function MiniTranslatorWindow() {
-  useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
-    // Race-safe sync: subscribe to targeted ai-session-changed events
-    // BEFORE the initial read, and let the version tracker drop any
-    // snapshot that is older than one already applied. A key saved,
-    // changed, or cleared in the main window's Settings therefore
-    // reaches this already-open window immediately, and a slow initial
-    // read can never overwrite a newer event. Empty key = cleared.
-    const tracker = createAiSessionTracker();
-    const apply = (payload: unknown) => {
-      const session = normalizeAiSession(payload);
-      if (session && tracker.accept(session.version)) setSessionAI(session.key, session.model);
-    };
-    void (async () => {
-      try {
-        const { listen } = await import("@tauri-apps/api/event");
-        const un = await listen("ai-session-changed", event => apply(event.payload));
-        if (cancelled) { un(); return; }
-        unlisten = un;
-        const { invoke } = await import("@tauri-apps/api/core");
-        apply(await invoke("get_ai_session"));
-      } catch { /* Hint in the translator explains where to add the key. */ }
-    })();
-    return () => { cancelled = true; unlisten?.(); };
-  }, []);
   return <div className="mini-window mini-window-translator">
     <div className="mini-widget-head" onPointerDown={startWindowDrag}>
       <GripHorizontal size={15}/><strong>Translator</strong><span>Drag to move</span>

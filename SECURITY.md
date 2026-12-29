@@ -35,10 +35,15 @@ to remain anonymous).
 - **Local-first.** Study data is stored in a SQLite database on the user's
   device. There is no StudyFlow server and no user account, so there is no
   central database to breach.
-- **Bring your own AI key.** The optional Gemini chat uses the user's own API
-  key, held in memory for the app session only — never written to disk,
-  SQLite, logs, or backups. Reports that a key is persisted, logged, or sent
-  anywhere other than Google's Gemini API are treated as high severity.
+- **Translator network surface.** Online translation sends the text being
+  translated to MyMemory (`api.mymemory.translated.net`), single-word
+  dictionary lookups go to `api.dictionaryapi.dev`, and offline language
+  packs are downloaded from Mozilla's model registry on
+  `storage.googleapis.com` with SHA-256 verification. English ↔ Arabic
+  models are bundled at build time by `scripts/fetch-bergamot.mjs`, which
+  pins and hash-verifies every file. Reports that study data (tasks,
+  exams, focus history) is sent to any of these endpoints are treated as
+  high severity.
 - **Backups are user-controlled files.** A workspace backup contains the
   user's study data in plain JSON. Treat backup files as sensitive; restore
   validates the format and applies changes in a single transaction with

@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+### Translator page replaces AI chat
+
+- The AI chat page, Gemini settings/API key, and persona prompt import are
+  removed. In their place: a Translator page (also in the Focus Room and
+  the floating mini window) with instant debounced translation, automatic
+  language detection, swap, copy/paste/clear, text-to-speech on both
+  sides, history/favorites/saved words, character count, and an English
+  dictionary card for single words.
+- Hybrid engine: online translation via MyMemory (anonymous, sentence
+  chunking for its 500-byte request cap, 6 s timeout) with a silent
+  fallback to offline Mozilla Bergamot models. English ↔ Arabic models
+  are bundled into the app at build time by `scripts/fetch-bergamot.mjs`
+  (pinned paths + SHA-256, ~51 MB gzipped, not committed); other language
+  pairs can download offline packs from the Mozilla registry into
+  IndexedDB and pivot through English. No API key, no account.
+- Database, backups, and existing user data are untouched. The Rust
+  Gemini session commands are gone; the connectivity probe now also
+  serves the mini translator.
+
 ## 0.5.0 — 2026-12-26
 
 First public release: Windows NSIS installer and Android APK on GitHub Releases, MIT license, mobile-first Android UI, spotlight tour, background notification controls, Gemini AI chat/translator, statistics insights, and repo branding. The PR #24 entries below shipped in this release.

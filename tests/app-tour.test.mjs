@@ -51,7 +51,7 @@ test("tour steps walk the real pages in order with spotlight targets", () => {
       ["focus-lengths", "focus", "focus-lengths"],
       ["focus-translator", "focus", "focus-translator"],
       ["focus-ambience", "focus", "focus-ambience"],
-      ["ai-chat", "ai", "ai-composer"],
+      ["translator", "translator", "translator-main"],
       ["statistics", "statistics", "statistics-overview"],
       ["more-settings", "statistics", "more-settings"],
       ["settings-replay", "settings", "settings-tour"],
@@ -217,7 +217,7 @@ test("layout: bubble below a top-of-page target, tail aimed at its center", () =
 });
 
 test("layout: bubble flips above a target near the bottom nav and clears it", () => {
-  // AI composer / More button territory: low target, nav reserved.
+  // Translator / More button territory: low target, nav reserved.
   const layout = computeSpotlightLayout({
     targetRect: { left: 300, top: 716, width: 64, height: 58 },
     bubbleSize: BUBBLE,

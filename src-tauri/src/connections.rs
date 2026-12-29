@@ -68,13 +68,15 @@ pub fn open_external_url(app: tauri::AppHandle, window: tauri::WebviewWindow, ur
         .map_err(|e| format!("Could not open that link in your browser: {e}"))
 }
 
-/// Connectivity probe for the frontend's online indicator: true only when
-/// Google's generate_204 endpoint answers 204 within 4 seconds. Any error
+/// Connectivity probe for the frontend's online indicator and the
+/// translator's online-first attempt: true only when Google's
+/// generate_204 endpoint answers 204 within 4 seconds. Any error
 /// (offline, DNS, timeout, non-204) is simply `false` — never an Err, and
-/// nothing is logged.
+/// nothing is logged. The mini-translator may probe too; the mini-timer
+/// never needs the network.
 #[tauri::command]
 pub async fn check_connectivity(window: tauri::WebviewWindow) -> bool {
-    if window.label() != "main" {
+    if !matches!(window.label(), "main" | "mini-translator") {
         return false;
     }
     let Ok(client) = reqwest::Client::builder()
