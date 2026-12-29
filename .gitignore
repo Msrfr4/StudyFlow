@@ -30,3 +30,6 @@ public/bergamot/
 # Generated at build time by scripts/generate-soundscapes.mjs
 public/soundscapes/
 tsconfig.tsbuildinfo
+
+# Downloaded at build time by scripts/fetch-ytdlp.mjs (pinned + hash-verified)
+src-tauri/binaries/

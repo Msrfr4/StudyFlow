@@ -2,6 +2,7 @@ mod connections;
 mod encrypted_backup;
 mod focus_notification;
 mod media_notification;
+mod youtube_import;
 
 use rusqlite::{params_from_iter, types::Value as SqlValue, Connection};
 use serde::Deserialize;
@@ -641,6 +642,7 @@ pub fn run() {
         .manage(Mutex::new(MiniShared::default()))
         .manage(focus_notification::PendingFocusActions::default())
         .manage(media_notification::PendingMediaActions::default())
+        .manage(youtube_import::YoutubeImportState::default())
         .setup(|app| {
             // Registers the single background-action listener routing
             // focus + media shade actions to their pending queues.
@@ -691,7 +693,9 @@ pub fn run() {
             focus_notification::sync_focus_notification,
             focus_notification::take_pending_focus_notification_actions,
             media_notification::sync_media_notification,
-            media_notification::take_pending_media_notification_actions
+            media_notification::take_pending_media_notification_actions,
+            youtube_import::import_youtube_audio,
+            youtube_import::cancel_youtube_import
         ])
         .run(tauri::generate_context!())
         .expect("error while running StudyFlow");
