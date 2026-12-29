@@ -366,6 +366,63 @@ async function gunzip(buffer: ArrayBuffer): Promise<ArrayBuffer> {
 
 export type PackProgress = (loadedBytes: number, totalBytes: number | null, part: string) => void;
 
+
+/**
+ * Download one pack file with the deadline enforced across BOTH the
+ * response headers and the streamed body: a server that sends headers
+ * then stalls mid-transfer must not hang the install forever. On
+ * timeout the request is aborted and the reader cancelled.
+ */
+async function downloadPackFile(
+  url: string,
+  timeoutMs: number,
+  onChunk: (loaded: number, total: number | null) => void,
+): Promise<Uint8Array> {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = window.setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+  try {
+    const response = await fetch(url, { signal: controller.signal, credentials: "omit" });
+    if (!response.ok || !response.body) {
+      throw new Error(`Pack download failed (${response.status}).`);
+    }
+    const expectedTotal = Number(response.headers.get("content-length")) || null;
+    if (expectedTotal !== null) assertPackSize(expectedTotal, PACK_LIMITS.maxFileBytes, "file");
+    const reader = response.body.getReader();
+    const parts: Uint8Array[] = [];
+    let loaded = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          parts.push(value);
+          loaded += value.length;
+          assertPackSize(loaded, PACK_LIMITS.maxFileBytes, "file");
+          onChunk(loaded, expectedTotal);
+        }
+      }
+    } catch (error) {
+      try { await reader.cancel(); } catch { /* already closed */ }
+      throw error;
+    }
+    const out = new Uint8Array(loaded);
+    let offset = 0;
+    for (const part of parts) { out.set(part, offset); offset += part.length; }
+    return out;
+  } catch (error) {
+    if (timedOut) {
+      const timeout = new Error("The pack download timed out.") as Error & { code?: string };
+      timeout.name = "TimeoutError";
+      timeout.code = "timeout";
+      throw timeout;
+    }
+    throw error;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 /**
  * Download an offline pack for a pair from the Mozilla registry and
  * store it in IndexedDB. The model file is verified against the
@@ -401,29 +458,11 @@ export async function installOfflinePack(
 
   for (const file of model.files) {
     const url = registryFileUrl(registry, file.path);
-    const response = await fetchWithTimeout(url, PACK_LIMITS.fileTimeoutMs);
-    if (!response.ok || !response.body) {
-      throw new Error(`Pack download failed (${response.status}) for ${file.part}.`);
-    }
-    const expectedTotal = Number(response.headers.get("content-length")) || null;
-    if (expectedTotal !== null) assertPackSize(expectedTotal, PACK_LIMITS.maxFileBytes, `file ${file.part}`);
-    const reader = response.body.getReader();
-    const parts: Uint8Array[] = [];
-    let loaded = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (value) {
-        parts.push(value);
-        loaded += value.length;
-        assertPackSize(loaded, PACK_LIMITS.maxFileBytes, `file ${file.part}`);
-        assertPackSize(totalBytes + loaded, PACK_LIMITS.maxTotalBytes, "download");
-        onProgress?.(loaded, expectedTotal, file.part);
-      }
-    }
-    const gz = new Uint8Array(loaded);
-    let offset = 0;
-    for (const part of parts) { gz.set(part, offset); offset += part.length; }
+    const gz = await downloadPackFile(url, PACK_LIMITS.fileTimeoutMs, (loaded, expectedTotal) => {
+      assertPackSize(totalBytes + loaded, PACK_LIMITS.maxTotalBytes, "download");
+      onProgress?.(loaded, expectedTotal, file.part);
+    });
+    const loaded = gz.length;
     const buffer = gz.buffer as ArrayBuffer;
 
     // Fail closed: the model file must carry a registry hash and match

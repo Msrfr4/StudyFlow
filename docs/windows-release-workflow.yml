@@ -1,4 +1,6 @@
-# STAGED COPY — not active from docs/. Copy this file over
+# Reference copy kept in docs/ (not active from here). The active
+# workflow lives in .github/workflows/; copy this file over it only
+# when applying the changes described below.
 # .github/workflows/windows-release.yml to activate it (Luna's GitHub App
 # has no workflows permission, so Mohamed applies workflow changes).
 # Changes vs the active workflow: `npm ci` (package-lock.json is now

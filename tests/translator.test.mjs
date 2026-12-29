@@ -420,3 +420,15 @@ test("translator wiring: deadline, concurrency, progress, labels, atomic pack, T
   assert.match(ui, /ttsAvailability\(/);
   assert.match(ui, /targetVoice\.message/);
 });
+
+test("pack download timeout covers streamed body, not just headers", () => {
+  const lib = readFileSync(new URL("../src/lib/translator.ts", import.meta.url), "utf8");
+  // Deadline spans fetch + reader.read loop; abort + reader cancel.
+  assert.match(lib, /async function downloadPackFile/);
+  const body = lib.slice(lib.indexOf("async function downloadPackFile"), lib.indexOf("export async function installOfflinePack"));
+  assert.match(body, /controller\.abort\(\)/);
+  assert.match(body, /reader\.read\(\)/);
+  assert.match(body, /reader\.cancel\(\)/);
+  assert.ok(body.indexOf("setTimeout") < body.indexOf("reader.read()"), "timer starts before streaming");
+  assert.match(lib, /downloadPackFile\(url, PACK_LIMITS\.fileTimeoutMs/);
+});
