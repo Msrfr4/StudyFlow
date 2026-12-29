@@ -454,7 +454,7 @@
 
   /* Focus signature screen */
   .focus-console.mode-short,.focus-console.mode-long{background:linear-gradient(160deg,var(--surface),var(--mint-soft))}
-  .focus-console.session-complete{border-color:rgba(139,215,181,.55)}
+  .focus-console.session-complete{border-color:color-mix(in srgb,var(--mint) 55%,transparent)}
   .focus-mode-switch{border-radius:18px}
   .timer-actions .button.primary,.timer-actions .button.secondary.large{min-height:56px;border-radius:18px;font-size:16px}
   .focus-resume-point,.focus-brain-dump{border-radius:18px}
@@ -465,7 +465,7 @@
   .task-range-filter{display:flex;gap:8px;margin:0 0 14px}
   .task-range-filter button{flex:1 1 0;min-height:48px;border-radius:999px;border:1px solid var(--border);
     background:var(--surface);color:var(--muted);font-size:14px;font-weight:700}
-  .task-range-filter button.selected{background:var(--mint-soft);color:var(--mint-2);border-color:rgba(139,215,181,.45)}
+  .task-range-filter button.selected{background:var(--mint-soft);color:var(--mint-2);border-color:color-mix(in srgb,var(--mint) 45%,transparent)}
   .task-row{gap:8px}
   .priority-flag{display:inline-flex}
   .modal-backdrop{align-items:end;padding:0}
@@ -478,7 +478,7 @@
   .planner-date-chip span{font-size:11px;font-weight:700}
   .planner-date-chip strong{font-size:16px;color:var(--text)}
   .planner-date-chip small{font-size:9px;color:var(--mint-2)}
-  .planner-date-chip.selected{background:var(--mint-soft);border-color:rgba(139,215,181,.55)}
+  .planner-date-chip.selected{background:var(--mint-soft);border-color:color-mix(in srgb,var(--mint) 55%,transparent)}
   .planner-date-chip.today{border-color:var(--mint)}
   .timeline-item{min-width:0}
   .timeline-card{min-width:0;flex-wrap:wrap;gap:6px}
@@ -488,7 +488,7 @@
   .timeline-card.kind-lecture{border-left:3px solid #7aa7f0}
   .timeline-card.kind-break{opacity:.82;border-left:3px solid var(--mint)}
   .timeline-card.kind-locked{border-left:3px solid var(--muted)}
-  .timeline-card.kind-proposed{border:1px dashed rgba(139,215,181,.55)}
+  .timeline-card.kind-proposed{border:1px dashed color-mix(in srgb,var(--mint) 55%,transparent)}
   .timeline-kind.kind-exam{color:#f0a35e}
   .timeline-kind.kind-lecture{color:#7aa7f0}
   .timeline-kind.kind-proposed{color:var(--mint-2)}
