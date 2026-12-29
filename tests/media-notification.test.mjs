@@ -62,3 +62,24 @@ test("shade actions require an active player and reject foreign actions", () => 
   assert.equal(decideMediaNotificationAction("pause", { active: true }), null);
   assert.equal(decideMediaNotificationAction("cancel", { active: true }), null);
 });
+
+import { ambienceSectionOrder } from "../src/engine/media-notification.js";
+import { readFileSync } from "node:fs";
+
+test("user music leads the ambience panel once tracks exist", () => {
+  assert.deepEqual(ambienceSectionOrder(2), ["music", "soundscapes"]);
+  assert.deepEqual(ambienceSectionOrder(1), ["music", "soundscapes"]);
+  assert.deepEqual(ambienceSectionOrder(0), ["soundscapes", "music"]);
+  assert.deepEqual(ambienceSectionOrder(), ["soundscapes", "music"]);
+});
+
+
+test("web media session is not gated to Android; section order is wired", () => {
+  const bridge = readFileSync(new URL("../src/lib/media-notification.ts", import.meta.url), "utf8");
+  const syncWeb = bridge.slice(bridge.indexOf("export function syncWebMediaSession"));
+  assert.doesNotMatch(syncWeb, /isAndroidApp\(\)\) return/);
+  const player = readFileSync(new URL("../src/features/AmbiencePlayer.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(player, /buildMediaAnchorWav/);
+  assert.match(player, /ambienceSectionOrder\(tracks\.length\)/);
+  assert.match(player, /skip\(1, true\)/);
+});

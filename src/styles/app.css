@@ -881,14 +881,15 @@ button.workspace-switch:focus-visible{outline:2px solid var(--mint);outline-offs
 .amb-section-head:first-of-type{margin-top:2px}
 .amb-section-head strong{font-size:11px;letter-spacing:.4px}
 .amb-section-head span{font-size:9px;color:var(--subtle);white-space:nowrap}
-.amb-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
-.amb-card{display:flex;flex-direction:column;align-items:stretch;gap:3px;text-align:left;border:1px solid var(--border);border-radius:13px;padding:7px 7px 9px;background:var(--surface-2);color:var(--text);min-width:0;transition:border-color .15s,background .15s,transform .15s}
+.amb-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.amb-card{display:flex;flex-direction:row;align-items:center;gap:8px;text-align:left;border:1px solid var(--border);border-radius:11px;padding:6px 8px 6px 6px;background:var(--surface-2);color:var(--text);min-width:0;transition:border-color .15s,background .15s,transform .15s}
 .amb-card:hover{border-color:var(--border-strong);transform:translateY(-1px)}
 .amb-card.selected{border-color:rgba(139,215,181,.42);background:var(--mint-soft);box-shadow:0 0 0 1px rgba(139,215,181,.08)}
-.amb-card strong{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:4px 3px 0}
-.amb-card small{font-size:8.5px;color:var(--subtle);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 3px}
+.amb-card-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.amb-card strong{font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.amb-card small{font-size:8.5px;color:var(--subtle);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .amb-card.playing small{color:var(--mint-2);font-weight:700}
-.amb-art{position:relative;height:72px;border-radius:9px;display:grid;place-items:center;color:#e6f7ec;overflow:hidden}
+.amb-art{position:relative;width:38px;height:38px;flex:0 0 38px;border-radius:8px;display:grid;place-items:center;color:#e6f7ec;overflow:hidden}
 .amb-art-rain{background:linear-gradient(150deg,#2e5f5a,#1f3a44 70%)}
 .amb-art-ocean{background:linear-gradient(150deg,#2f6285,#223d5c 70%)}
 .amb-art-forest{background:linear-gradient(150deg,#4a6b45,#263d33 70%)}
@@ -897,16 +898,16 @@ button.workspace-switch:focus-visible{outline:2px solid var(--mint);outline-offs
 .amb-art-fireplace{background:linear-gradient(150deg,#8a5130,#47281e 70%)}
 .amb-art-wind{background:linear-gradient(150deg,#4d7280,#2a424e 70%)}
 .amb-art-night{background:linear-gradient(150deg,#333a6e,#1b1f3a 70%)}
-.amb-card-play{position:absolute;right:7px;bottom:7px;width:30px;height:30px;border-radius:50%;background:var(--mint);color:#10241c;display:grid;place-items:center;box-shadow:0 4px 12px rgba(0,0,0,.35);opacity:0;transform:translateY(4px);transition:opacity .15s,transform .15s}
-.amb-card:hover .amb-card-play,.amb-card:focus-visible .amb-card-play,.amb-card.selected .amb-card-play{opacity:1;transform:none}
+.amb-card-play{width:24px;height:24px;flex:0 0 24px;border-radius:50%;background:var(--mint);color:#10241c;display:grid;place-items:center;opacity:0;transition:opacity .15s}
+.amb-card:hover .amb-card-play,.amb-card:focus-visible .amb-card-play,.amb-card.selected .amb-card-play{opacity:1}
 .amb-eq{display:inline-flex;align-items:flex-end;gap:2.5px;height:14px;flex:0 0 auto}
 .amb-eq span{width:3px;border-radius:2px;background:var(--mint);animation:amb-eq-bounce .9s ease-in-out infinite}
 .amb-eq span:nth-child(1){height:60%}
 .amb-eq span:nth-child(2){height:100%;animation-delay:.18s}
 .amb-eq span:nth-child(3){height:45%;animation-delay:.36s}
 .amb-eq span:nth-child(4){height:80%;animation-delay:.54s}
-.amb-art .amb-eq{position:absolute;left:8px;bottom:8px}
-.amb-art .amb-eq span{background:#c9f2da}
+
+
 @keyframes amb-eq-bounce{0%,100%{transform:scaleY(.45)}50%{transform:scaleY(1)}}
 .amb-empty{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:10px;line-height:1.55;border:1px dashed var(--border-strong);border-radius:11px;padding:12px}
 .amb-empty svg{color:var(--mint);flex:0 0 auto}

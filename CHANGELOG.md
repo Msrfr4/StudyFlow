@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Real-recording soundscapes, My music first, compact cards
+
+- Soundscapes are now real recordings (rain, ocean, forest, soft keys,
+  piano, fireplace, wind, night crickets/frogs) instead of synthesized
+  audio: seamless 45-75 s loops, loudness normalized to about -23 LUFS,
+  stereo Opus bundled offline (about 4.0 MB). Sources and licenses
+  (public domain / CC BY) are in docs/SOUNDSCAPE_CREDITS.md.
+- My music now leads the Focus Room ambience panel when the user has
+  added tracks; soundscapes follow. With no uploads, soundscapes lead
+  and the add-music prompt follows.
+- Soundscape cards are compact rows instead of large tiles.
+- Soundscapes play through a real audio element and the Web
+  MediaSession is no longer Android-only, so Windows system media
+  controls and media keys (play/pause/stop/next/prev) work for
+  soundscapes from outside the app, like My music.
+
 ### Sidebar reordered by daily use
 
 - Navigation groups are now Daily (Dashboard, Focus room, Translator),

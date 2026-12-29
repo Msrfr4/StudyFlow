@@ -26,3 +26,6 @@ assets/media-generation-*
 keystore.properties
 # Downloaded at build time by scripts/fetch-bergamot.mjs (pinned + hash-verified)
 public/bergamot/
+
+# Generated at build time by scripts/generate-soundscapes.mjs
+public/soundscapes/

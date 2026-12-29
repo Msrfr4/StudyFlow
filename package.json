@@ -6,7 +6,7 @@
   "description": "A local-first academic planning and focus application for Windows.",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "node scripts/fetch-bergamot.mjs && node scripts/generate-icons.mjs && tsc -b && vite build",
+    "build": "node scripts/fetch-bergamot.mjs && node scripts/generate-icons.mjs && node scripts/generate-soundscapes.mjs && tsc -b && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "test": "node --test tests/*.test.mjs",
     "tauri": "tauri",
