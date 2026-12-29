@@ -191,3 +191,20 @@ export function prepareWorkspaceBackupForRestore(backup) {
 
   return { ...backup, tables };
 }
+
+// Encrypted backups (Settings -> Workspace data) wrap the plain version-1
+// backup above in an AES-256-GCM + Argon2id envelope created by the Rust
+// `encrypt_backup` command. Detection is deliberately shallow and
+// version-agnostic: anything claiming to be a StudyFlow encrypted backup
+// is routed to the Rust decryptor, which validates the header, KDF
+// parameters, and authentication tag strictly. Plain backups never match,
+// so they keep importing exactly as before.
+export const ENCRYPTED_BACKUP_FORMAT = "encrypted-backup";
+
+export function isEncryptedBackup(value) {
+  return (
+    isPlainObject(value) &&
+    value.application === "StudyFlow" &&
+    value.format === ENCRYPTED_BACKUP_FORMAT
+  );
+}

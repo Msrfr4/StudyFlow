@@ -40,7 +40,7 @@ the core experience works fully offline and needs no account.
 One codebase (Tauri 2 + React + TypeScript + Rust) ships as a Windows desktop
 app and an Android app. Data is **not** synced between devices; each device
 keeps its own local database, and you can move a workspace manually with the
-built-in JSON backup/restore.
+built-in backup/restore (plain JSON, or password-encrypted).
 
 ## Screenshots
 
@@ -65,7 +65,7 @@ built-in JSON backup/restore.
 | **Plan** | Subjects, tasks with subtasks, and exams with chapter/topic preparation tracking. A deterministic, explainable scheduler proposes a daily and seven-day plan inside your availability windows, respecting busy blocks, breaks, and a daily capacity cap. It proposes and waits for your approval — it never silently overwrites locked or manually placed blocks, and missed work is replanned without shaming. |
 | **Insights** | Statistics built from your recorded focus sessions: daily and weekly totals, streaks and planned-rest/exception days that preserve continuity, per-subject breakdowns, an activity heatmap, and plain-language insights into your study rhythm. |
 | **AI (optional)** | An optional Gemini-powered study chat and translator, **bring your own API key**. Your key is held in memory for the app session only — never written to disk, SQLite, or backups — so you re-enter it after restarting. You can also import a persona (a JSON file with a name and system prompt) to shape how the assistant talks to you. AI is online-only and entirely opt-in; everything else works offline. |
-| **Privacy & data** | Offline-first local SQLite storage; no account and no sign-in required. Export a versioned JSON workspace backup and restore it transactionally from Settings. Dark and light themes. |
+| **Privacy & data** | Offline-first local SQLite storage; no account and no sign-in required. Export a versioned JSON workspace backup — plain, or password-encrypted (AES-256-GCM with an Argon2id-derived key) — and restore it transactionally from Settings. A manual update check in Settings compares your version with the latest GitHub release; nothing downloads or installs automatically. Dark and light themes. |
 
 ## Download
 
@@ -181,7 +181,19 @@ More detail lives in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   on-device only and are not included in workspace backups.
 - **Backups are files you control.** Export produces a JSON snapshot you can
   store or move however you like; restore validates it and replaces the local
-  workspace in a single transaction.
+  workspace in a single transaction. You can also export an **encrypted
+  backup**: the same snapshot wrapped in AES-256-GCM, with the key derived
+  from your password by Argon2id (19 MiB, 2 iterations) and a fresh random
+  salt and nonce per file. The password is never stored, and there is no
+  recovery if you forget it — a wrong password, or any tampering with the
+  file, fails decryption. Plain backups from earlier versions still import
+  unchanged.
+- **Updates are manual.** Settings → Updates can check GitHub Releases for a
+  newer version (one request to `api.github.com`, no study data sent) and
+  open the release page in your browser. StudyFlow never downloads or
+  installs an update by itself; you download the installer and run it. The
+  Windows installer is currently **unsigned** (no code-signing certificate
+  has been bought), so SmartScreen may warn — see the note under Download.
 
 See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
 

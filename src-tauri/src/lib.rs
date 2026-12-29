@@ -1,4 +1,5 @@
 mod connections;
+mod encrypted_backup;
 mod focus_notification;
 mod media_notification;
 
@@ -695,6 +696,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             restore_backup,
+            encrypted_backup::encrypt_backup,
+            encrypted_backup::decrypt_backup,
             apply_generated_plan,
             save_focus_session,
             connections::open_external_url,

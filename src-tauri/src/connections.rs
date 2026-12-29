@@ -7,15 +7,20 @@ const ALLOWED_EXTERNAL_HOSTS: [&str; 5] = [
     "www.youtube.com",
     "youtu.be",
     "calendar.google.com",
-    
 ];
+
+/// The only GitHub pages StudyFlow opens: its own Releases pages, for the
+/// manual update check (Settings -> Updates). No other repository or
+/// GitHub path is reachable through `open_external_url`.
+const ALLOWED_GITHUB_RELEASE_PREFIX: &str = "/Msrfr4/StudyFlow/releases";
 
 
 fn validate_external_url(url: &str) -> Result<String, String> {
     let reject = |why: &str| -> String {
         format!(
             "Refusing to open that link ({why}). StudyFlow only opens \
-             YouTube, YouTube Music, Google Calendar and Google Calendar pages."
+             YouTube, YouTube Music, Google Calendar, and its own GitHub \
+             Releases pages."
         )
     };
     let url = url.trim();
@@ -50,10 +55,25 @@ fn validate_external_url(url: &str) -> Result<String, String> {
     };
     let host_lower = host.to_ascii_lowercase();
     if ALLOWED_EXTERNAL_HOSTS.contains(&host_lower.as_str()) {
-        Ok(url.to_string())
-    } else {
-        Err(reject("host is not on the allowlist"))
+        return Ok(url.to_string());
     }
+    if host_lower == "github.com" {
+        // Path is everything after the authority, minus query/fragment.
+        let path = rest[authority_end..]
+            .split(['?', '#'])
+            .next()
+            .unwrap_or("");
+        let path = path.strip_suffix('/').unwrap_or(path);
+        if path == ALLOWED_GITHUB_RELEASE_PREFIX
+            || path
+                .strip_prefix(ALLOWED_GITHUB_RELEASE_PREFIX)
+                .is_some_and(|rest| rest.starts_with('/'))
+        {
+            return Ok(url.to_string());
+        }
+        return Err(reject("only StudyFlow Releases pages are allowed on GitHub"));
+    }
+    Err(reject("host is not on the allowlist"))
 }
 
 #[tauri::command]
@@ -93,3 +113,37 @@ pub async fn check_connectivity(window: tauri::WebviewWindow) -> bool {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::validate_external_url;
+
+    #[test]
+    fn studyflow_release_pages_open_but_other_github_paths_do_not() {
+        for allowed in [
+            "https://github.com/Msrfr4/StudyFlow/releases",
+            "https://github.com/Msrfr4/StudyFlow/releases/",
+            "https://github.com/Msrfr4/StudyFlow/releases/tag/v0.6.0",
+            "https://github.com/Msrfr4/StudyFlow/releases/latest",
+        ] {
+            assert!(validate_external_url(allowed).is_ok(), "{allowed}");
+        }
+        for refused in [
+            "https://github.com/Msrfr4/StudyFlow",
+            "https://github.com/Msrfr4/StudyFlow/releases-malicious",
+            "https://github.com/someone-else/StudyFlow/releases",
+            "https://github.com/login",
+            "http://github.com/Msrfr4/StudyFlow/releases",
+            "https://github.com@evil.example/Msrfr4/StudyFlow/releases",
+        ] {
+            assert!(validate_external_url(refused).is_err(), "{refused}");
+        }
+    }
+
+    #[test]
+    fn existing_allowlist_is_unchanged() {
+        assert!(validate_external_url("https://music.youtube.com/playlist?list=x").is_ok());
+        assert!(validate_external_url("https://calendar.google.com/").is_ok());
+        assert!(validate_external_url("https://evil.example/").is_err());
+    }
+}

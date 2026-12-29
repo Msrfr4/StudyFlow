@@ -9,11 +9,14 @@ import { AIChatPage, FocusTranslator, GeminiSettings } from "./features/StudyAI"
 import { FocusAmbience, MyMusicSettings } from "./features/AmbiencePlayer";
 import { AppTour } from "./features/AppTour";
 import { shouldShowTour } from "./engine/app-tour.js";
+import { isEncryptedBackup } from "./engine/backup-compat.js";
+import { decryptBackup, encryptBackup } from "./lib/backup-crypto";
+import { UpdatesSettings, WorkspaceDataSettings } from "./features/WorkspaceDataSettings";
 import { MOBILE_PRIMARY_IDS, MOBILE_LABELS, filterTasksByRange, groupTasksForMobile, pickUpNext, plannerDateStrip, plannerBlockKind, PLANNER_KIND_LABELS } from "./engine/mobile-ui.js";
 import type { TaskRange } from "./engine/mobile-ui.js";
 import {
   Activity, AlarmClock, ArrowRight, ArrowUpRight, BookOpen, CalendarDays, Maximize2, Minimize2,
-  Check, CheckCircle2, ChevronDown, Circle, Clock3, Download,
+  Check, CheckCircle2, ChevronDown, Circle, Clock3,
   GraduationCap, GripHorizontal, LayoutDashboard, Leaf, LifeBuoy, ListChecks, MessageSquare, Moon, MoreHorizontal, Pencil, PictureInPicture2, Plus, Settings2,
   Sparkles, Sun, Target, Flag, Trash2, TrendingUp, TrendingDown, ArrowUp, ArrowDown, Minus, Flame, Trophy, X, Zap, UserRound, Wifi, WifiOff, ExternalLink, Music, PanelLeft,
 } from "lucide-react";
@@ -555,14 +558,32 @@ export default function App() {
   async function updateSettings(key:string,value:string){await setSetting(key,value);setSettings(await getSettings());}
   async function handleOpenMusic(url?:string){await openExternalUrl(url?validateYouTubeUrl(url):"https://music.youtube.com/");}
   async function handleOpenCalendar(){await openExternalUrl("https://calendar.google.com/");}
-  async function handleExport(){
-    const backup=await exportWorkspace();const blob=new Blob([JSON.stringify(backup,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const anchor=document.createElement("a");anchor.href=url;anchor.download=`StudyFlow-backup-${localDateKey()}.json`;anchor.click();URL.revokeObjectURL(url);
+  function downloadBackupFile(content:string,filename:string){
+    const blob=new Blob([content],{type:"application/json"});const url=URL.createObjectURL(blob);const anchor=document.createElement("a");anchor.href=url;anchor.download=filename;anchor.click();URL.revokeObjectURL(url);
   }
-  async function handleImport(file:File){
+  async function handleExport(){
+    const backup=await exportWorkspace();downloadBackupFile(JSON.stringify(backup,null,2),`StudyFlow-backup-${localDateKey()}.json`);
+  }
+  async function handleExportEncrypted(password:string){
+    // Same workspace snapshot as the plain export, wrapped in the Rust
+    // AES-256-GCM + Argon2id envelope. Errors propagate to the Settings
+    // section, which shows them inline and clears the password fields.
+    const backup=await exportWorkspace();
+    const envelope=await encryptBackup(backup,password);
+    downloadBackupFile(envelope,`StudyFlow-backup-encrypted-${localDateKey()}.json`);
+  }
+  async function handleImport(file:File,password=""){
     try{
+      const parsed:unknown=JSON.parse(await file.text());
+      let backup=parsed;
+      if(isEncryptedBackup(parsed)){
+        if(!password){void alertDialog("This is an encrypted backup. Type its password in Settings -> Workspace data first, then choose the file again.");return;}
+        // Decrypt before the destructive confirmation: a wrong password
+        // or tampered file fails here, with the workspace untouched.
+        backup=await decryptBackup(JSON.stringify(parsed),password);
+      }
       if(!await confirmDialog({title:"Restore backup?",message:"Restoring a backup replaces the current StudyFlow workspace. Export your current data first if you want to keep it. Continue?",confirmLabel:"Restore",danger:true}))return;
-      const parsed=JSON.parse(await file.text());
-      await restoreWorkspace(parsed);
+      await restoreWorkspace(backup);
       // The restored workspace knows nothing about a locally persisted
       // in-progress session (it may reference a task that no longer
       // exists): clear it instead of resurrecting it against new data.
@@ -608,7 +629,7 @@ export default function App() {
         {page==="focus"&&<FocusPage focus={{...focus,elapsedSeconds:focusElapsed}} remaining={focusRemaining} tasks={currentTasks} sessions={sessions} todaySeconds={analytics?.todaySeconds??0} todaySessionCount={analytics?.todaySessionCount??0} finishing={finishingFocus} brainDumpCount={brainDumpItems.length} minimalMode={focusMinimal} onToggleMinimal={()=>setFocusMinimal(value=>!value)} onAddBrainDump={handleAddBrainDump} onSaveResumePoint={handleSaveFocusResumePoint} autoRestart={autoRestartFocus} onToggleAutoRestart={handleToggleAutoRestartFocus} onStart={startFocus} onPause={pauseFocus} onResume={resumeFocus} onFinish={()=>void finishFocus()} onDiscard={discardFocus} breakSuggestion={breakSuggestion} onDismissBreakSuggestion={()=>setBreakSuggestion(null)} onStartSuggestedBreak={startSuggestedBreak} onTask={taskId=>{if(!finishInFlightRef.current)setFocus(current=>({...current,taskId,sessionId:!current.running&&current.elapsedSeconds===0?null:current.sessionId,firstStartedAt:!current.running&&current.elapsedSeconds===0?null:current.firstStartedAt}));}} onMode={mode=>{if(finishInFlightRef.current)return;setBreakSuggestion(null);setFocus(current=>({...current,mode,sessionId:!current.running&&current.elapsedSeconds===0?null:current.sessionId,firstStartedAt:!current.running&&current.elapsedSeconds===0?null:current.firstStartedAt,targetSeconds:mode==="flowtime"?0:mode==="pomodoro"?25*60:mode==="deep"?60*60:mode==="short"?settings.short_break_minutes*60:settings.long_break_minutes*60}));}} onDuration={minutes=>setFocus(current=>({...current,targetSeconds:minutes*60}))} onOpenSettings={()=>setPage("settings")}/>}
         {page==="ai"&&<AIChatPage onOpenSettings={()=>setPage("settings")}/> }
         {page==="statistics"&&<StatisticsPage analytics={analytics} exams={exams} studyDays={studyRhythmData.studyDays} studyRhythm={studyRhythm} markers={studyRhythmData.markers} onSaveMarker={handleSaveStudyDayMarker} onDeleteMarker={handleDeleteStudyDayMarker}/>}
-        {page==="settings"&&<SettingsPage settings={settings} onUpdate={updateSettings} onDemo={handleCreateDemo} onExport={handleExport} onImport={handleImport} onReplayTour={()=>setTourOpen(true)}/>}
+        {page==="settings"&&<SettingsPage settings={settings} onUpdate={updateSettings} onDemo={handleCreateDemo} onExport={handleExport} onExportEncrypted={handleExportEncrypted} onImport={handleImport} onReplayTour={()=>setTourOpen(true)}/>}
         {page==="profile"&&<ProfilePage connectivity={connectivity} onOpenMusic={handleOpenMusic} onOpenCalendar={handleOpenCalendar}/>}
       </div>
     </main>
@@ -1133,14 +1154,15 @@ function StatisticsPage({analytics,exams,studyDays,studyRhythm,markers,onSaveMar
  </>;
 }
 
-function SettingsPage({settings,onUpdate,onDemo,onExport,onImport,onReplayTour}:{settings:Settings;onUpdate:(key:string,value:string)=>void;onDemo:()=>void;onExport:()=>void;onImport:(file:File)=>Promise<void>;onReplayTour:()=>void}){
+function SettingsPage({settings,onUpdate,onDemo,onExport,onExportEncrypted,onImport,onReplayTour}:{settings:Settings;onUpdate:(key:string,value:string)=>void;onDemo:()=>void;onExport:()=>void;onExportEncrypted:(password:string)=>Promise<void>;onImport:(file:File,password:string)=>Promise<void>;onReplayTour:()=>void}){
  return <><PageHeading eyebrow="MAKE STUDYFLOW YOURS" title="Settings" description="Set a study rhythm that fits your real life."/><div className="settings-layout"><section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><Target size={18}/></div><div><h2>Study preferences</h2><p>These values guide your automatic study plans.</p></div></div><div className="settings-row"><div><strong>Daily focus goal</strong><span>Your target for recorded study time.</span></div><SelectField ariaLabel="Daily focus goal" value={String(settings.daily_goal_minutes)} onChange={value=>onUpdate("daily_goal_minutes",value)} options={[{value:"60",label:"1 hour"},{value:"120",label:"2 hours"},{value:"180",label:"3 hours"},{value:"240",label:"4 hours"},{value:"300",label:"5 hours"},{value:"360",label:"6 hours"}]}/></div><div className="settings-row"><div><strong>Preferred focus session</strong><span>How long a typical study block should be.</span></div><SelectField ariaLabel="Preferred focus session" value={String(settings.preferred_session_minutes)} onChange={value=>onUpdate("preferred_session_minutes",value)} options={[25,40,45,50,60].map(minutes=>({value:String(minutes),label:`${minutes} minutes`}))}/></div><div className="settings-row"><div><strong>Short break</strong><span>Recovery time between focus blocks.</span></div><SelectField ariaLabel="Short break" value={String(settings.short_break_minutes)} onChange={value=>onUpdate("short_break_minutes",value)} options={[5,10,15].map(minutes=>({value:String(minutes),label:`${minutes} minutes`}))}/></div><div className="settings-row"><div><strong>Long break</strong><span>Longer recovery after several sessions.</span></div><SelectField ariaLabel="Long break" value={String(settings.long_break_minutes)} onChange={value=>onUpdate("long_break_minutes",value)} options={[15,20,30].map(minutes=>({value:String(minutes),label:`${minutes} minutes`}))}/></div></section>
  <section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><CalendarDays size={18}/></div><div><h2>Available study hours</h2><p>The scheduler will only place sessions inside this window.</p></div></div><div className="settings-row"><div><strong>Start time</strong><span>Your usual earliest study time.</span></div><input type="time" value={settings.availability_start} onChange={e=>onUpdate("availability_start",e.target.value)}/></div><div className="settings-row"><div><strong>End time</strong><span>Your usual latest study time.</span></div><input type="time" value={settings.availability_end} onChange={e=>onUpdate("availability_end",e.target.value)}/></div><div className="settings-row days-setting"><div><strong>Available days</strong><span>Choose the days the planner can use.</span></div><div className="day-toggles">{["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map((day,i)=><button key={day} className={settings.available_days.includes(i)?"selected":""} onClick={()=>{const next=settings.available_days.includes(i)?settings.available_days.filter(x=>x!==i):[...settings.available_days,i].sort();onUpdate("available_days",JSON.stringify(next));}}>{day}</button>)}</div></div></section>
  <section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><Moon size={18}/></div><div><h2>Appearance</h2><p>Choose a comfortable look for your workspace.</p></div></div><div className="theme-choice"><button className={settings.theme==="dark"?"selected":""} onClick={()=>onUpdate("theme","dark")}><Moon size={18}/><strong>Dark</strong><span>Soft contrast for evening study.</span></button><button className={settings.theme==="light"?"selected":""} onClick={()=>onUpdate("theme","light")}><Sun size={18}/><strong>Light</strong><span>Bright and clear during the day.</span></button></div></section>
  <section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><Sparkles size={18}/></div><div><h2>Gemini AI</h2><p>One key for AI chat, the Focus Room translator, and the mini widgets.</p></div></div><GeminiSettings/></section>
  <MyMusicSettings/>
  <section className="panel settings-section" data-tour="settings-tour"><div className="settings-section-head"><div className="settings-icon"><LifeBuoy size={18}/></div><div><h2>App tour</h2><p>A guided walk through Home, Planner, Tasks, Focus, AI chat, and Statistics.</p></div></div><div className="settings-row"><div><strong>Replay the app tour</strong><span>Spotlights each page and explains what it does, one step at a time.</span></div><button className="button secondary small" onClick={onReplayTour}><LifeBuoy size={14}/> Start tour</button></div></section>
- <section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><Download size={18}/></div><div><h2>Workspace data</h2><p>Your records are stored locally in SQLite on this device.</p></div></div><div className="settings-row"><div><strong>Back up your workspace</strong><span>Export subjects, tasks, exams, sessions, and preferences to a portable JSON file.</span></div><button className="button secondary small" onClick={onExport}><Download size={14}/> Export backup</button></div><div className="settings-row"><div><strong>Restore a backup</strong><span>Restore a previous StudyFlow backup. This replaces the current workspace.</span></div><label className="button secondary small">Import backup<input type="file" accept="application/json,.json" hidden onChange={e=>{const file=e.target.files?.[0];if(file)onImport(file);e.currentTarget.value="";}}/></label></div><div className="settings-row"><div><strong>Explore sample data</strong><span>Add sample subjects and tasks to understand the workflow. Only works when the workspace is empty.</span></div><button className="button secondary small" onClick={onDemo}>Load sample data</button></div><div className="privacy-note"><ShieldIcon/> No account is required. Core planning and focus features work offline.</div></section></div></>;
+ <WorkspaceDataSettings onDemo={onDemo} onExport={onExport} onExportEncrypted={onExportEncrypted} onImport={onImport}/>
+ <UpdatesSettings/></div></>;
 }
 
 function ProfilePage({connectivity,onOpenMusic,onOpenCalendar}:{connectivity:ConnectivityState;onOpenMusic:(url?:string)=>void;onOpenCalendar:()=>void}){

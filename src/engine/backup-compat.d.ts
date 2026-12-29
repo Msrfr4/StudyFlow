@@ -11,3 +11,5 @@ export const WORKSPACE_BACKUP_TABLES: readonly string[];
 export function prepareWorkspaceBackupForRestore(backup: unknown): PreparedWorkspaceBackup;
 export const SETTINGS_DEFAULTS: Record<string, string>;
 export function sanitizeBackupSettings(rows: unknown[]): Record<string, unknown>[];
+export const ENCRYPTED_BACKUP_FORMAT: string;
+export function isEncryptedBackup(value: unknown): boolean;

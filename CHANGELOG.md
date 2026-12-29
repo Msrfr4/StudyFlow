@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Encrypted backup and manual update check
+
+- Settings → Workspace data can now export a **password-encrypted backup**: the existing version-1 workspace snapshot wrapped in AES-256-GCM, key derived with Argon2id (OWASP parameters: 19 MiB, 2 iterations, parallelism 1), fresh random salt/nonce per file, and the envelope header authenticated as GCM additional data. Importing an encrypted file asks for the password (typed in Settings before choosing the file); a wrong password or any tampering is rejected before the restore confirmation, with the workspace untouched. Plain JSON backups export and import exactly as before. The password is never stored and cannot be recovered if forgotten.
+- Settings → Updates adds a **manual update check** against GitHub Releases (`Msrfr4/StudyFlow`): it compares the latest release tag with the running version using semantic-version rules and, only on your click, opens the release page in your browser. Nothing downloads or installs automatically, and no study data is sent. The Windows installer remains unsigned (no signing certificate bought), so SmartScreen may warn on manually downloaded installers — only run builds from the official Releases page.
+
 ## 0.5.0 — 2026-12-26
 
 First public release: Windows NSIS installer and Android APK on GitHub Releases, MIT license, mobile-first Android UI, spotlight tour, background notification controls, Gemini AI chat/translator, statistics insights, and repo branding. The PR #24 entries below shipped in this release.
