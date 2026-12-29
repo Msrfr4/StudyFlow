@@ -66,11 +66,34 @@ test("shade actions require an active player and reject foreign actions", () => 
 import { ambienceSectionOrder } from "../src/engine/media-notification.js";
 import { readFileSync } from "node:fs";
 
-test("user music leads the ambience panel once tracks exist", () => {
+test("My music always leads the ambience panel, even when empty", () => {
   assert.deepEqual(ambienceSectionOrder(2), ["music", "soundscapes"]);
   assert.deepEqual(ambienceSectionOrder(1), ["music", "soundscapes"]);
-  assert.deepEqual(ambienceSectionOrder(0), ["soundscapes", "music"]);
-  assert.deepEqual(ambienceSectionOrder(), ["soundscapes", "music"]);
+  // Empty library: the My music add prompt still comes first.
+  assert.deepEqual(ambienceSectionOrder(0), ["music", "soundscapes"]);
+  assert.deepEqual(ambienceSectionOrder(), ["music", "soundscapes"]);
+});
+
+test("ambience wording and player layout: real recordings, never overlapping", () => {
+  const player = readFileSync(new URL("../src/features/AmbiencePlayer.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(player, /Generated offline|Generated live/);
+  assert.match(player, /Real recordings · offline/);
+  assert.match(player, /Real recording · seamless loop/);
+  assert.match(player, /No music yet\. Add your own songs/);
+  const css = readFileSync(new URL("../src/styles/app.css", import.meta.url), "utf8");
+  const mobile = readFileSync(new URL("../src/styles/mobile.css", import.meta.url), "utf8");
+  // Now-playing is in flow on desktop and mobile: no sticky/fixed overlap.
+  assert.match(css, /\.amb-now-playing\{position:static/);
+  assert.doesNotMatch(css, /\.amb-now-playing\{[^}]*position:(sticky|fixed)/);
+  assert.doesNotMatch(mobile, /\.amb-now-playing\.is-playing\{\s*position:fixed/);
+  assert.doesNotMatch(mobile, /padding-bottom:330px/);
+  // Controls wrap instead of forcing the rail wider / getting cut off.
+  assert.match(css, /\.amb-now-row\{[^}]*flex-wrap:wrap/);
+  assert.match(css, /\.amb-now-controls\{[^}]*flex-wrap:wrap/);
+  assert.match(mobile, /\.amb-now-controls\{[^}]*flex-wrap:wrap/);
+  // Compact soundscape art (the old 70px-tall mobile art is gone).
+  assert.doesNotMatch(mobile, /\.amb-art\{height:70px\}/);
+  assert.match(mobile, /\.amb-art\{width:34px;height:34px/);
 });
 
 

@@ -198,41 +198,29 @@
 /* ---- Ambience & music player on phones (album grid + floating now-playing) ---- */
 @media(max-width:720px){
   .amb-section-head strong{font-size:13px}
+  .amb-section-music .amb-section-head strong{font-size:14px}
   .amb-section-head span{font-size:11px}
-  .amb-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-  .amb-card{min-height:52px;padding:7px 9px 7px 7px;border-radius:13px}
-  .amb-art{width:42px;height:42px;flex-basis:42px;border-radius:9px}
-  .amb-card strong{font-size:13px;white-space:normal}
-  .amb-card small{font-size:11px;white-space:normal;line-height:1.35}
-  .amb-card-play{width:28px;height:28px;flex-basis:28px;opacity:1}
-  .amb-empty{font-size:12.5px;padding:14px;border-radius:14px}
-  .amb-track{min-height:60px;padding:8px;border-radius:14px}
-  .amb-track-art{width:48px;height:48px;flex-basis:48px;border-radius:11px}
+  .amb-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  .amb-card{min-height:50px;padding:6px 7px 6px 6px;border-radius:12px;gap:6px}
+  .amb-art{width:34px;height:34px;flex-basis:34px;border-radius:8px}
+  .amb-card strong{font-size:12px;line-height:1.25;white-space:normal}
+  .amb-card small{font-size:10px;white-space:normal;line-height:1.3}
+  .amb-card-play{width:22px;height:22px;flex-basis:22px;opacity:1}
+  .amb-empty{font-size:12.5px;padding:12px;border-radius:13px}
+  .amb-track{min-height:54px;padding:6px;border-radius:13px;gap:8px}
+  .amb-track-art{width:40px;height:40px;flex-basis:40px;border-radius:10px}
   .amb-track-main{min-height:44px;justify-content:center}
   .amb-track-main strong{font-size:13.5px}
   .amb-track-main small{font-size:11.5px}
   .amb-track-time{font-size:11.5px}
-  .amb-now-playing{border-radius:18px;padding:13px 14px 10px}
-  /* While something plays, the bar floats above the bottom navigation. */
-  .amb-now-playing.is-playing{
-    position:fixed;left:max(10px,env(safe-area-inset-left));right:max(10px,env(safe-area-inset-right));
-    bottom:calc(88px + env(safe-area-inset-bottom));z-index:30;margin:0;
-    background:color-mix(in srgb,var(--surface-2) 92%,transparent);
-    backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
-    box-shadow:0 16px 38px rgba(0,0,0,.35);
-  }
-  /* The floating now-playing bar must never cover the sticky timer
-     actions: while it floats, the actions stick ABOVE it (bar height
-     ~118px incl. seek row) and the layout gets scroll room for both. */
-  .focus-layout:has(.amb-now-playing.is-playing){padding-bottom:330px}
-  .focus-layout:has(.amb-now-playing.is-playing) .timer-actions{
-    bottom:calc(var(--m-nav-clear) + 126px);z-index:31;
-  }
-  .amb-now-art{width:48px;height:48px;flex-basis:48px;border-radius:11px}
+  .amb-now-playing{border-radius:16px;padding:11px 12px 8px}
+  /* Now-playing stays in flow (see Mobile v2 below): never fixed/sticky,
+     never overlapping cards, timer actions, or the bottom nav. */
+  .amb-now-art{width:40px;height:40px;flex-basis:40px;border-radius:10px}
   .amb-now-meta strong{font-size:13.5px}
   .amb-now-meta small{font-size:11.5px}
   .amb-control{width:44px;height:44px}
-  .amb-play-button{width:50px;height:50px}
+  .amb-play-button{width:48px;height:48px}
   .amb-seek-row{margin-top:4px}
   .amb-seek-row span{font-size:11px;min-width:36px}
   .amb-seek-row input{height:44px}
@@ -362,11 +350,11 @@
 
   /* Ambience: 2-col grid that truly fits 360px. */
   .ambience-panel{padding:14px}
-  .amb-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;width:100%}
-  .amb-card{min-width:0;padding:6px 8px 6px 6px}
-  .amb-art{height:70px}
+  .amb-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;width:100%}
+  .amb-card{min-width:0;padding:6px 7px 6px 6px;gap:6px}
+  .amb-art{width:34px;height:34px;flex-basis:34px}
   .amb-card strong,.amb-card small{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.3}
-  .amb-card-play{width:36px;height:36px;right:6px;bottom:6px}
+  .amb-card-play{width:22px;height:22px;flex-basis:22px}
   .amb-track{min-width:0}
   .amb-track-main{min-width:0}
   .amb-track-time{flex:0 0 auto}
@@ -378,13 +366,13 @@
     margin-top:14px;padding:12px;border-radius:18px;
   }
   .focus-layout:has(.amb-now-playing.is-playing){padding-bottom:0}
-  .amb-now-row{display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;align-items:center}
-  .amb-now-art{width:44px;height:44px}
+  .amb-now-row{display:grid;grid-template-columns:40px minmax(0,1fr);gap:9px;align-items:center}
+  .amb-now-art{width:40px;height:40px}
   .amb-now-meta{min-width:0}
   .amb-now-meta strong,.amb-now-meta small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .amb-now-controls{grid-column:1/-1;display:flex;justify-content:center;align-items:center;gap:6px}
+  .amb-now-controls{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px;margin-left:0}
   .amb-control{width:44px;height:44px;flex:0 0 auto}
-  .amb-play-button{width:52px;height:52px;flex:0 0 auto}
+  .amb-play-button{width:48px;height:48px;flex:0 0 auto}
   .amb-seek-row,.amb-volume-row{display:flex;align-items:center;gap:8px;width:100%;min-width:0}
   .amb-seek-row input,.amb-volume-row input{flex:1 1 auto;min-width:0;width:auto}
   .amb-seek-row span,.amb-volume-row strong{flex:0 0 auto;min-width:34px}
