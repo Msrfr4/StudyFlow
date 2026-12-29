@@ -50,28 +50,38 @@ does not merge two workspaces.
 
 ## Screenshots
 
-| Dashboard | Focus Room |
+| Dashboard — Vampire theme (full palette) | Focus Room — My Music first |
 | --- | --- |
-| ![StudyFlow dashboard](docs/assets/dashboard.png) | ![StudyFlow focus room](docs/assets/focus-room.png) |
+| ![StudyFlow dashboard in the Vampire theme](docs/assets/dashboard.png) | ![StudyFlow focus room with My Music first and compact real-recording soundscapes](docs/assets/focus-room.png) |
 
-| Translator | Themes |
+| Translator | Themes — Settings → Appearance |
 | --- | --- |
-| ![StudyFlow translator](docs/assets/translator.png) | ![StudyFlow themes](docs/assets/themes.png) |
+| ![StudyFlow translator](docs/assets/translator.png) | ![StudyFlow theme picker](docs/assets/themes.png) |
 
-| Statistics | Android — Focus (paused platform) |
+| Statistics | Profile — in Settings (top-right avatar) |
 | --- | --- |
-| ![StudyFlow statistics](docs/assets/statistics.png) | ![StudyFlow focus on Android](docs/assets/mobile-focus.png) |
+| ![StudyFlow statistics](docs/assets/statistics.png) | ![StudyFlow profile in Settings](docs/assets/profile.png) |
+
+| Android — Focus (paused platform) | |
+| --- | --- |
+| ![StudyFlow focus on Android](docs/assets/mobile-focus.png) | |
+
+Themes recolor **everything** — background, surfaces, text, borders, and
+accent, app-wide, and the dashboard banner follows the theme (the Vampire
+dashboard above and the light Paper theme are the same screen, fully
+re-paletted). There is no profile card in the sidebar: your profile lives
+behind the top-right avatar and in Settings.
 
 ## Features
 
 | Area | What you get |
 | --- | --- |
 | **Focus** | 25-minute and 60-minute presets plus a custom duration; open-ended Flowtime sessions; pause/resume with timestamp-based recovery after a restart; a minimal focus mode; resume points and a brain-dump capture so interruptions don't lose your place. On Windows, floating mini windows keep the timer and controls visible while you work in other apps. On Android (paused, see above), a persistent notification shows the running session and lets you control it from the background. A guided spotlight tour introduces the main screens on first run. |
-| **Ambience** | Real-recording soundscapes (rain, ocean, forest, piano, fireplace, and more; credits in Settings → About & licenses) with crossfades — no streaming required — plus **My music**: play your own audio files from inside the focus room, stored on-device only, or import audio from a YouTube link (paste the link; the bundled yt-dlp downloads the audio track into your library). |
+| **Ambience** | **My Music always comes first** in the Focus Room ambience panel — play your own audio files from inside the focus room, stored on-device only, or import audio from a YouTube link (paste the link; the bundled yt-dlp downloads the audio track into your library — tested working in 0.6.0). Below it, compact **real-recording soundscapes** (labelled as real recordings in the app: rain, ocean, forest, piano, fireplace, and more; credits in Settings → About & licenses) with crossfades — no streaming required. |
 | **Plan** | Subjects, tasks with subtasks, and exams with chapter/topic preparation tracking. A deterministic, explainable scheduler proposes a daily and seven-day plan inside your availability windows, respecting busy blocks, breaks, and a daily capacity cap. It proposes and waits for your approval — it never silently overwrites locked or manually placed blocks, and missed work is replanned without shaming. |
 | **Insights** | Statistics built from your recorded focus sessions: daily and weekly totals, streaks and planned-rest/exception days that preserve continuity, per-subject breakdowns, an activity heatmap, and plain-language insights into your study rhythm. |
 | **Translator** | Instant translation with language detection, listening (text-to-speech), history, favorites, saved words, and an English dictionary card for single words. English ↔ Arabic works fully offline with bundled Mozilla Bergamot models; other languages translate online, or offline after downloading a language pack. The same translator lives in the Focus Room and the floating mini window. No API key needed. |
-| **Personalization** | Profile name and picture (top-right avatar, click to edit in Settings); the app greets you by name. Twelve color themes in Settings → Appearance (dark and light), applied instantly app-wide including mini windows. Sidebar grouped by daily use: Daily / Planning / Academic. |
+| **Personalization** | Profile name and picture via the **top-right avatar** or Settings (there is no sidebar profile card); the app greets you by name. Twelve **full-palette themes** in Settings → Appearance (dark and light): each one recolors background, surfaces, text, borders, and accent across the whole app — dashboard banner and mini windows included — applied instantly. Sidebar grouped by daily use: Daily / Planning / Academic. |
 | **Updates** | In-app update check is built (launch check at most once a day + Settings → Updates) but signed update artifacts are not published yet — see Privacy below. |
 | **Privacy & data** | Offline-first local SQLite storage; no account and no sign-in required. Export a versioned JSON workspace backup — plain, or password-encrypted with AES-256-GCM + Argon2id — and restore it transactionally from Settings. Dark and light themes. |
 

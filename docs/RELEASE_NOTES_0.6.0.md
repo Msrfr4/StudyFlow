@@ -7,9 +7,9 @@
 
 ## What's new
 - **Translator** replaces AI chat: English↔Arabic fully offline (Mozilla Bergamot), online quality fallback, 53 languages with downloadable offline packs, TTS, history/favorites/saved words, dictionary card. No API key.
-- **Profile & themes**: name + picture (top-right), app greets you by name, 12 themes in Settings, sidebar Daily/Planning/Academic.
+- **Profile & full-palette themes**: name + picture via the top-right avatar or Settings (no sidebar profile card), app greets you by name, and 12 themes in Settings → Appearance that recolor **everything** — background, surfaces, text, borders, accent, and the dashboard banner — app-wide. Sidebar grouped Daily/Planning/Academic.
 - **Focus**: session-length preference syncs with Focus Room, prominent Pause, auto-restart countdown with cancel, resizable mini timer/translator.
-- **Music & ambience**: real-recording soundscapes, My Music first, loop-all, external media controls, import audio from a YouTube link, playback position/queue remembered.
+- **Music & ambience**: **My Music always first** in the Focus Room, then compact soundscapes labelled as real recordings; loop-all, external media controls, import audio from a YouTube link (tested working), playback position/queue remembered.
 - **Data safety**: password-encrypted backups (AES-256-GCM + Argon2id), rotating auto-backups, native export, restore regression-tested.
 - **Reliability**: external-review fixes (yt-dlp packaging/process safety, translator deadlines, backup tests), Windows CI with npm ci + Rust tests.
 
@@ -22,5 +22,11 @@
 1. Publish Release v0.6.0 with the Windows installer artifact; paste these notes.
 2. Repo description suggestion: "Offline-first Windows study companion: planner, focus room, translator (offline EN↔AR), statistics. Tauri + React + Rust + SQLite."
 3. Topics suggestion: study, pomodoro, productivity, tauri, rust, react, sqlite, offline-first, translator, windows
-4. Social preview: Settings → General → Social preview → upload `docs/assets/social-preview.png` (1280×640).
+4. Screenshots: unzip `StudyFlow-0.6.0-images.zip` and upload its 7 PNGs
+   (`dashboard.png` Vampire full-palette dashboard, `focus-room.png`,
+   `translator.png`, `themes.png`, `profile.png`, `statistics.png`,
+   `social-preview.png`) into `docs/assets/` on GitHub (binary images
+   cannot be pushed through the connector). Then set the social preview:
+   Settings → General → Social preview → upload `social-preview.png`
+   (1280×640, Vampire/Paper split).
 5. Auto-update activation: add `TAURI_SIGNING_PRIVATE_KEY` secret (done), enable `createUpdaterArtifacts`, workflow publishes `latest.json` + `.sig` (docs/AUTO_UPDATE.md).
