@@ -28,15 +28,21 @@ test("progress parsing and filename", () => {
   assert.equal(safeAudioFileName(""), "YouTube audio.m4a");
 });
 
-test("yt-dlp sidecar is declared as bundle.externalBin in the main config", () => {
+test("yt-dlp sidecar is declared as bundle.externalBin in the Windows config only", () => {
+  // externalBin in the MAIN config is validated for every build target:
+  // fresh-checkout `cargo test` on Windows (before the fetch step) and
+  // `tauri android init` both failed CI with "resource path
+  // `binaries/yt-dlp-<triple>` doesn't exist". The sidecar is a Windows
+  // exe, so it belongs in the Windows overlay config.
   const tauri = JSON.parse(read("src-tauri/tauri.conf.json"));
-  assert.deepEqual(tauri.bundle.externalBin, ["binaries/yt-dlp"]);
-  // The declaration moved out of the Windows overlay; it must not be
-  // declared twice (duplicate sidecar bundling on Windows).
-  if (existsSync(new URL("../src-tauri/tauri.windows.conf.json", import.meta.url))) {
-    const windows = JSON.parse(read("src-tauri/tauri.windows.conf.json"));
-    assert.equal(windows.bundle?.externalBin, undefined);
-  }
+  assert.equal(tauri.bundle.externalBin, undefined);
+  const windows = JSON.parse(read("src-tauri/tauri.windows.conf.json"));
+  assert.deepEqual(windows.bundle.externalBin, ["binaries/yt-dlp"]);
+  // build.rs drops a placeholder so Windows `cargo test` compiles before
+  // scripts/fetch-ytdlp.mjs has fetched the real binary.
+  const buildRs = read("src-tauri/build.rs");
+  assert.ok(buildRs.includes('target.contains("windows")'));
+  assert.ok(buildRs.includes("yt-dlp-{target}.exe"));
   // Fetch dest matches the externalBin name + Windows target triple.
   const fetchScript = read("scripts/fetch-ytdlp.mjs");
   assert.ok(fetchScript.includes('"yt-dlp-x86_64-pc-windows-msvc.exe"'));

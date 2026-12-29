@@ -1,7 +1,7 @@
 //! "Import audio from link": download a YouTube video's audio track into
 //! My music with the bundled yt-dlp sidecar (fetched at build time by
 //! scripts/fetch-ytdlp.mjs, SHA-256 pinned, declared as
-//! bundle.externalBin "binaries/yt-dlp" in tauri.conf.json). Main window
+//! bundle.externalBin "binaries/yt-dlp" in tauri.windows.conf.json). Main window
 //! only. The URL is re-validated here — the frontend check is UX, this is
 //! the boundary.
 //!

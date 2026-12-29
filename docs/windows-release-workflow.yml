@@ -88,6 +88,13 @@ jobs:
       # encrypted-backup wrong-password/tamper). Runs on the Windows
       # runner because that is the primary platform and needs no extra
       # system libraries beyond MSVC.
+      # Fetch the yt-dlp sidecar before compiling: tauri_build validates
+      # bundle.externalBin exists, and the fetch normally only runs inside
+      # `npm run build` (beforeBuildCommand), i.e. after this test step.
+      # build.rs also drops a placeholder as a safety net.
+      - name: Fetch yt-dlp sidecar
+        run: node scripts/fetch-ytdlp.mjs
+
       - name: Run Rust tests (including backup regression)
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
