@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Profile picture
+
+- Add a profile picture on the Profile page (PNG/JPG/WebP from this PC).
+  It is center-cropped to a circle, resized to 256x256, and stored locally
+  as a small data URL in settings — small enough to travel with workspace
+  backups, with corrupt/oversized values dropped on restore. It shows in
+  the top-right of the top bar (clicking it opens Profile), the sidebar
+  workspace, the dashboard banner, and the profile hero; without one, the
+  name initial shows as before. Change/remove any time.
+
 ### Translator page replaces AI chat
 
 - The AI chat page, Gemini settings/API key, and persona prompt import are

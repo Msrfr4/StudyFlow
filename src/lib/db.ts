@@ -2,6 +2,7 @@ import Database from "@tauri-apps/plugin-sql";
 import { invoke } from "@tauri-apps/api/core";
 import { prepareWorkspaceBackupForRestore, WORKSPACE_BACKUP_TABLES } from "../engine/backup-compat.js";
 import { fillDailyTotals, localMidnightISO, sevenDayWindow } from "../engine/focus-stats.js";
+import { sanitizeAvatar } from "../engine/profile-avatar.js";
 import type { BrainDumpItem, Exam, ExamTopic, FocusSession, Habit, Lecture, PlannedBlock, ScheduleProposal, Settings, Subject, Subtask, Task, StudyDayEvidence, StudyDayMarker } from "./types";
 
 let connection: Promise<Database> | null = null;
@@ -310,7 +311,7 @@ export async function getSettings():Promise<Settings>{const db=await database();
   // back to the default pair rather than silently planning nothing.
   if(!(availabilityStart<availabilityEnd)){availabilityStart="16:00";availabilityEnd="22:00";}
   return {
-  theme:(["deep-tide","vampire","fjord","paper","glacier","charcoal","ink","sage","espresso","obsidian","carbon","storm","dark","light"].includes(values.theme||"")?values.theme:"deep-tide"),daily_goal_minutes:minutes(values.daily_goal_minutes,180),preferred_session_minutes:minutes(values.preferred_session_minutes,45),short_break_minutes:minutes(values.short_break_minutes,10),long_break_minutes:minutes(values.long_break_minutes,20),available_days:availableDays,availability_start:availabilityStart,availability_end:availabilityEnd,display_name:(values.display_name||"").replace(/\s+/g," ").trim().slice(0,60)
+  theme:(["deep-tide","vampire","fjord","paper","glacier","charcoal","ink","sage","espresso","obsidian","carbon","storm","dark","light"].includes(values.theme||"")?values.theme:"deep-tide"),daily_goal_minutes:minutes(values.daily_goal_minutes,180),preferred_session_minutes:minutes(values.preferred_session_minutes,45),short_break_minutes:minutes(values.short_break_minutes,10),long_break_minutes:minutes(values.long_break_minutes,20),available_days:availableDays,availability_start:availabilityStart,availability_end:availabilityEnd,display_name:(values.display_name||"").replace(/\s+/g," ").trim().slice(0,60),profile_avatar:sanitizeAvatar(values.profile_avatar)
 };}
 export async function setSetting(key:string,value:string):Promise<void>{const db=await database();await db.execute("INSERT INTO settings(key,value,updated_at) VALUES($1,$2,CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP",[key,value]);}
 

@@ -53,6 +53,7 @@ export interface Settings {
   long_break_minutes: number; available_days: number[];
   availability_start: string; availability_end: string;
   display_name: string;
+  profile_avatar: string;
 }
 export interface ScheduleProposal {
   id: string; title: string; block_type: "study" | "break";

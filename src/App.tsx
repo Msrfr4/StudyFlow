@@ -11,6 +11,8 @@ import { AppTour } from "./features/AppTour";
 import { shouldShowTour } from "./engine/app-tour.js";
 import { THEMES, isLightTheme, normalizeTheme, toggledTheme } from "./engine/themes.js";
 import { greetingLine, dashboardBannerLine, goalLine, emptyTasksLine, plannerLine, planReadyLine, focusLine, firstName, normalizeDisplayName } from "./engine/personalization.js";
+import { AVATAR_ACCEPT } from "./engine/profile-avatar.js";
+import { fileToAvatarDataUrl } from "./lib/profile-avatar";
 import { MOBILE_PRIMARY_IDS, MOBILE_LABELS, filterTasksByRange, groupTasksForMobile, pickUpNext, plannerDateStrip, plannerBlockKind, PLANNER_KIND_LABELS } from "./engine/mobile-ui.js";
 import type { TaskRange } from "./engine/mobile-ui.js";
 import {
@@ -62,7 +64,7 @@ type Page = typeof NAV[number]["id"] | "settings" | "profile";
    Calendar/Exams/Statistics/Subjects/Profile/Settings/App tour -> More sheet. */
 type Modal = "task" | "subject" | "exam" | "lecture" | "topic" | null;
 type FocusState = { taskId: string; mode: string; targetSeconds: number; elapsedSeconds: number; running: boolean; startedAt: number | null; firstStartedAt: number | null; sessionId: string | null; needsRecovery?: boolean; recoveryGapSeconds?: number };
-const defaultSettings: Settings = { theme: "deep-tide", daily_goal_minutes: 180, preferred_session_minutes: 45, short_break_minutes: 10, long_break_minutes: 20, available_days: [1,2,3,4,5,6], availability_start: "16:00", availability_end: "22:00", display_name: "" };
+const defaultSettings: Settings = { theme: "deep-tide", daily_goal_minutes: 180, preferred_session_minutes: 45, short_break_minutes: 10, long_break_minutes: 20, available_days: [1,2,3,4,5,6], availability_start: "16:00", availability_end: "22:00", display_name: "", profile_avatar: "" };
 
 function readDailyEnergyLevel(date: string): EnergyLevel {
   try {
@@ -585,7 +587,7 @@ export default function App() {
     <ConfirmHost/>
     <aside className="sidebar">
       <div className="brand"><img className="brand-mark" src={STUDYFLOW_LOGO} alt="StudyFlow logo"/><div><strong>StudyFlow</strong><span>YOUR STUDY SPACE</span></div></div>
-      <div className="workspace-switch" aria-label="Local workspace"><div className="workspace-avatar">S</div><div className="workspace-copy"><strong>My workspace</strong><span>Stored on this device</span></div><ChevronDown size={15}/></div>
+      <div className="workspace-switch" aria-label="Local workspace"><div className="workspace-avatar">{settings.profile_avatar?<img src={settings.profile_avatar} alt=""/>:firstName(settings.display_name)?[...firstName(settings.display_name)][0].toUpperCase():"S"}</div><div className="workspace-copy"><strong dir="auto">{firstName(settings.display_name)?`${firstName(settings.display_name)}\u2019s workspace`:"My workspace"}</strong><span>Stored on this device</span></div><ChevronDown size={15}/></div>
       { ["Workspace","Academic","Productivity"].map(group=><div className="nav-group" key={group}><div className="nav-label">{group}</div>{NAV.filter(item=>item.group===group).map(item=>{const Icon=item.icon;return <button key={item.id} title={item.label} aria-label={item.label} className={`nav-item ${page===item.id?"active":""}`} onClick={()=>setPage(item.id as Page)}><Icon size={17}/><span>{item.label}</span>{item.id==="tasks"&&currentTasks.length>0&&<small>{currentTasks.length}</small>}</button>;})}</div>) }
       <div className="sidebar-spacer"/>
       <div className="sidebar-goal"><div className="goal-top"><span>Daily focus goal</span><Target size={15}/></div><strong>{formatDuration(settings.daily_goal_minutes)}</strong><div className="goal-meter"><span style={{width:`${Math.min(100,(((analytics?.todaySeconds??0)/60/settings.daily_goal_minutes)*100))}%`}}/></div><small>Build a little momentum today.</small></div>
@@ -598,7 +600,7 @@ export default function App() {
       <header className="topbar">
         <button className="icon-button sidebar-toggle" title={sidebarCollapsed?"Show sidebar":"Hide sidebar"} aria-label={sidebarCollapsed?"Show sidebar":"Hide sidebar"} aria-expanded={!sidebarCollapsed} onClick={toggleSidebar}><PanelLeft size={17}/></button>
         <div className="breadcrumb"><span>StudyFlow</span><span className="crumb-slash">/</span><strong>{titleFor(page)}</strong></div>
-        <div className="top-actions"><div className="date-chip"><CalendarDays size={15}/>{new Intl.DateTimeFormat("en-US",{weekday:"short",month:"short",day:"numeric"}).format(new Date())}</div><button className="icon-button" title="Toggle theme" onClick={()=>updateSettings("theme",toggledTheme(settings.theme))}>{isLightTheme(settings.theme)?<Moon size={17}/>:<Sun size={17}/>}</button><button className="avatar-button" title="Open profile" aria-label="Open profile" onClick={()=>setPage("profile")} dir="auto">{firstName(settings.display_name)?[...firstName(settings.display_name)][0].toUpperCase():"S"}</button></div>
+        <div className="top-actions"><div className="date-chip"><CalendarDays size={15}/>{new Intl.DateTimeFormat("en-US",{weekday:"short",month:"short",day:"numeric"}).format(new Date())}</div><button className="icon-button" title="Toggle theme" onClick={()=>updateSettings("theme",toggledTheme(settings.theme))}>{isLightTheme(settings.theme)?<Moon size={17}/>:<Sun size={17}/>}</button><button className="avatar-button" title="Open profile" aria-label="Open profile" onClick={()=>setPage("profile")} dir="auto">{settings.profile_avatar?<img src={settings.profile_avatar} alt=""/>:firstName(settings.display_name)?[...firstName(settings.display_name)][0].toUpperCase():"S"}</button></div>
       </header>
       <div className="page-scroll">
         {page==="dashboard"&&<Dashboard tasks={tasks} subtasks={subtasks} subjects={subjects} exams={exams} todaySeconds={analytics?.todaySeconds??0} settings={settings} energyLevel={energyLevel} energyRecommendations={energyRecommendations} onEnergyLevelChange={handleEnergyLevelChange} rescueRecommendation={rescueRecommendation} onGenerateRescue={handleGenerateRescue} onDismissRescue={()=>setRescueRecommendation(null)} onUseRescue={handleUseRescue} blocks={blocks} brainDumpItems={brainDumpItems} onResolveBrainDump={handleResolveBrainDump} onConvertBrainDump={handleConvertBrainDump} onNavigate={setPage} onAddTask={openNewTask} onEditTask={openEditTask} onDeleteSubtask={handleDeleteSubtask} onAddSubject={()=>setModal("subject")} onComplete={handleCompleteTask} onAddSubtask={handleAddSubtask} onToggleSubtask={handleToggleSubtask} onDemo={handleCreateDemo} onFocus={()=>setPage("focus")} onStartFocusTask={(taskId?:string)=>{if(taskId&&!focus.running&&focus.elapsedSeconds===0)setFocus(current=>({...current,taskId,sessionId:null,firstStartedAt:null}));setPage("focus");}}/>}
@@ -611,7 +613,7 @@ export default function App() {
         {page==="translator"&&<TranslatorPage/>}
         {page==="statistics"&&<StatisticsPage analytics={analytics} exams={exams} studyDays={studyRhythmData.studyDays} studyRhythm={studyRhythm} markers={studyRhythmData.markers} onSaveMarker={handleSaveStudyDayMarker} onDeleteMarker={handleDeleteStudyDayMarker}/>}
         {page==="settings"&&<SettingsPage settings={settings} onUpdate={updateSettings} onDemo={handleCreateDemo} onExport={handleExport} onImport={handleImport} onReplayTour={()=>setTourOpen(true)}/>}
-        {page==="profile"&&<ProfilePage connectivity={connectivity} displayName={settings.display_name} onSaveName={name=>updateSettings("display_name",name)} onOpenMusic={handleOpenMusic} onOpenCalendar={handleOpenCalendar}/>}
+        {page==="profile"&&<ProfilePage connectivity={connectivity} displayName={settings.display_name} avatar={settings.profile_avatar} onSaveName={name=>updateSettings("display_name",name)} onSaveAvatar={avatar=>updateSettings("profile_avatar",avatar)} onOpenMusic={handleOpenMusic} onOpenCalendar={handleOpenCalendar}/>}
       </div>
     </main>
 
@@ -672,7 +674,7 @@ function Dashboard({tasks,subtasks,subjects,exams,blocks,todaySeconds,settings,e
       <div><span>Tasks done</span><strong>{doneToday} / {tasks.filter(t=>t.status!=="cancelled").length}</strong></div>
     </div>
     </>;})()}
-    <div className="dashboard-banner" data-tour="home-start"><div className="banner-copy"><div className="banner-kicker"><Sparkles size={14}/> YOUR DAY, MADE CLEARER</div><h2>Make room for what matters.</h2><p dir="auto">{dashboardBannerLine(settings.display_name,localDateKey())}</p><button className="button banner-button" onClick={onFocus}><Zap size={15}/> Start a focus session</button></div><div className="banner-art"><div className="art-orbit orbit-one"/><div className="art-orbit orbit-two"/><div className="art-core"><Target size={37}/></div><div className="art-star star-one">✦</div><div className="art-star star-two">✧</div><div className="art-star star-three">·</div></div></div>
+    <div className="dashboard-banner" data-tour="home-start"><div className="banner-copy"><div className="banner-kicker"><Sparkles size={14}/> YOUR DAY, MADE CLEARER</div><h2>Make room for what matters.</h2><p dir="auto">{dashboardBannerLine(settings.display_name,localDateKey())}</p><button className="button banner-button" onClick={onFocus}><Zap size={15}/> Start a focus session</button></div><div className="banner-art"><div className="art-orbit orbit-one"/><div className="art-orbit orbit-two"/><div className="art-core">{settings.profile_avatar?<img className="banner-avatar" src={settings.profile_avatar} alt=""/>:<Target size={37}/>}</div><div className="art-star star-one">✦</div><div className="art-star star-two">✧</div><div className="art-star star-three">·</div></div></div>
     <div className="metrics-grid"><Metric label="Focus today" value={formatDuration(Math.floor(todaySeconds/60))} detail="Recorded study time" icon={Clock3}/><Metric label="Open tasks" value={String(open.length).padStart(2,"0")} detail={`${completed} completed overall`} icon={ListChecks} accent="violet"/><Metric label="Subjects" value={String(subjects.length).padStart(2,"0")} detail="In your workspace" icon={BookOpen} accent="amber"/><Metric label="Daily goal" value={`${Math.round(progress)}%`} detail={`${formatDuration(settings.daily_goal_minutes)} target`} icon={Target} accent="blue"/></div>
 
     <section className="panel energy-panel" aria-labelledby="energy-heading">
@@ -1145,23 +1147,36 @@ function SettingsPage({settings,onUpdate,onDemo,onExport,onImport,onReplayTour}:
  <section className="panel settings-section"><div className="settings-section-head"><div className="settings-icon"><Download size={18}/></div><div><h2>Workspace data</h2><p>Your records are stored locally in SQLite on this device.</p></div></div><div className="settings-row"><div><strong>Back up your workspace</strong><span>Export subjects, tasks, exams, sessions, and preferences to a portable JSON file.</span></div><button className="button secondary small" onClick={onExport}><Download size={14}/> Export backup</button></div><div className="settings-row"><div><strong>Restore a backup</strong><span>Restore a previous StudyFlow backup. This replaces the current workspace.</span></div><label className="button secondary small">Import backup<input type="file" accept="application/json,.json" hidden onChange={e=>{const file=e.target.files?.[0];if(file)onImport(file);e.currentTarget.value="";}}/></label></div><div className="settings-row"><div><strong>Explore sample data</strong><span>Add sample subjects and tasks to understand the workflow. Only works when the workspace is empty.</span></div><button className="button secondary small" onClick={onDemo}>Load sample data</button></div><div className="privacy-note"><ShieldIcon/> No account is required. Core planning and focus features work offline.</div></section></div></>;
 }
 
-function ProfilePage({connectivity,displayName,onSaveName,onOpenMusic,onOpenCalendar}:{connectivity:ConnectivityState;displayName:string;onSaveName:(name:string)=>Promise<void>;onOpenMusic:(url?:string)=>void;onOpenCalendar:()=>void}){
+function ProfilePage({connectivity,displayName,avatar,onSaveName,onSaveAvatar,onOpenMusic,onOpenCalendar}:{connectivity:ConnectivityState;displayName:string;avatar:string;onSaveName:(name:string)=>Promise<void>;onSaveAvatar:(avatar:string)=>Promise<void>;onOpenMusic:(url?:string)=>void;onOpenCalendar:()=>void}){
  const [nameDraft,setNameDraft]=useState(displayName);
  const [nameMessage,setNameMessage]=useState("");
  useEffect(()=>{setNameDraft(displayName);},[displayName]);
  async function saveName(){const clean=normalizeDisplayName(nameDraft);await onSaveName(clean);setNameDraft(clean);setNameMessage(clean?`Nice to meet you, ${firstName(clean)}. StudyFlow will greet you by name.`:"Name cleared. StudyFlow will keep things neutral.");}
+ const [avatarBusy,setAvatarBusy]=useState(false);
+ const [avatarMessage,setAvatarMessage]=useState("");
+ async function pickAvatar(file:File|undefined){if(!file)return;setAvatarBusy(true);setAvatarMessage("");try{const dataUrl=await fileToAvatarDataUrl(file);await onSaveAvatar(dataUrl);setAvatarMessage("Profile picture saved. It now greets you on your dashboard and in the top bar.");}catch(e){setAvatarMessage(e instanceof Error?e.message:"That image could not be used as a profile picture.");}finally{setAvatarBusy(false);}}
+ async function removeAvatar(){await onSaveAvatar("");setAvatarMessage("Profile picture removed. Your initial is back.");}
  const [playlist,setPlaylist]=useState(()=>localStorage.getItem("studyflow-youtube-playlist")||"");
  const [playlistMessage,setPlaylistMessage]=useState("");
  function savePlaylist(){try{const normalized=validateYouTubeUrl(playlist);localStorage.setItem("studyflow-youtube-playlist",normalized);setPlaylist(normalized);setPlaylistMessage("Playlist link saved on this device.");}catch(e){setPlaylistMessage(e instanceof Error?e.message:"Enter a valid YouTube Music or YouTube playlist URL.");}}
  return <>
   <PageHeading eyebrow="YOUR PERSONAL SPACE" title="Profile & connections" description="Choose which online services StudyFlow can work with. Your study workspace remains local and yours."/>
-  <section className="profile-hero panel"><div className="profile-avatar">{firstName(displayName)?<span dir="auto" style={{fontSize:24,fontWeight:700}}>{[...firstName(displayName)][0].toUpperCase()}</span>:<UserRound size={27}/>}</div><div className="profile-identity"><div className="eyebrow">STUDYFLOW PROFILE</div><h2 dir="auto">{firstName(displayName)?`Hi, ${firstName(displayName)}`:"Your personal workspace"}</h2><p dir="auto">{firstName(displayName)?greetingLine(displayName,new Date().getHours(),localDateKey()):"Tell StudyFlow your name and it will greet you personally."}</p></div><div className={`network-pill ${connectivity}`}>{connectivity==="online"?<Wifi size={14}/>:<WifiOff size={14}/>} {connectivity==="online"?"Online":connectivity==="network-only"?"Network available, no internet":connectivity==="offline"?"Offline":"Checking…"}</div></section>
+  <section className="profile-hero panel"><div className="profile-avatar">{avatar?<img src={avatar} alt="Your profile picture"/>:firstName(displayName)?<span dir="auto" style={{fontSize:24,fontWeight:700}}>{[...firstName(displayName)][0].toUpperCase()}</span>:<UserRound size={27}/>}</div><div className="profile-identity"><div className="eyebrow">STUDYFLOW PROFILE</div><h2 dir="auto">{firstName(displayName)?`Hi, ${firstName(displayName)}`:"Your personal workspace"}</h2><p dir="auto">{firstName(displayName)?greetingLine(displayName,new Date().getHours(),localDateKey()):"Tell StudyFlow your name and it will greet you personally."}</p></div><div className={`network-pill ${connectivity}`}>{connectivity==="online"?<Wifi size={14}/>:<WifiOff size={14}/>} {connectivity==="online"?"Online":connectivity==="network-only"?"Network available, no internet":connectivity==="offline"?"Offline":"Checking…"}</div></section>
   <section className="panel integration-card" style={{marginBottom:14}}>
     <h3>Your name</h3><p>StudyFlow will address you by name — on your dashboard, in the planner, and in the Focus Room. Optional, stored only on this device, no account.</p>
     <label className="form-field client-id-field"><span>What should StudyFlow call you?</span><input dir="auto" value={nameDraft} maxLength={60} onChange={e=>{setNameDraft(e.target.value);setNameMessage("");}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();void saveName();}}} placeholder="e.g. Mohamed / محمد"/></label>
     <div className="integration-actions"><button className="button primary" onClick={()=>void saveName()} disabled={normalizeDisplayName(nameDraft)===displayName}><Check size={14}/> Save name</button>{displayName&&<button className="button secondary" onClick={()=>{setNameDraft("");void onSaveName("");setNameMessage("Name cleared. StudyFlow will keep things neutral.");}}>Clear</button>}</div>
     {nameMessage&&<div className="playlist-message" dir="auto">{nameMessage}</div>}
     {normalizeDisplayName(nameDraft)&&<p dir="auto" style={{opacity:.75}}>{greetingLine(nameDraft,new Date().getHours(),localDateKey())}</p>}
+    <div className="profile-picture-row">
+      <div className="profile-avatar profile-avatar-preview">{avatar?<img src={avatar} alt="Your profile picture"/>:firstName(displayName)?<span dir="auto" style={{fontSize:20,fontWeight:700}}>{[...firstName(displayName)][0].toUpperCase()}</span>:<UserRound size={23}/>}</div>
+      <div className="profile-picture-copy"><strong>Profile picture</strong><span>PNG, JPG, or WebP from this PC. It is cropped to a circle, shrunk, and stored only on this device — small enough to travel with your backups.</span>
+      <div className="integration-actions">
+        <label className={`button ${avatar?"secondary":"primary"}${avatarBusy?" disabled":""}`}>{avatarBusy?"Preparing…":avatar?"Change picture":"Add picture"}<input type="file" accept={AVATAR_ACCEPT} hidden disabled={avatarBusy} onChange={e=>{const file=e.target.files?.[0];e.currentTarget.value="";void pickAvatar(file);}}/></label>
+        {avatar&&<button className="button secondary" onClick={()=>void removeAvatar()} disabled={avatarBusy}>Remove</button>}
+      </div></div>
+    </div>
+    {avatarMessage&&<div className="playlist-message">{avatarMessage}</div>}
   </section>
   <div className="profile-grid">
    <section className="panel integration-card"><div className="integration-top"><div className="integration-icon music-icon"><Music size={19}/></div><span className="integration-state external-state">BROWSER APP</span></div>
