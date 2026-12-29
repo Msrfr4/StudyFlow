@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.0 — 2026-12-29
+## 1.6.0 — 2026-12-29
 
 Translator replaces AI chat (bundled offline English↔Arabic Bergamot + online fallback, no API key), profile name/avatar + 12 full-palette themes (background/surface/text/border/accent app-wide, dashboard banner follows the theme; no sidebar profile card — profile via the top-right avatar and Settings), YouTube audio import (tested working), My Music first always with compact real-recording soundscapes, encrypted + rotating backups, auto-update built (inactive until signing secret), Windows-primary (Android paused), reliability audit fixes. Installer grows to roughly 75–85 MB (translation models + yt-dlp).
 
@@ -85,7 +85,7 @@ Translator replaces AI chat (bundled offline English↔Arabic Bergamot + online 
   backups, with corrupt/oversized values dropped on restore. It shows in
   the top-right of the top bar (clicking it opens Profile), the sidebar
   workspace, the dashboard banner, and the profile hero; without one, the
-  name initial shows as before. Change/remove any time. (Final 0.6.0:
+  name initial shows as before. Change/remove any time. (Final 1.6.0:
   no sidebar profile card — the picture shows in the top-right avatar,
   the dashboard banner, and the profile hero.)
 
