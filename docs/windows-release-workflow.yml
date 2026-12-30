@@ -125,7 +125,13 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
             Write-Host "No signing secret (fork PR?): building without updater artifacts."
           } else {
-            node -e "const fs=require('fs');const p='src-tauri/tauri.conf.json';const s=fs.readFileSync(p,'utf8').replace('\"createUpdaterArtifacts\": false','\"createUpdaterArtifacts\": true');fs.writeFileSync(p,s);"
+            $configPath = "src-tauri/tauri.conf.json"
+            $config = Get-Content -Raw $configPath
+            $updated = $config -replace '"createUpdaterArtifacts"\s*:\s*false', '"createUpdaterArtifacts": true'
+            if ($updated -eq $config) {
+              throw "Could not enable createUpdaterArtifacts in $configPath"
+            }
+            Set-Content -Path $configPath -Value $updated -NoNewline
             Write-Host "Updater artifacts enabled and will be signed."
           }
 
