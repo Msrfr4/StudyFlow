@@ -5,6 +5,7 @@ export interface SelectOption {
   disabled?: boolean;
   /** User-authored label/sublabel: never machine-translate. */
   noTranslate?: boolean;
+  group?: string;
 }
 export declare const SELECT_SEARCH_THRESHOLD: number;
 export declare function shouldShowSelectSearch(optionCount: number): boolean;
