@@ -243,7 +243,10 @@ export default function SelectField({
             <div id={listboxId} className="select-field-list" role="listbox" aria-label={ariaLabel}>
               {visibleOptions.map((option, index) => {
                 const isSelected = option.value === value;
-                return (
+                const groupHeader = option.group && option.group !== visibleOptions[index - 1]?.group
+                  ? <div className="select-field-group" key={`group-${option.group}`}>{option.group}</div> : null;
+                return (<>
+                  {groupHeader}
                   <button
                     key={`${option.value}-${index}`}
                     type="button"
@@ -265,7 +268,7 @@ export default function SelectField({
                     </span>
                     {isSelected && <Check size={17} className="select-field-check" aria-hidden="true" />}
                   </button>
-                );
+                </>);
               })}
               {!visibleOptions.length && (
                 <p className="select-field-empty" role="status">

@@ -2,6 +2,8 @@
 
 ## 1.7.1 — 2026-12-30
 
+- Focus Room auto-selects the next task (generated plan order first, then today's tasks by creation order; explicit choices, including "No task", are respected, and finishing a session advances to the next task). Task picker suggests today's tasks with a "See all tasks" grouped expansion.
+
 - Arabic UI: user-authored subject/task/exam names are never translated.
 - Arabic statistics insights, subject balance, and donut labels now use complete Arabic templates; sessions without a subject show as «بدون مادة».
 

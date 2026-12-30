@@ -1236,5 +1236,8 @@
  "” does not look like an audio file. Supported formats:": "” لا يبدو ملفًا صوتيًا. التنسيقات المدعومة:",
  "” from this device?": "” من هذا الجهاز؟",
  "” is empty, so it was not added.": "” فارغ، لذا لم تتم إضافته.",
- "” to your library.": "” إلى مكتبتك."
+ "” to your library.": "” إلى مكتبتك.",
+ "See all tasks": "عرض كل المهام",
+ "Show today's tasks": "عرض مهام اليوم",
+ "Today's tasks": "مهام اليوم"
 }
