@@ -47,6 +47,654 @@ html[dir="rtl"] .date-chip { direction: ltr; unicode-bidi: embed; }
   html[dir="rtl"] .banner-art { margin-left: -12px; transform-origin: left center; }
 }
 
+/* Arabic size bump: Plex appears smaller than the previous Arabic
+   fallback at the same px, so every sized UI rule gets +2px in RTL
+   (body 14->16) to match/exceed the previous apparent size. Large
+   timer/display numerals (>24px) stay. Media contexts preserved. */
+html[dir="rtl"] body { font-size: 16px; }
+html[dir="rtl"] .page-heading h1 { font-size: 30px; }
+html[dir="rtl"] .ambience-status,
+html[dir="rtl"] .audio-footnote,
+html[dir="rtl"] .bar-column small,
+html[dir="rtl"] .bar-value,
+html[dir="rtl"] .day-toggles button,
+html[dir="rtl"] .energy-fit-label,
+html[dir="rtl"] .energy-level-option small,
+html[dir="rtl"] .energy-task-footer>span,
+html[dir="rtl"] .energy-urgent-label,
+html[dir="rtl"] .exam-countdown span,
+html[dir="rtl"] .exam-date span,
+html[dir="rtl"] .exam-subject-label,
+html[dir="rtl"] .focus-duration-picker button small,
+html[dir="rtl"] .focus-duration-picker>span,
+html[dir="rtl"] .focus-minimal-brand span:last-child,
+html[dir="rtl"] .focus-minimal-task>span,
+html[dir="rtl"] .focus-resume-footer>span,
+html[dir="rtl"] .focus-room-topline,
+html[dir="rtl"] .integration-footnote,
+html[dir="rtl"] .integration-state,
+html[dir="rtl"] .recent-session-row span,
+html[dir="rtl"] .replan-line span,
+html[dir="rtl"] .replan-summary span,
+html[dir="rtl"] .replan-unscheduled span,
+html[dir="rtl"] .rescue-urgent,
+html[dir="rtl"] .rhythm-editor-field,
+html[dir="rtl"] .rhythm-editor-fields label,
+html[dir="rtl"] .rhythm-existing-label,
+html[dir="rtl"] .rhythm-helper,
+html[dir="rtl"] .rhythm-included-list span,
+html[dir="rtl"] .rhythm-legend span,
+html[dir="rtl"] .rhythm-metrics span,
+html[dir="rtl"] .soundscape-choice small,
+html[dir="rtl"] .subject-code,
+html[dir="rtl"] .subtask-add button,
+html[dir="rtl"] .subtask-toggle,
+html[dir="rtl"] .theme-choice span,
+html[dir="rtl"] .timer-state,
+html[dir="rtl"] .timer-task-select label,
+html[dir="rtl"] .volume-control strong,
+html[dir="rtl"] .volume-control>span,
+html[dir="rtl"] .week-day small { font-size: 10px; }
+html[dir="rtl"] .amb-card small { font-size: 14.5px; }
+html[dir="rtl"] .amb-live-row,
+html[dir="rtl"] .amb-now-meta small,
+html[dir="rtl"] .amb-section-head span,
+html[dir="rtl"] .amb-seek-row span,
+html[dir="rtl"] .amb-track-main small,
+html[dir="rtl"] .amb-volume-row strong,
+html[dir="rtl"] .ambience-copy,
+html[dir="rtl"] .ambience-toggle,
+html[dir="rtl"] .audio-error,
+html[dir="rtl"] .banner-kicker,
+html[dir="rtl"] .brain-dump-inbox-row .text-button,
+html[dir="rtl"] .brain-dump-toggle>span,
+html[dir="rtl"] .brain-dump-toggle>strong,
+html[dir="rtl"] .brand span,
+html[dir="rtl"] .breakdown-row strong,
+html[dir="rtl"] .breakdown-row>span:nth-child(3),
+html[dir="rtl"] .calendar-day-label span,
+html[dir="rtl"] .calendar-event small,
+html[dir="rtl"] .calendar-event span,
+html[dir="rtl"] .calendar-tip p,
+html[dir="rtl"] .capacity-note,
+html[dir="rtl"] .chart-unit,
+html[dir="rtl"] .client-id-field>span,
+html[dir="rtl"] .connected-account span,
+html[dir="rtl"] .energy-task-card p,
+html[dir="rtl"] .energy-task-footer .text-button,
+html[dir="rtl"] .exam-info>span,
+html[dir="rtl"] .exam-meta span,
+html[dir="rtl"] .exam-preview-copy span,
+html[dir="rtl"] .exam-status,
+html[dir="rtl"] .exam-topic-progress>div:first-child,
+html[dir="rtl"] .eyebrow,
+html[dir="rtl"] .focus-auto-restart small,
+html[dir="rtl"] .focus-minimal-heading kbd,
+html[dir="rtl"] .focus-progress-copy p,
+html[dir="rtl"] .focus-progress-copy>span,
+html[dir="rtl"] .focus-reassurance,
+html[dir="rtl"] .form-field>span,
+html[dir="rtl"] .form-warning,
+html[dir="rtl"] .goal-tip,
+html[dir="rtl"] .group-heading span,
+html[dir="rtl"] .inline-error-message,
+html[dir="rtl"] .insight-strip span,
+html[dir="rtl"] .integration-error,
+html[dir="rtl"] .local-feature-list span,
+html[dir="rtl"] .metric-detail,
+html[dir="rtl"] .mini-size-presets button,
+html[dir="rtl"] .mini-widget-head span,
+html[dir="rtl"] .missed-replan-copy p,
+html[dir="rtl"] .nav-item small,
+html[dir="rtl"] .nav-label,
+html[dir="rtl"] .network-pill,
+html[dir="rtl"] .planner-day-empty,
+html[dir="rtl"] .planner-day-heading small,
+html[dir="rtl"] .planner-day-heading span,
+html[dir="rtl"] .planner-intro span,
+html[dir="rtl"] .planner-note,
+html[dir="rtl"] .playlist-message,
+html[dir="rtl"] .privacy-note,
+html[dir="rtl"] .progress-ring-inner span,
+html[dir="rtl"] .recent-session-row small,
+html[dir="rtl"] .recent-session-row strong,
+html[dir="rtl"] .recovery-banner span,
+html[dir="rtl"] .replan-empty,
+html[dir="rtl"] .replan-line strong,
+html[dir="rtl"] .replan-unscheduled strong,
+html[dir="rtl"] .rescue-duration,
+html[dir="rtl"] .rescue-time-note,
+html[dir="rtl"] .rhythm-day span,
+html[dir="rtl"] .rhythm-editor-fields input,
+html[dir="rtl"] .rhythm-editor-fields select,
+html[dir="rtl"] .rhythm-empty,
+html[dir="rtl"] .rhythm-explanation,
+html[dir="rtl"] .rhythm-included summary,
+html[dir="rtl"] .rhythm-today-note,
+html[dir="rtl"] .session-summary>span,
+html[dir="rtl"] .settings-row span,
+html[dir="rtl"] .settings-section-head p,
+html[dir="rtl"] .setup-steps,
+html[dir="rtl"] .setup-strip span,
+html[dir="rtl"] .sidebar-goal small,
+html[dir="rtl"] .soundscape-choice strong,
+html[dir="rtl"] .subject-card-stats,
+html[dir="rtl"] .subject-mini span:last-child,
+html[dir="rtl"] .subtask-add input,
+html[dir="rtl"] .subtask-item,
+html[dir="rtl"] .task-estimate,
+html[dir="rtl"] .task-row-main span,
+html[dir="rtl"] .text-button,
+html[dir="rtl"] .theme-active-badge,
+html[dir="rtl"] .theme-mode,
+html[dir="rtl"] .theme-swatch>span:last-of-type,
+html[dir="rtl"] .timeline-card span,
+html[dir="rtl"] .timeline-time,
+html[dir="rtl"] .timer-task-select>span,
+html[dir="rtl"] .toolbar-count,
+html[dir="rtl"] .trend-pill,
+html[dir="rtl"] .week-day span,
+html[dir="rtl"] .workload-row small,
+html[dir="rtl"] .workload-row>span:nth-of-type(2) { font-size: 13px; }
+html[dir="rtl"] .amb-track-time,
+html[dir="rtl"] .music-library-head span,
+html[dir="rtl"] .music-track-meta small,
+html[dir="rtl"] .music-upload-row>span { font-size: 13.5px; }
+html[dir="rtl"] .boot-subtitle,
+html[dir="rtl"] .button.small,
+html[dir="rtl"] .calendar-day-label strong,
+html[dir="rtl"] .calendar-event strong,
+html[dir="rtl"] .calendar-legend>div:not(.calendar-tip),
+html[dir="rtl"] .capacity-stat,
+html[dir="rtl"] .capacity-stat strong,
+html[dir="rtl"] .client-id-field input,
+html[dir="rtl"] .compact-empty,
+html[dir="rtl"] .compact-empty button,
+html[dir="rtl"] .date-chip,
+html[dir="rtl"] .date-chip.compact,
+html[dir="rtl"] .date-picker-weekdays span,
+html[dir="rtl"] .empty-group,
+html[dir="rtl"] .empty-state p,
+html[dir="rtl"] .energy-empty,
+html[dir="rtl"] .energy-level-option strong,
+html[dir="rtl"] .energy-panel-copy p,
+html[dir="rtl"] .exam-preview-copy strong,
+html[dir="rtl"] .exam-topic-row,
+html[dir="rtl"] .focus-minimal-task>small,
+html[dir="rtl"] .focus-mode-switch button,
+html[dir="rtl"] .focus-resume-point textarea,
+html[dir="rtl"] .focus-resume-point>label,
+html[dir="rtl"] .footnote,
+html[dir="rtl"] .form-field input,
+html[dir="rtl"] .form-field select,
+html[dir="rtl"] .form-field textarea,
+html[dir="rtl"] .goal-top,
+html[dir="rtl"] .insight-strip strong,
+html[dir="rtl"] .integration-card>p,
+html[dir="rtl"] .metric-label,
+html[dir="rtl"] .music-note,
+html[dir="rtl"] .panel-footer-link,
+html[dir="rtl"] .planner-range-label,
+html[dir="rtl"] .planning-mode-switch button,
+html[dir="rtl"] .profile-identity p,
+html[dir="rtl"] .profile-picture-copy>span,
+html[dir="rtl"] .recovery-banner strong,
+html[dir="rtl"] .rescue-heading-copy p,
+html[dir="rtl"] .rescue-result>p,
+html[dir="rtl"] .resume-point-content>span,
+html[dir="rtl"] .search-box input,
+html[dir="rtl"] .session-detail,
+html[dir="rtl"] .settings-row input,
+html[dir="rtl"] .settings-row select,
+html[dir="rtl"] .settings-row strong,
+html[dir="rtl"] .sidebar-foot,
+html[dir="rtl"] .subject-card p,
+html[dir="rtl"] .subject-mini strong,
+html[dir="rtl"] .theme-choice strong,
+html[dir="rtl"] .timeline-card strong,
+html[dir="rtl"] .timer-task-select select,
+html[dir="rtl"] .translator-mini-head .translator-badge,
+html[dir="rtl"] .workload-row strong,
+html[dir="rtl"] .yt-link-input { font-size: 12px; }
+html[dir="rtl"] .amb-card strong,
+html[dir="rtl"] .amb-empty,
+html[dir="rtl"] .music-upload-list li { font-size: 14.5px; }
+html[dir="rtl"] .amb-loop-label,
+html[dir="rtl"] .amb-section-head strong,
+html[dir="rtl"] .amb-track-main strong,
+html[dir="rtl"] .ambience-toggle span,
+html[dir="rtl"] .app-tour-count,
+html[dir="rtl"] .app-tour-eyebrow,
+html[dir="rtl"] .avatar-button,
+html[dir="rtl"] .banner-copy p,
+html[dir="rtl"] .brain-dump-capture input,
+html[dir="rtl"] .brain-dump-inbox-row,
+html[dir="rtl"] .brain-dump-toggle,
+html[dir="rtl"] .breadcrumb,
+html[dir="rtl"] .button,
+html[dir="rtl"] .connected-account strong,
+html[dir="rtl"] .energy-task-title,
+html[dir="rtl"] .fatal-screen p,
+html[dir="rtl"] .flowtime-break-copy span,
+html[dir="rtl"] .flowtime-break-length>span,
+html[dir="rtl"] .flowtime-break-suggestion label span,
+html[dir="rtl"] .focus-auto-restart strong,
+html[dir="rtl"] .focus-custom-duration label,
+html[dir="rtl"] .focus-custom-error,
+html[dir="rtl"] .focus-duration-picker button,
+html[dir="rtl"] .heatmap-legend,
+html[dir="rtl"] .mobile-google-note span,
+html[dir="rtl"] .music-library-head strong,
+html[dir="rtl"] .planner-day-heading strong,
+html[dir="rtl"] .planner-intro strong,
+html[dir="rtl"] .setup-strip strong,
+html[dir="rtl"] .task-row-main strong,
+html[dir="rtl"] .theme-card-body p,
+html[dir="rtl"] .theme-swatch strong,
+html[dir="rtl"] .translator-badge,
+html[dir="rtl"] .translator-count,
+html[dir="rtl"] .translator-entry-list small,
+html[dir="rtl"] .translator-pack-bundled { font-size: 13px; }
+html[dir="rtl"] .amb-now-meta strong,
+html[dir="rtl"] .change-badge,
+html[dir="rtl"] .music-track-meta strong,
+html[dir="rtl"] .select-field-option-text small,
+html[dir="rtl"] .translator-detected,
+html[dir="rtl"] .translator-mode,
+html[dir="rtl"] .weekly-row small { font-size: 15.5px; }
+html[dir="rtl"] .auto-restart-countdown,
+html[dir="rtl"] .balance-rows .breakdown-row>span:nth-child(3),
+html[dir="rtl"] .button.large,
+html[dir="rtl"] .countdown-row div span,
+html[dir="rtl"] .date-picker-foot .text-button,
+html[dir="rtl"] .flowtime-break-length,
+html[dir="rtl"] .flowtime-break-suggestion label,
+html[dir="rtl"] .flowtime-mode-hint,
+html[dir="rtl"] .focus-encouragement,
+html[dir="rtl"] .marker-date-field .date-field-trigger,
+html[dir="rtl"] .mini-widget-head strong,
+html[dir="rtl"] .mobile-google-note strong,
+html[dir="rtl"] .nav-item,
+html[dir="rtl"] .page-heading p,
+html[dir="rtl"] .plan-toast,
+html[dir="rtl"] .planner-date-field .date-field-trigger,
+html[dir="rtl"] .profile-picture-copy strong,
+html[dir="rtl"] .range-toggle button,
+html[dir="rtl"] .record-card span,
+html[dir="rtl"] .rescue-task-title,
+html[dir="rtl"] .resume-point-content>p,
+html[dir="rtl"] .rhythm-editor-fields .select-field-trigger,
+html[dir="rtl"] .rhythm-editor-heading h3,
+html[dir="rtl"] .translator-langbar.compact .select-field-trigger,
+html[dir="rtl"] .translator-synonyms,
+html[dir="rtl"] .update-progress-banner { font-size: 14px; }
+html[dir="rtl"] .amb-section-music .amb-section-head strong,
+html[dir="rtl"] .insight-card span,
+html[dir="rtl"] .translator-empty,
+html[dir="rtl"] .translator-error,
+html[dir="rtl"] .translator-example,
+html[dir="rtl"] .translator-meaning em,
+html[dir="rtl"] .translator-note,
+html[dir="rtl"] .translator-note .text-button,
+html[dir="rtl"] .translator-pack-copy,
+html[dir="rtl"] .translator-tabs [role="tab"] { font-size: 16.5px; }
+html[dir="rtl"] .app-tour-hint,
+html[dir="rtl"] .balance-rows .breakdown-row strong,
+html[dir="rtl"] .calendar-legend h3,
+html[dir="rtl"] .confirm-card p,
+html[dir="rtl"] .date-field-trigger,
+html[dir="rtl"] .date-picker-day,
+html[dir="rtl"] .empty-state>strong,
+html[dir="rtl"] .flowtime-break-copy strong,
+html[dir="rtl"] .form-field .select-field-trigger,
+html[dir="rtl"] .group-heading h2,
+html[dir="rtl"] .insights-empty,
+html[dir="rtl"] .mini-translator-widget .focus-translator textarea,
+html[dir="rtl"] .panel-heading h3,
+html[dir="rtl"] .select-field-empty,
+html[dir="rtl"] .select-field-head strong,
+html[dir="rtl"] .select-field-trigger,
+html[dir="rtl"] .settings-row .select-field-trigger,
+html[dir="rtl"] .settings-section-head h2,
+html[dir="rtl"] .theme-card-head strong,
+html[dir="rtl"] .translator-heading p,
+html[dir="rtl"] .translator-mini-head strong,
+html[dir="rtl"] .translator-pack-list li,
+html[dir="rtl"] .translator-pack-row .select-field-trigger,
+html[dir="rtl"] .translator-phonetic,
+html[dir="rtl"] .weekly-row span:first-child { font-size: 15px; }
+html[dir="rtl"] .timer-task-select .select-field-trigger,
+html[dir="rtl"] .translator-entry-source,
+html[dir="rtl"] .translator-entry-target,
+html[dir="rtl"] .translator-langbar .select-field-trigger,
+html[dir="rtl"] .translator-meaning ol { font-size: 15.5px; }
+html[dir="rtl"] .ambience-heading h3,
+html[dir="rtl"] .app-tour-skip,
+html[dir="rtl"] .countdown-row strong,
+html[dir="rtl"] .date-picker-head strong,
+html[dir="rtl"] .exam-info h3,
+html[dir="rtl"] .focus-custom-duration input,
+html[dir="rtl"] .focus-minimal-brand strong,
+html[dir="rtl"] .focus-minimal-task .select-field-trigger,
+html[dir="rtl"] .insight-card strong,
+html[dir="rtl"] .resume-point-content>strong,
+html[dir="rtl"] .select-field-option,
+html[dir="rtl"] .select-field-search input,
+html[dir="rtl"] .translator-mini-input,
+html[dir="rtl"] .translator-mini-output,
+html[dir="rtl"] .translator-section-head strong { font-size: 16px; }
+html[dir="rtl"] .app-tour-back,
+html[dir="rtl"] .app-tour-body,
+html[dir="rtl"] .app-tour-next,
+html[dir="rtl"] .countdown-days,
+html[dir="rtl"] .energy-panel-copy h2,
+html[dir="rtl"] .integration-card h3,
+html[dir="rtl"] .missed-replan-copy h2,
+html[dir="rtl"] .panel-heading h2,
+html[dir="rtl"] .pause-icon,
+html[dir="rtl"] .rescue-heading-copy h2,
+html[dir="rtl"] .section-title h2,
+html[dir="rtl"] .subject-card h3 { font-size: 17px; }
+html[dir="rtl"] .exam-date strong,
+html[dir="rtl"] .focus-minimal-task>strong,
+html[dir="rtl"] .translator-output,
+html[dir="rtl"] .translator-pane textarea { font-size: 18px; }
+html[dir="rtl"] .brand strong,
+html[dir="rtl"] .confirm-card h2,
+html[dir="rtl"] .replan-summary strong,
+html[dir="rtl"] .weekly-row strong { font-size: 19px; }
+html[dir="rtl"] .art-star,
+html[dir="rtl"] .rhythm-metrics strong,
+html[dir="rtl"] .soundscape-art,
+html[dir="rtl"] .week-day strong { font-size: 20px; }
+html[dir="rtl"] .boot-title,
+html[dir="rtl"] .focus-minimal-mark,
+html[dir="rtl"] .focus-progress-copy strong,
+html[dir="rtl"] .modal-heading h2,
+html[dir="rtl"] .profile-identity h2 { font-size: 21px; }
+html[dir="rtl"] .fatal-screen h1,
+html[dir="rtl"] .integration-icon { font-size: 22px; }
+html[dir="rtl"] .app-tour-title,
+html[dir="rtl"] .brand-mark,
+html[dir="rtl"] .progress-ring-inner strong { font-size: 23px; }
+html[dir="rtl"] .exam-countdown strong,
+html[dir="rtl"] .sidebar-goal>strong,
+html[dir="rtl"] .star-two { font-size: 24px; }
+html[dir="rtl"] .metric-value { font-size: 25px; }
+html[dir="rtl"] .banner-copy h2,
+html[dir="rtl"] .record-card strong,
+html[dir="rtl"] .translator-heading h1 { font-size: 26px; }
+@media (max-width:400px) {
+  html[dir="rtl"] .bottom-nav-item { font-size: 12px; }
+}
+@media (max-width:400px) {
+  html[dir="rtl"] .focus-mode-switch button,
+  html[dir="rtl"] .more-sheet-item { font-size: 14px; }
+}
+@media (max-width:650px) {
+  html[dir="rtl"] .subtask-toggle { font-size: 9px; }
+}
+@media (max-width:650px) {
+  html[dir="rtl"] .brain-dump-toggle>span { font-size: 10px; }
+}
+@media (max-width:700px) {
+  html[dir="rtl"] .auto-restart-countdown { font-size: 15px; }
+}
+@media (max-width:720px) {
+  html[dir="rtl"] .focus-room-topline,
+  html[dir="rtl"] .integration-state,
+  html[dir="rtl"] .planner-date-chip small { font-size: 13px; }
+}
+@media (max-width:720px) {
+  html[dir="rtl"] .amb-card small,
+  html[dir="rtl"] .bar-column small,
+  html[dir="rtl"] .bar-value,
+  html[dir="rtl"] .bottom-nav-badge,
+  html[dir="rtl"] .eyebrow,
+  html[dir="rtl"] .focus-duration-picker>span,
+  html[dir="rtl"] .mobile-up-next-kicker,
+  html[dir="rtl"] .timeline-kind,
+  html[dir="rtl"] .timer-state,
+  html[dir="rtl"] .timer-task-select label,
+  html[dir="rtl"] .week-day span { font-size: 12px; }
+}
+@media (max-width:720px) {
+  html[dir="rtl"] .bottom-nav-item { font-size: 14.5px; }
+}
+@media (max-width:720px) {
+  html[dir="rtl"] .amb-live-row,
+  html[dir="rtl"] .amb-section-head span,
+  html[dir="rtl"] .amb-seek-row span,
+  html[dir="rtl"] .amb-volume-row strong,
+  html[dir="rtl"] .audio-footnote,
+  html[dir="rtl"] .banner-copy p,
+  html[dir="rtl"] .calendar-day-label span,
+  html[dir="rtl"] .calendar-event small,
+  html[dir="rtl"] .calendar-event span,
+  html[dir="rtl"] .exam-countdown span,
+  html[dir="rtl"] .exam-meta span,
+  html[dir="rtl"] .exam-preview-copy span,
+  html[dir="rtl"] .exam-status,
+  html[dir="rtl"] .exam-topic-progress>div:first-child,
+  html[dir="rtl"] .exam-topic-row small,
+  html[dir="rtl"] .focus-progress-copy p,
+  html[dir="rtl"] .focus-progress-copy>span,
+  html[dir="rtl"] .focus-resume-footer>span,
+  html[dir="rtl"] .integration-footnote,
+  html[dir="rtl"] .metric-detail,
+  html[dir="rtl"] .minimal-focus-shell .focus-minimal-heading .button,
+  html[dir="rtl"] .mobile-today-stats span,
+  html[dir="rtl"] .more-sheet-foot,
+  html[dir="rtl"] .network-pill,
+  html[dir="rtl"] .planner-date-chip span,
+  html[dir="rtl"] .planner-day-heading small,
+  html[dir="rtl"] .planner-day-heading span,
+  html[dir="rtl"] .recent-session-row span,
+  html[dir="rtl"] .soundscape-choice small,
+  html[dir="rtl"] .subject-mini span:last-child,
+  html[dir="rtl"] .subtask-toggle,
+  html[dir="rtl"] .theme-choice span,
+  html[dir="rtl"] .timeline-card span,
+  html[dir="rtl"] .timeline-time,
+  html[dir="rtl"] .toolbar-count,
+  html[dir="rtl"] .workload-row small,
+  html[dir="rtl"] .workload-row>span:nth-of-type(2) { font-size: 13px; }
+}
+@media (max-width:720px) {
+  html[dir="rtl"] .amb-now-meta small,
+  html[dir="rtl"] .amb-track-main small,
+  html[dir="rtl"] .amb-track-time,
+  html[dir="rtl"] .music-library-head span,
+  html[dir="rtl"] .music-track-meta small,
+  html[dir="rtl"] .music-upload-row>span { font-size: 15.5px; }
+}
+@media (max-width:720px) {
+  html[dir="rtl"] .amb-card strong,
+  html[dir="rtl"] .ambience-copy,
+  html[dir="rtl"] .audio-error,
+  html[dir="rtl"] .brain-dump-toggle>span,
+  html[dir="rtl"] .breakdown-row strong,
+  html[dir="rtl"] .breakdown-row>span:nth-child(3),
+  html[dir="rtl"] .button.small,
+  html[dir="rtl"] .calendar-tip p,
+  html[dir="rtl"] .capacity-note,
+  html[dir="rtl"] .client-id-field>span,
+  html[dir="rtl"] .compact-empty,
+  html[dir="rtl"] .connected-account span,
+  html[dir="rtl"] .day-toggles button,
+  html[dir="rtl"] .empty-group,
+  html[dir="rtl"] .empty-state p,
+  html[dir="rtl"] .exam-info>span,
+  html[dir="rtl"] .focus-auto-restart small,
+  html[dir="rtl"] .focus-reassurance,
+  html[dir="rtl"] .footnote,
+  html[dir="rtl"] .form-field>span,
+  html[dir="rtl"] .form-warning,
+  html[dir="rtl"] .goal-tip,
+  html[dir="rtl"] .insight-strip span,
+  html[dir="rtl"] .integration-error,
+  html[dir="rtl"] .local-feature-list span,
+  html[dir="rtl"] .metric-label,
+  html[dir="rtl"] .mobile-google-note span,
+  html[dir="rtl"] .music-note,
+  html[dir="rtl"] .panel-footer-link,
+  html[dir="rtl"] .planner-day-empty,
+  html[dir="rtl"] .planner-intro span,
+  html[dir="rtl"] .planner-note,
+  html[dir="rtl"] .planner-range-label,
+  html[dir="rtl"] .playlist-message,
+  html[dir="rtl"] .privacy-note,
+  html[dir="rtl"] .profile-identity p,
+  html[dir="rtl"] .recent-session-row small,
+  html[dir="rtl"] .recovery-banner span,
+  html[dir="rtl"] .session-detail,
+  html[dir="rtl"] .session-summary>span,
+  html[dir="rtl"] .settings-row span,
+  html[dir="rtl"] .settings-section-head p,
+  html[dir="rtl"] .setup-steps,
+  html[dir="rtl"] .setup-strip span,
+  html[dir="rtl"] .subject-card p,
+  html[dir="rtl"] .subject-card-stats,
+  html[dir="rtl"] .subtask-add button,
+  html[dir="rtl"] .task-row-main span,
+  html[dir="rtl"] .text-button,
+  html[dir="rtl"] .timer-task-select>span,
+  html[dir="rtl"] .volume-control strong,
+  html[dir="rtl"] .volume-control>span { font-size: 14px; }
+}
+@media (max-width:720px) {
+  html[dir="rtl"] .amb-empty,
+  html[dir="rtl"] .focus-mode-switch button,
+  html[dir="rtl"] .music-upload-list li,
+  html[dir="rtl"] .select-field-option-text small { font-size: 16.5px; }
+}
+@media (max-width:720px) {
+  html[dir="rtl"] .amb-section-head strong,
+  html[dir="rtl"] .button,
+  html[dir="rtl"] .calendar-day-label strong,
+  html[dir="rtl"] .calendar-event strong,
+  html[dir="rtl"] .calendar-legend>div:not(.calendar-tip),
+  html[dir="rtl"] .capacity-stat,
+  html[dir="rtl"] .capacity-stat strong,
+  html[dir="rtl"] .exam-preview-copy strong,
+  html[dir="rtl"] .exam-topic-row,
+  html[dir="rtl"] .fatal-screen p,
+  html[dir="rtl"] .flowtime-mode-hint,
+  html[dir="rtl"] .focus-resume-point>label,
+  html[dir="rtl"] .insight-card span,
+  html[dir="rtl"] .insight-strip strong,
+  html[dir="rtl"] .integration-card>p,
+  html[dir="rtl"] .minimal-focus-shell .focus-minimal-brand strong,
+  html[dir="rtl"] .mobile-google-note strong,
+  html[dir="rtl"] .mobile-up-next span,
+  html[dir="rtl"] .more-sheet-item,
+  html[dir="rtl"] .music-library-head strong,
+  html[dir="rtl"] .music-upload-button,
+  html[dir="rtl"] .page-heading p,
+  html[dir="rtl"] .plan-toast,
+  html[dir="rtl"] .planner-date,
+  html[dir="rtl"] .planner-intro strong,
+  html[dir="rtl"] .planning-mode-switch button,
+  html[dir="rtl"] .recent-session-row strong,
+  html[dir="rtl"] .recovery-banner strong,
+  html[dir="rtl"] .setup-strip strong,
+  html[dir="rtl"] .soundscape-choice strong,
+  html[dir="rtl"] .subject-mini strong,
+  html[dir="rtl"] .subtask-item,
+  html[dir="rtl"] .theme-choice strong,
+  html[dir="rtl"] .timeline-card strong,
+  html[dir="rtl"] .workload-row strong { font-size: 15px; }
+}
+@media (max-width:720px) {
+  html[dir="rtl"] .amb-now-meta strong,
+  html[dir="rtl"] .amb-track-main strong,
+  html[dir="rtl"] .music-track-meta strong { font-size: 15.5px; }
+}
+@media (max-width:720px) {
+  html[dir="rtl"] .amb-section-music .amb-section-head strong,
+  html[dir="rtl"] .ambience-toggle,
+  html[dir="rtl"] .avatar-button,
+  html[dir="rtl"] .brain-dump-toggle,
+  html[dir="rtl"] .button.large,
+  html[dir="rtl"] .connected-account strong,
+  html[dir="rtl"] .date-picker-foot .text-button,
+  html[dir="rtl"] .focus-auto-restart strong,
+  html[dir="rtl"] .focus-duration-picker button,
+  html[dir="rtl"] .planner-day-heading strong,
+  html[dir="rtl"] .settings-row strong,
+  html[dir="rtl"] .task-range-filter button,
+  html[dir="rtl"] .task-row-main strong { font-size: 16px; }
+}
+@media (max-width:720px) {
+  html[dir="rtl"] .breadcrumb,
+  html[dir="rtl"] .date-field-trigger,
+  html[dir="rtl"] .date-picker-day,
+  html[dir="rtl"] .empty-state>strong,
+  html[dir="rtl"] .group-heading h2,
+  html[dir="rtl"] .insight-card strong,
+  html[dir="rtl"] .mobile-up-next-start,
+  html[dir="rtl"] .rhythm-editor-fields .select-field-trigger,
+  html[dir="rtl"] .settings-section-head h2,
+  html[dir="rtl"] .timer-actions .button { font-size: 17px; }
+}
+@media (max-width:720px) {
+  html[dir="rtl"] .select-field-option,
+  html[dir="rtl"] .select-field-trigger,
+  html[dir="rtl"] .settings-row .select-field-trigger { font-size: 17.5px; }
+}
+@media (max-width:720px) {
+  html[dir="rtl"] .brain-dump-capture input,
+  html[dir="rtl"] .client-id-field input,
+  html[dir="rtl"] .exam-info h3,
+  html[dir="rtl"] .focus-custom-duration input,
+  html[dir="rtl"] .focus-resume-point textarea,
+  html[dir="rtl"] .focus-translator textarea,
+  html[dir="rtl"] .integration-card h3,
+  html[dir="rtl"] .more-sheet-heading strong,
+  html[dir="rtl"] .planner-date input,
+  html[dir="rtl"] .planner-date-chip strong,
+  html[dir="rtl"] .search-box input,
+  html[dir="rtl"] .select-field-head strong,
+  html[dir="rtl"] .select-field-search input,
+  html[dir="rtl"] .settings-row input,
+  html[dir="rtl"] .settings-row select,
+  html[dir="rtl"] .subject-card h3,
+  html[dir="rtl"] .subtask-add input,
+  html[dir="rtl"] .timer-actions .button.primary,
+  html[dir="rtl"] .timer-actions .button.secondary.large,
+  html[dir="rtl"] .timer-task-select select,
+  html[dir="rtl"] .week-day strong,
+  html[dir="rtl"] input,
+  html[dir="rtl"] select,
+  html[dir="rtl"] textarea { font-size: 18px; }
+}
+@media (max-width:720px) {
+  html[dir="rtl"] .ambience-heading h3,
+  html[dir="rtl"] .panel-heading h2 { font-size: 19px; }
+}
+@media (max-width:720px) {
+  html[dir="rtl"] .profile-identity h2 { font-size: 20px; }
+}
+@media (max-width:720px) {
+  html[dir="rtl"] .focus-progress-copy strong,
+  html[dir="rtl"] .modal-heading h2 { font-size: 21px; }
+}
+@media (max-width:720px) {
+  html[dir="rtl"] .exam-countdown strong,
+  html[dir="rtl"] .mobile-today-stats strong,
+  html[dir="rtl"] .mobile-up-next strong,
+  html[dir="rtl"] .record-card strong { font-size: 22px; }
+}
+@media (max-width:720px) {
+  html[dir="rtl"] .metric-value,
+  html[dir="rtl"] .soundscape-choice .soundscape-art { font-size: 24px; }
+}
+@media (max-width:720px) {
+  html[dir="rtl"] .banner-copy h2,
+  html[dir="rtl"] .page-heading h1,
+  html[dir="rtl"] .page-scroll:has(.focus-layout) .page-heading h1 { font-size: 26px; }
+}
+
 /* Arabic typography: IBM Plex Sans Arabic, bundled offline
    (public/fonts, OFL 1.1 — docs/FONT_LICENSE.md). Hierarchy:
    main headings 700, card titles 600, body 400, descriptions 500. */
@@ -89,15 +737,15 @@ html[dir="rtl"] .button {
   letter-spacing: 0;
 }
 html[dir="rtl"] .panel-heading h2,
-html[dir="rtl"] .section-title h2 { font-size: 16.5px; line-height: 1.45; }
-html[dir="rtl"] .panel-heading h3 { font-size: 14.5px; line-height: 1.45; }
-html[dir="rtl"] .settings-section-head h2 { font-size: 15px; line-height: 1.45; }
-html[dir="rtl"] .settings-row strong { font-size: 12.5px; line-height: 1.5; }
+html[dir="rtl"] .section-title h2 { font-size: 18.5px; line-height: 1.45; }
+html[dir="rtl"] .panel-heading h3 { font-size: 16.5px; line-height: 1.45; }
+html[dir="rtl"] .settings-section-head h2 { font-size: 17px; line-height: 1.45; }
+html[dir="rtl"] .settings-row strong { font-size: 14.5px; line-height: 1.5; }
 html[dir="rtl"] .eyebrow,
 html[dir="rtl"] .nav-label,
 html[dir="rtl"] .banner-kicker {
   font-weight: 600;
-  font-size: 10.5px;
+  font-size: 12.5px;
   color: var(--muted);
 }
 /* Descriptions / secondary text — Medium, larger, less light */
@@ -119,14 +767,14 @@ html[dir="rtl"] .setup-strip span {
   color: var(--muted);
   line-height: 1.65;
 }
-html[dir="rtl"] .page-heading p { font-size: 13.5px; }
-html[dir="rtl"] .banner-copy p { font-size: 12.5px; }
-html[dir="rtl"] .settings-section-head p { font-size: 11.5px; }
-html[dir="rtl"] .settings-row span { font-size: 11.5px; }
+html[dir="rtl"] .page-heading p { font-size: 15.5px; }
+html[dir="rtl"] .banner-copy p { font-size: 14.5px; }
+html[dir="rtl"] .settings-section-head p { font-size: 13.5px; }
+html[dir="rtl"] .settings-row span { font-size: 13.5px; }
 html[dir="rtl"] .metric-label,
 html[dir="rtl"] .metric-detail,
 html[dir="rtl"] .task-row-main span,
 html[dir="rtl"] .exam-preview-copy span,
 html[dir="rtl"] .subject-mini span:last-child,
-html[dir="rtl"] .compact-empty { font-size: 11px; }
+html[dir="rtl"] .compact-empty { font-size: 13px; }
 html[dir="rtl"] .mini-window { font-family: var(--font-body); }
