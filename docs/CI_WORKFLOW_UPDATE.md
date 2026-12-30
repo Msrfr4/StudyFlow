@@ -9,7 +9,7 @@ runs in CI by itself.
 
 | Staged file | Copy over | Change |
 | --- | --- | --- |
-| `docs/windows-release-workflow.yml` | `.github/workflows/windows-release.yml` | `npm install` → `npm ci`; new **Run Rust tests** step (`cargo test --manifest-path src-tauri/Cargo.toml`) after the SQLite smoke test, before the Tauri build |
+| `docs/windows-release-workflow.yml` | `.github/workflows/windows-release.yml` | `npm ci`; **Run Rust tests** gate; signed updater artifacts when `TAURI_SIGNING_PRIVATE_KEY` is present (fork PRs build unsigned); on a version tag, auto-publishes the GitHub Release with installer + `.sig` + `latest.json` (see docs/AUTO_UPDATE.md) |
 | `docs/android-build-workflow.yml` | `.github/workflows/android-build.yml` | `npm install` → `npm ci` (and the stale "no package-lock.json yet" comment removed) |
 
 Everything else — triggers, runners, signing notes, artifact names and
