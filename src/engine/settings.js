@@ -8,6 +8,7 @@ export const STRING_SETTINGS = [
   "availability_end",
   "display_name",
   "profile_avatar",
+  "language",
 ];
 
 export function coerceSettingValue(key, value) {

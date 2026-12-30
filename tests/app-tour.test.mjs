@@ -96,15 +96,14 @@ test("isAndroidLike rejects desktop, iOS, and empty input", () => {
   assert.equal(isAndroidLike(), false);
 });
 
-test("shouldShowTour shows once on Android, never on desktop", () => {
+test("shouldShowTour shows on first open on every platform", () => {
   const fresh = fakeStorage();
   assert.equal(shouldShowTour(fresh, ANDROID_UA), true);
   assert.equal(shouldShowTour(fresh, { userAgent: TAURI_ANDROID_UA }), true);
-  assert.equal(shouldShowTour(fresh, WINDOWS_UA), false);
-  assert.equal(shouldShowTour(fresh, MAC_UA), false);
-  assert.equal(shouldShowTour(fresh, LINUX_UA), false);
-  assert.equal(shouldShowTour(fresh, IPHONE_UA), false);
-  assert.equal(shouldShowTour(fresh), false); // no platform info under node
+  assert.equal(shouldShowTour(fresh, WINDOWS_UA), true);
+  assert.equal(shouldShowTour(fresh, MAC_UA), true);
+  assert.equal(shouldShowTour(fresh, LINUX_UA), true);
+  assert.equal(shouldShowTour(fresh, IPHONE_UA), true);
 });
 
 test("shouldShowTour stops after the tour is marked seen", () => {
@@ -130,7 +129,7 @@ test("shouldShowTour accepts options-object and platform-only forms", () => {
   const storage = fakeStorage();
   assert.equal(shouldShowTour({ storage, userAgent: ANDROID_UA }), true);
   assert.equal(shouldShowTour({ storage, platform: "Android" }), true);
-  assert.equal(shouldShowTour({ storage, userAgent: WINDOWS_UA }), false);
+  assert.equal(shouldShowTour({ storage, userAgent: WINDOWS_UA }), true);
   // Platform-only form falls back to default storage (absent under node,
   // which fails closed), so it must not throw and must not show.
   assert.equal(shouldShowTour(ANDROID_UA), false);
@@ -177,21 +176,21 @@ test("phone fallback: coarse pointer + narrow viewport shows tour without Androi
   assert.equal(isPhoneLike({ coarsePointer: true, viewportWidth: 1280 }), false);
   assert.equal(isPhoneLike({ coarsePointer: false, viewportWidth: 390, maxTouchPoints: 0 }), false);
   assert.equal(shouldShowTour(fakeStorage(), { userAgent: LINUX_UA, coarsePointer: true, viewportWidth: 360 }), true);
-  assert.equal(shouldShowTour(fakeStorage(), { userAgent: WINDOWS_UA, coarsePointer: false, viewportWidth: 390 }), false);
+  assert.equal(shouldShowTour(fakeStorage(), { userAgent: WINDOWS_UA, coarsePointer: false, viewportWidth: 390 }), true); // first open everywhere
 });
 
-test("tour storage key is v3 so spotlight tour shows once to everyone", () => {
-  assert.equal(TOUR_STORAGE_KEY, "studyflow-app-tour-seen-v3");
+test("tour storage key is v4 so spotlight tour shows once to everyone", () => {
+  assert.equal(TOUR_STORAGE_KEY, "studyflow-app-tour-seen-v4");
   // Seen flags from the old bottom-sheet tour do not suppress it.
   const legacy = fakeStorage({
     "studyflow-app-tour-seen-v1": "1",
     "studyflow-app-tour-seen-v2": "1",
   });
   assert.equal(shouldShowTour(legacy, ANDROID_UA), true);
-  // But the new flag does, and desktop never auto-shows regardless.
+  // But the new flag does; desktop first open shows it too.
   const seen = fakeStorage({ [TOUR_STORAGE_KEY]: "1" });
   assert.equal(shouldShowTour(seen, ANDROID_UA), false);
-  assert.equal(shouldShowTour(fakeStorage(), WINDOWS_UA), false);
+  assert.equal(shouldShowTour(fakeStorage(), WINDOWS_UA), true);
 });
 
 // --- Spotlight layout -------------------------------------------------------

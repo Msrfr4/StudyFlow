@@ -19,8 +19,8 @@ import type { TourPage, TourRect } from "../engine/app-tour.js";
 //   const [tourOpen, setTourOpen] = useState(() => shouldShowTour());
 //   <AppTour open={tourOpen} onClose={() => setTourOpen(false)}
 //            onNavigate={(page) => setPage(page)} />
-// shouldShowTour() auto-shows once per tour version on Android/phone
-// only; desktop never auto-shows. Opening manually (More -> App tour,
+// shouldShowTour() auto-shows once per tour version on first open,
+// desktop and phone alike. Opening manually (More -> App tour,
 // Settings -> App tour) replays anywhere. Finishing, skipping, or
 // Escape records the tour as seen before onClose fires.
 
