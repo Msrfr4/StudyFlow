@@ -40,7 +40,6 @@ jobs:
     env:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -65,17 +64,13 @@ jobs:
           npm --version
           rustc --version
           cargo --version
-
           $cl = (Get-Command cl.exe -ErrorAction Stop).Source
           $link = (Get-Command link.exe -ErrorAction Stop).Source
-
           Write-Host "MSVC compiler: $cl"
           Write-Host "MSVC linker: $link"
-
           if ($cl -notmatch '[\\/]VC[\\/]Tools[\\/]MSVC[\\/]') {
             throw "cl.exe did not resolve to the Microsoft Visual C++ toolchain: $cl"
           }
-
           if ($link -notmatch '[\\/]VC[\\/]Tools[\\/]MSVC[\\/]') {
             throw "link.exe did not resolve to the Microsoft Visual C++ toolchain: $link"
           }
@@ -125,7 +120,10 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
             Write-Host "No signing secret (fork PR?): building without updater artifacts."
           } else {
-            node -e "const fs=require('fs');const p='src-tauri/tauri.conf.json';const s=fs.readFileSync(p,'utf8').replace('\"createUpdaterArtifacts\": false','\"createUpdaterArtifacts\": true');fs.writeFileSync(p,s);"
+            $configPath = "src-tauri/tauri.conf.json"
+            $config = Get-Content $configPath -Raw
+            $config = $config.Replace('"createUpdaterArtifacts": false', '"createUpdaterArtifacts": true')
+            Set-Content -Path $configPath -Value $config -NoNewline
             Write-Host "Updater artifacts enabled and will be signed."
           }
 
@@ -140,12 +138,10 @@ jobs:
           if (-not $installer) {
             throw "The NSIS installer was not produced. Expected *-setup.exe under $installerDirectory"
           }
-
           $application = "src-tauri/target/release/studyflow.exe"
           if (-not (Test-Path $application)) {
             throw "The application executable was not produced: $application"
           }
-
           if (-not [string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
             $signature = "$($installer.FullName).sig"
             if (-not (Test-Path $signature)) {
@@ -153,7 +149,6 @@ jobs:
             }
             Write-Host "Updater signature: $signature"
           }
-
           Write-Host "Installer: $($installer.FullName)"
           Write-Host "Application: $application"
           Get-Item $installer.FullName, $application | Select-Object FullName, Length
