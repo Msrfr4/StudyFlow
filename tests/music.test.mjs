@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  MAX_TRACK_BYTES,
   createTrackPlayer,
   formatBytes,
   formatTrackTime,
@@ -27,12 +26,11 @@ test("validateAudioFile accepts audio MIME types and known extensions", () => {
   assert.deepEqual(validateAudioFile({ name: "song.flac", size: 1024, type: "" }), { ok: true });
   assert.deepEqual(validateAudioFile({ name: "song.M4A", size: 1024, type: "application/octet-stream" }), { ok: true });
   assert.deepEqual(validateAudioFile({ name: "voice-note", size: 1024, type: "audio/webm" }), { ok: true });
-  assert.deepEqual(validateAudioFile({ name: "mix.wav", size: MAX_TRACK_BYTES, type: "audio/wav" }), { ok: true });
+  assert.deepEqual(validateAudioFile({ name: "mix.wav", size: 500 * 1024 * 1024, type: "audio/wav" }), { ok: true }); // no size cap
 });
 
-test("validateAudioFile rejects empty, oversized and non-audio files with clear errors", () => {
+test("validateAudioFile rejects empty and non-audio files with clear errors", () => {
   assert.match(validateAudioFile({ name: "empty.mp3", size: 0, type: "audio/mpeg" }).error, /empty/);
-  assert.match(validateAudioFile({ name: "huge.flac", size: MAX_TRACK_BYTES + 1, type: "audio/flac" }).error, /60 MB/);
   assert.match(validateAudioFile({ name: "notes.pdf", size: 1024, type: "application/pdf" }).error, /does not look like an audio file/);
   assert.equal(validateAudioFile(null).ok, false);
 });
@@ -42,7 +40,7 @@ test("formatBytes and formatTrackTime render library metadata", () => {
   assert.equal(formatBytes(512), "512 B");
   assert.equal(formatBytes(1536), "1.5 KB");
   assert.equal(formatBytes(12 * 1024 * 1024), "12 MB");
-  assert.equal(formatBytes(MAX_TRACK_BYTES), "60 MB");
+  assert.equal(formatBytes(60 * 1024 * 1024), "60 MB");
 
   assert.equal(formatTrackTime(0), "0:00");
   assert.equal(formatTrackTime(65), "1:05");

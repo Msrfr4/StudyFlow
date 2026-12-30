@@ -9,9 +9,9 @@
 //! options/commands), stdin closed, stderr drained on its own thread (a
 //! chatty child cannot deadlock on a full pipe), bounded stdout lines on
 //! a bounded channel, a hard timeout enforced through the final wait, a
-//! one-at-a-time concurrency guard, a temp-dir size cap while downloading
-//! (unknown-size streams cannot fill the disk), and a uniquely created
-//! temp dir removed on every exit path.
+//! one-at-a-time concurrency guard, and a uniquely created temp dir
+//! removed on every exit path. There is deliberately no audio file-size
+//! cap: the best available audio track is downloaded as-is.
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Serialize;
@@ -107,19 +107,13 @@ pub struct YoutubeAudio {
     /// the frontend names/types the stored file from these, never assumes.
     pub extension: String,
     pub mime_type: String,
-    /// Base64 of the downloaded audio (capped, see MAX_BYTES).
+    /// Base64 of the downloaded audio. No size cap is applied.
     pub base64: String,
 }
 
-const MAX_BYTES: u64 = 60 * 1024 * 1024;
-/// Temp-dir ceiling while downloading: --max-filesize only aborts when
-/// yt-dlp knows the size up front, so an unknown-size stream is stopped
-/// here instead of filling the disk. Slack covers .part/fragment overlap
-/// around a just-under-the-cap final file.
-const MAX_TEMP_BYTES: u64 = MAX_BYTES + 16 * 1024 * 1024;
 const MAX_DURATION_SECONDS: f64 = 3.0 * 3600.0;
-/// A 60 MB audio file on a slow link finishes well inside this; past it
-/// the child is killed instead of hanging the import forever.
+/// Past this the child is killed instead of hanging the import forever.
+/// This is a time limit only; audio size itself is uncapped.
 const IMPORT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// Stdout lines are progress/metadata only; anything longer is truncated
 /// (and the rest of that line discarded) rather than buffered unbounded.
@@ -127,8 +121,8 @@ const MAX_LINE_BYTES: usize = 8192;
 const MAX_TITLE_CHARS: usize = 300;
 static IMPORT_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// Extension -> (stored extension, MIME) for containers `ba[ext=m4a]/ba`
-/// can produce. Unknown extensions are not audio we accept.
+/// Extension -> (stored extension, MIME) for containers `ba` (best
+/// audio) can produce. Unknown extensions are not audio we accept.
 pub fn audio_format(extension: &str) -> Option<(&'static str, &'static str)> {
     match extension.to_ascii_lowercase().as_str() {
         "m4a" | "mp4" => Some(("m4a", "audio/mp4")),
@@ -180,17 +174,6 @@ fn find_downloaded_audio(dir: &Path) -> Option<(PathBuf, &'static str, &'static 
     best.map(|(_, path, extension, mime)| (path, extension, mime))
 }
 
-/// Total size of the (flat) temp dir, .part files included.
-fn dir_size_bytes(dir: &Path) -> u64 {
-    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
-    entries
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().map(|k| k.is_file()).unwrap_or(false))
-        .filter_map(|e| e.metadata().ok())
-        .map(|m| m.len())
-        .sum()
-}
-
 /// Create a fresh temp dir that did not exist before (create_dir fails
 /// on an existing path, including a pre-planted symlink/junction at a
 /// guessed name), retrying with a new suffix on collision.
@@ -231,6 +214,27 @@ fn parse_before_dl(rest: &str) -> (String, Option<f64>) {
         .collect();
     let title = raw.split_whitespace().collect::<Vec<_>>().join(" ");
     (title, duration)
+}
+
+/// Parse `duration<TAB>is_live<TAB>title` from the download metadata line.
+/// The title may itself contain tabs, so only the first two fields split.
+fn parse_download_metadata(rest: &str) -> (String, Option<f64>, bool) {
+    let mut parts = rest.splitn(3, '\t');
+    let duration = parts.next().unwrap_or("");
+    let is_live = matches!(parts.next().unwrap_or("").trim(), "True" | "true" | "1");
+    let title = parts.next().unwrap_or("");
+    let (title, duration) = parse_before_dl(&format!("{duration}\t{title}"));
+    (title, duration, is_live)
+}
+
+/// Specific reason when yt-dlp exits successfully but produced no audio.
+/// Size is never the reason now: there is no file-size cap.
+fn no_audio_error(duration: Option<f64>) -> String {
+    if duration.is_some_and(|d| d > MAX_DURATION_SECONDS) {
+        "That video is longer than 3 hours \u{2014} too long to import as music.".into()
+    } else {
+        "YouTube did not provide a downloadable audio track for that video.".into()
+    }
 }
 
 /// Read one line, buffering at most `max` bytes of it and discarding the
@@ -467,16 +471,19 @@ pub async fn import_youtube_audio(
         "--no-playlist",
         "--no-warnings",
         "--newline",
-        "-f", "ba[ext=m4a]/ba",
-        "--max-filesize", "60M",
-        "--match-filter", "duration <= 10800 & !is_live",
+        // Best available audio quality, with no file-size cap. Duration
+        // and live-stream checks happen from the metadata line below so
+        // failures can say exactly why instead of yt-dlp silently
+        // skipping the download (the old --match-filter/--max-filesize
+        // combination exited successfully with no file).
+        "-f", "ba",
         "--socket-timeout", "30",
         "--retries", "3",
         "--fragment-retries", "3",
         // Duration first: titles may contain tabs (see parse_before_dl).
         "--progress",
         // WHEN prefix is not printed; marker is inside the template.
-        "--print", "before_dl:SFYT\t%(duration)s\t%(title)s",
+        "--print", "before_dl:SFYT\t%(duration)s\t%(is_live)s\t%(title)s",
         "-o",
     ])
     .arg(&out_template)
@@ -541,7 +548,6 @@ pub async fn import_youtube_audio(
     let mut title = String::new();
     let mut duration: Option<f64> = None;
     let mut failure: Option<String> = None;
-    let mut last_size_check = Instant::now();
     loop {
         if state.is_cancelled(generation) {
             failure = Some("Import cancelled.".into());
@@ -552,19 +558,16 @@ pub async fn import_youtube_audio(
             failure = Some("The download timed out after 15 minutes and was stopped.".into());
             break;
         }
-        if last_size_check.elapsed() >= Duration::from_secs(1) {
-            last_size_check = Instant::now();
-            if dir_size_bytes(&tmp) > MAX_TEMP_BYTES {
-                failure = Some("That audio is larger than 60 MB \u{2014} too large for My music.".into());
-                break;
-            }
-        }
         match line_rx.recv_timeout(remaining.min(Duration::from_millis(500))) {
             Ok(line) => {
                 if let Some(rest) = line.strip_prefix("SFYT\t") {
-                    let (parsed_title, parsed_duration) = parse_before_dl(rest);
+                    let (parsed_title, parsed_duration, is_live) = parse_download_metadata(rest);
                     title = parsed_title;
                     duration = parsed_duration;
+                    if is_live {
+                        failure = Some("That is a live stream, so it cannot be imported as music.".into());
+                        break;
+                    }
                     if let Some(d) = duration {
                         if d > MAX_DURATION_SECONDS {
                             failure = Some("That video is longer than 3 hours \u{2014} too long to import as music.".into());
@@ -622,24 +625,15 @@ pub async fn import_youtube_audio(
     if !status.success() {
         return Err("The download failed. The video may be private, age-restricted, or unavailable in your region.".into());
     }
-    let (file, extension, mime_type) =
-        find_downloaded_audio(&tmp).ok_or("No audio track was downloaded.")?;
-    if std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0) > MAX_BYTES {
-        return Err("That audio is larger than 60 MB \u{2014} too large for My music.".into());
-    }
-    // Bounded read as well as the metadata check: never pull more than
-    // the cap (+1 to detect overflow) into memory.
-    let mut bytes = Vec::new();
-    std::fs::File::open(&file)
-        .map_err(|e| e.to_string())?
-        .take(MAX_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| e.to_string())?;
-    if bytes.len() as u64 > MAX_BYTES {
-        return Err("That audio is larger than 60 MB \u{2014} too large for My music.".into());
-    }
+    let (file, extension, mime_type) = find_downloaded_audio(&tmp).ok_or_else(|| {
+        no_audio_error(duration)
+    })?;
+    // No size cap: read the complete best-quality audio file. The
+    // frontend decodes the base64 in chunks before storing the Blob in
+    // IndexedDB, whose own device-storage quota is the only limit.
+    let bytes = std::fs::read(&file).map_err(|e| e.to_string())?;
     if bytes.is_empty() {
-        return Err("No audio track was downloaded.".into());
+        return Err(no_audio_error(duration));
     }
     if title.is_empty() {
         title = "Untitled track".into();
@@ -672,8 +666,9 @@ pub fn cancel_youtube_import(
 #[cfg(test)]
 mod tests {
     use super::{
-        audio_format, canonical_watch_url, create_temp_dir, dir_size_bytes,
-        find_downloaded_audio, next_bounded_line, parse_before_dl, sidecar_candidates,
+        audio_format, canonical_watch_url, create_temp_dir,
+        find_downloaded_audio, next_bounded_line, no_audio_error, parse_before_dl,
+        parse_download_metadata, sidecar_candidates,
         usable_sidecar, TempDirGuard, YoutubeImportState,
     };
     use std::io::Cursor;
@@ -841,6 +836,20 @@ mod tests {
         let (file, ext, mime) = find_downloaded_audio(&tmp).unwrap();
         assert_eq!(file, tmp.join("audio.m4a"));
         assert_eq!((ext, mime), ("m4a", "audio/mp4"));
-        assert_eq!(dir_size_bytes(&tmp), 12 + 5);
+    }
+
+    #[test]
+    fn download_metadata_reports_live_and_duration() {
+        assert_eq!(
+            parse_download_metadata("5639\tFalse\tLong mix\tpart 1"),
+            ("Long mix part 1".to_string(), Some(5639.0), false)
+        );
+        assert_eq!(
+            parse_download_metadata("NA\tTrue\tLive now"),
+            ("Live now".to_string(), None, true)
+        );
+        assert!(no_audio_error(Some(10801.0)).contains("longer than 3 hours"));
+        assert!(no_audio_error(Some(5639.0)).contains("did not provide"));
+        assert!(!no_audio_error(None).contains("60 MB"));
     }
 }

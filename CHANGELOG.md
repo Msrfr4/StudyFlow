@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- My music: removed the 60 MB per-file limit entirely. YouTube import now downloads the best available audio track at full quality with no size cap (long mixes over 60 MB import correctly instead of silently producing no file), and uploaded audio files are likewise uncapped — device storage is the only limit. The 3-hour duration limit for YouTube imports remains.
+
 ## 1.6.0 — 2026-12-29
 
 Translator replaces AI chat (bundled offline English↔Arabic Bergamot + online fallback, no API key), profile name/avatar + 12 full-palette themes (background/surface/text/border/accent app-wide, dashboard banner follows the theme; no sidebar profile card — profile via the top-right avatar and Settings), YouTube audio import (tested working), My Music first always with compact real-recording soundscapes, encrypted + rotating backups, auto-update built (inactive until signing secret), Windows-primary (Android paused), reliability audit fixes. Installer grows to roughly 75–85 MB (translation models + yt-dlp).
