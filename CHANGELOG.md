@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.6.1 — 2026-12-30
 
 - My music: removed the 60 MB per-file limit entirely. YouTube import now downloads the best available audio track at full quality with no size cap (long mixes over 60 MB import correctly instead of silently producing no file), and uploaded audio files are likewise uncapped — device storage is the only limit. The 3-hour duration limit for YouTube imports remains.
+
+- Auto-update activation prepared: the staged Windows release workflow signs updater artifacts when the signing secret is present and, on a version tag, publishes the installer, its `.sig`, and `latest.json` to GitHub Releases so installed copies can offer the update in-app.
 
 ## 1.6.0 — 2026-12-29
 

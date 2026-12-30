@@ -1,6 +1,6 @@
 [package]
 name = "studyflow"
-version = "1.6.0"
+version = "1.6.1"
 description = "StudyFlow academic productivity desktop application"
 authors = ["StudyFlow"]
 edition = "2021"

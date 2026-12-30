@@ -77,12 +77,12 @@ behind the top-right avatar and in Settings.
 | Area | What you get |
 | --- | --- |
 | **Focus** | 25-minute and 60-minute presets plus a custom duration; open-ended Flowtime sessions; pause/resume with timestamp-based recovery after a restart; a minimal focus mode; resume points and a brain-dump capture so interruptions don't lose your place. On Windows, floating mini windows keep the timer and controls visible while you work in other apps. On Android (paused, see above), a persistent notification shows the running session and lets you control it from the background. A guided spotlight tour introduces the main screens on first run. |
-| **Ambience** | **My Music always comes first** in the Focus Room ambience panel — play your own audio files from inside the focus room, stored on-device only, or import audio from a YouTube link (paste the link; the bundled yt-dlp downloads the audio track into your library — tested working in 1.6.0). Below it, compact **real-recording soundscapes** (labelled as real recordings in the app: rain, ocean, forest, piano, fireplace, and more; credits in Settings → About & licenses) with crossfades — no streaming required. |
+| **Ambience** | **My Music always comes first** in the Focus Room ambience panel — play your own audio files from inside the focus room, stored on-device only, or import audio from a YouTube link (paste the link; the bundled yt-dlp downloads the audio track into your library — tested working in 1.6.1). Below it, compact **real-recording soundscapes** (labelled as real recordings in the app: rain, ocean, forest, piano, fireplace, and more; credits in Settings → About & licenses) with crossfades — no streaming required. |
 | **Plan** | Subjects, tasks with subtasks, and exams with chapter/topic preparation tracking. A deterministic, explainable scheduler proposes a daily and seven-day plan inside your availability windows, respecting busy blocks, breaks, and a daily capacity cap. It proposes and waits for your approval — it never silently overwrites locked or manually placed blocks, and missed work is replanned without shaming. |
 | **Insights** | Statistics built from your recorded focus sessions: daily and weekly totals, streaks and planned-rest/exception days that preserve continuity, per-subject breakdowns, an activity heatmap, and plain-language insights into your study rhythm. |
 | **Translator** | Instant translation with language detection, listening (text-to-speech), history, favorites, saved words, and an English dictionary card for single words. English ↔ Arabic works fully offline with bundled Mozilla Bergamot models; other languages translate online, or offline after downloading a language pack. The same translator lives in the Focus Room and the floating mini window. No API key needed. |
 | **Personalization** | Profile name and picture via the **top-right avatar** or Settings (there is no sidebar profile card); the app greets you by name. Twelve **full-palette themes** in Settings → Appearance (dark and light): each one recolors background, surfaces, text, borders, and accent across the whole app — dashboard banner and mini windows included — applied instantly. Sidebar grouped by daily use: Daily / Planning / Academic. |
-| **Updates** | In-app update check is built (launch check at most once a day + Settings → Updates) but signed update artifacts are not published yet — see Privacy below. |
+| **Updates** | In-app auto-update (launch check at most once a day + Settings → Updates): signed installer + `latest.json` published with each release from 1.6.1, asks before installing. |
 | **Privacy & data** | Offline-first local SQLite storage; no account and no sign-in required. Export a versioned JSON workspace backup — plain, or password-encrypted with AES-256-GCM + Argon2id — and restore it transactionally from Settings. Dark and light themes. |
 
 ## Download
@@ -92,7 +92,7 @@ Grab the latest build from the
 
 ### Windows (x64)
 
-Download the NSIS installer (`StudyFlow_1.6.0_x64-setup.exe`) and run it.
+Download the NSIS installer (`StudyFlow_1.6.1_x64-setup.exe`) and run it.
 
 > **SmartScreen note:** the installer is currently **unsigned**, so Windows
 > SmartScreen may show a "Windows protected your PC" prompt. If you downloaded
@@ -106,7 +106,7 @@ current Windows versions).
 ### Android (ARM64) — paused
 
 Android development is paused and **no APK is published with the current
-1.6.0 release** — Windows is the supported download above. Older debug
+1.6.1 release** — Windows is the supported download above. Older debug
 APKs may exist in earlier releases or as **Build StudyFlow for Android**
 workflow artifacts; they are provided as-is, may not match the current
 Windows version, and are not a supported install path.
@@ -223,18 +223,14 @@ More detail lives in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   recovery if you forget it — a wrong password, or any tampering with the
   file, fails decryption. Plain backups from earlier versions still import
   unchanged.
-- **Auto-update is built but not live yet.** The Tauri updater code is in
-  the app (it would check GitHub Releases at most once a day and from
-  Settings → Updates, and would only download/install a signed update
-  after you confirm "Update now"; choosing "Later" just dismisses the
-  prompt, and no study data is sent). However, signed updater artifacts
-  are **not currently published** with releases
-  (`createUpdaterArtifacts` is off until the signing secret is configured
-  in CI — see [docs/AUTO_UPDATE.md](docs/AUTO_UPDATE.md)), so today the
-  in-app check finds no installable update and updating means downloading
-  the new installer from the Releases page yourself. The Windows
-  installer is also currently **unsigned** (no code-signing certificate
-  has been bought), so SmartScreen may warn for manual installs — see the
+- **Auto-update:** the Tauri updater checks GitHub Releases at most once a
+  day on launch (and from Settings → Updates) and only downloads/installs
+  a signed update after you confirm "Update now"; choosing "Later" just
+  dismisses the prompt, and no study data is sent. From 1.6.1 the release
+  workflow publishes the signed installer, its `.sig`, and `latest.json`
+  (see [docs/AUTO_UPDATE.md](docs/AUTO_UPDATE.md)). The Windows installer
+  itself is still **not Authenticode-signed** (no paid code-signing
+  certificate), so SmartScreen may warn for manual installs — see the
   note under Download.
 
 See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
