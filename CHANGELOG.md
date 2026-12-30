@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.1 — 2026-12-30
+
+- Arabic UI: user-authored subject/task/exam names are never translated.
+- Arabic statistics insights, subject balance, and donut labels now use complete Arabic templates; sessions without a subject show as «بدون مادة».
+
 ## 1.7.0 — 2026-12-30
 
 - Full Arabic interface option in Settings → Language (English remains the default): every page, dialog, toast and mini window switches to Arabic right-to-left instantly, with Arabic dates; the choice persists and travels in backups.

@@ -1158,8 +1158,8 @@ function StatisticsPage({analytics,exams,studyDays,studyRhythm,markers,onSaveMar
   <div className="records-grid">
    <div className="record-card"><Trophy size={18}/><strong>{records.longestSession.seconds?formatDuration(Math.round(records.longestSession.seconds/60)):"–"}</strong><span>Longest session{records.longestSession.day?" · "+formatDate(records.longestSession.day,{month:"short",day:"numeric"}):""}</span></div>
    <div className="record-card"><Zap size={18}/><strong>{records.best?formatDuration(Math.round(records.best.seconds/60)):"–"}</strong><span>Best day{records.best?" · "+formatDate(records.best.day,{month:"short",day:"numeric"}):" (last 12 weeks)"}</span></div>
-   <div className="record-card"><Flame size={18}/><strong>{records.streak} day{records.streak===1?"":"s"}</strong><span>Longest streak</span></div>
-   <div className="record-card"><Clock3 size={18}/><strong>{totalHours.toFixed(1)}h</strong><span>Total focus · {analytics?.totalSessions??0} sessions</span></div>
+   <div className="record-card"><Flame size={18}/><strong>{records.streak+" day"+(records.streak===1?"":"s")}</strong><span>Longest streak</span></div>
+   <div className="record-card"><Clock3 size={18}/><strong>{totalHours.toFixed(1)+"h"}</strong><span>{"Total focus · "+(analytics?.totalSessions??0)+" sessions"}</span></div>
   </div>
   <div className="stats-grid">
    <section className="panel subject-breakdown">
@@ -1170,10 +1170,10 @@ function StatisticsPage({analytics,exams,studyDays,studyRhythm,markers,onSaveMar
      <svg className="balance-donut" viewBox="0 0 42 42" role="img" data-no-translate-attrs aria-label={"Subject share: "+balance.map(row=>row.name+" "+Math.round(row.share)+"%").join(", ")}>
       <circle cx="21" cy="21" r="15.915" className="donut-track"/>
       {donutSegments.map(segment=><circle key={segment.name} cx="21" cy="21" r="15.915" className="donut-segment" stroke={segment.color} strokeDasharray={Math.max(0,segment.pct-0.6)+" "+(100-Math.max(0,segment.pct-0.6))} strokeDashoffset={segment.offset}/>)}
-      <text x="21" y="20" className="donut-center">{formatDuration(Math.round(donutTotal/60))}</text>
-      <text x="21" y="25" className="donut-center-sub">{balanceRange==="week"?"this week":"all time"}</text>
+      <text x="21" y="20" className="donut-center" textLength="23" lengthAdjust="spacingAndGlyphs">{formatDuration(Math.round(donutTotal/60))}</text>
+      <text x="21" y="25" className="donut-center-sub" textLength="18" lengthAdjust="spacingAndGlyphs">{balanceRange==="week"?"this week":"all time"}</text>
      </svg>
-     <div className="balance-rows">{balance.map(row=><div className="breakdown-row" key={row.name}><span className="subject-dot" style={{background:row.color}}/><strong><UserText>{row.name}</UserText></strong><span>{formatDuration(Math.round(row.seconds/60))} · {Math.round(row.share)}%</span><div className="breakdown-meter"><i style={{width:row.share+"%",background:row.color}}/></div></div>)}</div>
+     <div className="balance-rows">{balance.map(row=><div className="breakdown-row" key={row.name}><span className="subject-dot" style={{background:row.color}}/><strong>{row.subjectId?<UserText>{row.name}</UserText>:"Unassigned"}</strong><span>{formatDuration(Math.round(row.seconds/60))} · {Math.round(row.share)}%</span><div className="breakdown-meter"><i style={{width:row.share+"%",background:row.color}}/></div></div>)}</div>
     </div>:<div className="compact-empty">{balanceRange==="week"?"No focus recorded in the last 7 days yet.":"Complete a few focus sessions to see your subject balance."}</div>}
    </section>
    <section className="panel exam-countdown-panel">

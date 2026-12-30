@@ -93,7 +93,7 @@ Grab the latest build from the
 
 ### Windows (x64)
 
-Download the NSIS installer (`StudyFlow_1.7.0_x64-setup.exe`) and run it.
+Download the NSIS installer (`StudyFlow_1.7.1_x64-setup.exe`) and run it.
 
 > **SmartScreen note:** the installer is currently **unsigned**, so Windows
 > SmartScreen may show a "Windows protected your PC" prompt. If you downloaded
@@ -107,7 +107,7 @@ current Windows versions).
 ### Android (ARM64) — paused
 
 Android development is paused and **no APK is published with the current
-1.7.0 release** — Windows is the supported download above. Older debug
+1.7.1 release** — Windows is the supported download above. Older debug
 APKs may exist in earlier releases or as **Build StudyFlow for Android**
 workflow artifacts; they are provided as-is, may not match the current
 Windows version, and are not a supported install path.
