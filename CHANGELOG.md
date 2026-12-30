@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.7.0 — 2026-12-30
 
 - Full Arabic interface option in Settings → Language (English remains the default): every page, dialog, toast and mini window switches to Arabic right-to-left instantly, with Arabic dates; the choice persists and travels in backups.
+- Arabic typography: bundled IBM Plex Sans Arabic offline (OFL 1.1, weights 400/500/600/700) with a stronger size/weight hierarchy; Settings uses the full width in two columns on wide screens, with My music above Appearance.
 - The app tour now runs on first open on desktop and phone alike (once per tour version), replayable any time from Settings → App tour.
 
 ## 1.6.1 — 2026-12-30
