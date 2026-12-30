@@ -185,6 +185,7 @@ export default function SelectField({
       <button
         type="button"
         ref={triggerRef}
+        data-no-translate-attrs={selected?.noTranslate || undefined}
         className={`select-field-trigger ${selected || value ? "" : "is-empty"}`}
         aria-label={selected ? `${ariaLabel}, ${selected.label}` : ariaLabel}
         aria-haspopup="listbox"
@@ -200,7 +201,7 @@ export default function SelectField({
           }
         }}
       >
-        <span className="select-field-value">{triggerLabel}</span>
+        <span className="select-field-value" data-no-translate={selected?.noTranslate || undefined} dir={selected?.noTranslate ? "auto" : undefined}>{triggerLabel}</span>
         <ChevronDown size={15} className="select-field-chevron" aria-hidden="true" />
       </button>
       {open && createPortal(
@@ -249,6 +250,7 @@ export default function SelectField({
                     role="option"
                     aria-selected={isSelected}
                     aria-label={option.sublabel ? `${option.label}, ${option.sublabel}` : option.label}
+                    data-no-translate-attrs={option.noTranslate || undefined}
                     data-select-index={index}
                     tabIndex={index === activeIndex ? 0 : -1}
                     className={`select-field-option ${isSelected ? "is-selected" : ""} ${index === activeIndex ? "is-active" : ""}`}
@@ -258,8 +260,8 @@ export default function SelectField({
                     onClick={() => pick(option)}
                   >
                     <span className="select-field-option-text">
-                      <span className="select-field-option-label">{option.label}</span>
-                      {option.sublabel && <small>{option.sublabel}</small>}
+                      <span className="select-field-option-label" data-no-translate={option.noTranslate || undefined} dir={option.noTranslate ? "auto" : undefined}>{option.label}</span>
+                      {option.sublabel && <small data-no-translate={option.noTranslate || undefined} dir={option.noTranslate ? "auto" : undefined}>{option.sublabel}</small>}
                     </span>
                     {isSelected && <Check size={17} className="select-field-check" aria-hidden="true" />}
                   </button>

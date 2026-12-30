@@ -41,3 +41,29 @@ test("dynamic counts and greetings translate", () => {
   assert.match(translateText("Wednesday, December 30"), /الأربعاء/);
   assert.equal(translateText("Mohamed"), "Mohamed"); // user content untouched
 });
+
+test("user content is never phrase-translated", () => {
+  // Whole-word only: "Manage" must not rewrite "Management".
+  assert.equal(translateText("Management"), "Management");
+  // Quoted user titles in dialogs stay verbatim; UI around them translates.
+  assert.match(translateText("Delete the step “Project Management”?"), /Project Management/);
+  assert.match(translateText("Remove “English Study Mix” from this device?"), /English Study Mix/);
+  // Delete/Edit/Close keep the user suffix verbatim.
+  assert.equal(translateText("Delete Project Management"), "حذف Project Management");
+  assert.equal(translateText("Edit English"), "تعديل English");
+});
+
+test("user-content render paths are marked data-no-translate", () => {
+  const app = fs.readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  const ambience = fs.readFileSync(new URL("../src/features/AmbiencePlayer.tsx", import.meta.url), "utf8");
+  const select = fs.readFileSync(new URL("../src/features/SelectField.tsx", import.meta.url), "utf8");
+  assert.match(app, /function UserText/);
+  for (const expr of ["{s.name}", "{task.title}", "{exam.title}", "{topic.title}",
+    "{item.content}", "{resumeTask.resume_point}", "{row.name}"]) {
+    assert.ok(app.includes(`<UserText>${expr}</UserText>`), expr);
+  }
+  assert.match(app, /label:s\.name,noTranslate:true/);
+  assert.match(app, /label:t\.title,[^}]*noTranslate:true/);
+  assert.match(ambience, /data-no-translate dir="auto">\{track\.title\}/);
+  assert.match(select, /option\.noTranslate/);
+});
