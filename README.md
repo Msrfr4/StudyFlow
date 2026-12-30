@@ -10,6 +10,19 @@ A deterministic planner, a calm focus room, and a built-in English ↔ Arabic
 translator. No account, no cloud, no API key: your subjects, tasks, plans and
 focus history live in a local database on your PC.
 
+> *"What you cannot create, you do not understand."* — Richard Feynman.
+> StudyFlow is built the same way: a planner you can read, a scheduler you
+> can audit, and data that never leaves your machine.
+
+**Explore:** [Plan](#plan-the-day-not-the-guilt) ·
+[Focus Room](#a-focus-room-that-starts-itself) ·
+[Translator](#a-translator-with-no-api-key) ·
+[Arabic interface](#english-or-arabic--the-whole-app) ·
+[Themes](#twelve-themes-one-identity) ·
+[Statistics](#statistics-that-tell-the-truth) ·
+[Install](#install) · [Under the hood](#under-the-hood) ·
+[Status](#status) · [License](#license)
+
 | ### 0 accounts | ### 53 languages | ### 12 themes |
 | --- | --- | --- |
 | Nothing to sign up for. Install it and study — the core works fully offline. | In the built-in translator. English ↔ Arabic works offline with bundled models; no API key, ever. | Full-palette themes that recolor the whole app, dark and light, applied instantly. |
