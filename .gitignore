@@ -33,3 +33,6 @@ tsconfig.tsbuildinfo
 
 # Downloaded at build time by scripts/fetch-ytdlp.mjs (pinned + hash-verified)
 src-tauri/binaries/
+
+# Generated at build time by scripts/generate-fonts.mjs
+public/fonts/
