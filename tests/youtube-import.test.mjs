@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { youtubeVideoId, canonicalYoutubeWatchUrl, parseYtdlpProgress, safeAudioFileName } from "../src/engine/youtube-import.js";
+import { youtubeVideoId, canonicalYoutubeWatchUrl, decodeBase64Bytes, parseYtdlpProgress, safeAudioFileName } from "../src/engine/youtube-import.js";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
@@ -80,12 +80,29 @@ test("rust sidecar resolution and process hardening", () => {
     "Stdio::null()",
     "sync_channel",
     "next_bounded_line",
-    "MAX_TEMP_BYTES",
     "create_temp_dir",
     "try_wait",
     // Duration-first metadata print (titles may contain tabs).
-    "before_dl:SFYT\\t%(duration)s\\t%(title)s",
+    "before_dl:SFYT\\t%(duration)s\\t%(is_live)s\\t%(title)s",
   ]) {
     assert.ok(rust.includes(needle), `youtube_import.rs missing ${needle}`);
   }
+});
+
+test("youtube import has no audio size cap and picks best audio", () => {
+  const rust = read("src-tauri/src/youtube_import.rs");
+  assert.ok(rust.includes('"-f", "ba"'), "best-audio selector");
+  assert.ok(!rust.includes('"--max-filesize"'), "no yt-dlp size cap");
+  assert.ok(!rust.includes('"--match-filter"'), "no silent-skip filter");
+  assert.ok(!rust.includes("MAX_BYTES"), "no Rust byte cap");
+  assert.ok(!rust.includes("MAX_TEMP_BYTES"), "no temp-dir size cap");
+  assert.ok(rust.includes("no_audio_error"), "specific no-audio errors");
+  assert.ok(rust.includes("live stream"), "live streams named specifically");
+});
+
+test("base64 audio decodes in chunks at any size", () => {
+  const original = Uint8Array.from({ length: 100_003 }, (_, i) => i % 251);
+  const base64 = Buffer.from(original).toString("base64");
+  assert.deepEqual(decodeBase64Bytes(base64, 1024), original);
+  assert.deepEqual(decodeBase64Bytes(""), new Uint8Array());
 });

@@ -47,3 +47,25 @@ export function safeAudioFileName(title, extension = "m4a") {
   const clean = String(title ?? "").replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
   return `${clean || "Untitled track"}.${format.extension}`;
 }
+
+/**
+ * Decode base64 in chunks. Audio has no size cap, so avoid building the
+ * byte array with a per-character callback over one huge binary string;
+ * each chunk is decoded and copied into the final Uint8Array.
+ */
+export function decodeBase64Bytes(base64, chunkChars = 0x8000) {
+  const text = String(base64 ?? "");
+  const cleanLength = text.replace(/=+$/, "").length;
+  const byteLength = Math.floor((cleanLength * 3) / 4);
+  const bytes = new Uint8Array(byteLength);
+  const step = Math.max(4, Math.floor(chunkChars / 4) * 4);
+  let offset = 0;
+  for (let i = 0; i < text.length; i += step) {
+    const binary = atob(text.slice(i, i + step));
+    for (let j = 0; j < binary.length; j += 1) {
+      bytes[offset] = binary.charCodeAt(j);
+      offset += 1;
+    }
+  }
+  return offset === bytes.length ? bytes : bytes.slice(0, offset);
+}

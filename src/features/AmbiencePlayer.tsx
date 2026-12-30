@@ -22,7 +22,7 @@ import {
   ambienceSectionOrder, buildMediaNotificationPayload,
   decideMediaNotificationAction,
 } from "../engine/media-notification.js";
-import { audioFormat, canonicalYoutubeWatchUrl, safeAudioFileName } from "../engine/youtube-import.js";
+import { audioFormat, canonicalYoutubeWatchUrl, decodeBase64Bytes, safeAudioFileName } from "../engine/youtube-import.js";
 import {
   listenMediaNotificationActions, syncMediaNotification, syncWebMediaSession,
   takePendingMediaNotificationActions,
@@ -1085,7 +1085,7 @@ export function MyMusicSettings() {
       const { listen } = await import("@tauri-apps/api/event");
       unlisten = await listen<number>("youtube-import-progress", (event) => setYtProgress(event.payload));
       const result = await invoke<{ title: string; base64: string; extension: string; mime_type: string }>("import_youtube_audio", { url: watch });
-      const bytes = Uint8Array.from(atob(result.base64), (c) => c.charCodeAt(0));
+      const bytes = decodeBase64Bytes(result.base64);
       const format = audioFormat(result.extension) ?? { extension: "m4a", mimeType: result.mime_type || "audio/mp4" };
       const name = chosenName.trim() || result.title;
       const file = new File([bytes], safeAudioFileName(name, format.extension), { type: format.mimeType });
@@ -1180,7 +1180,7 @@ export function MyMusicSettings() {
             }}
           />
         </label>
-        <span>Up to 60 MB per file · {AUDIO_EXTENSIONS.join(", ")}</span>
+        <span>No per-file size limit · {AUDIO_EXTENSIONS.join(", ")}</span>
       </div>
 
       <div className="music-upload-row yt-import-row">

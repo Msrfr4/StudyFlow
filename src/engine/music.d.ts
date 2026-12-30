@@ -8,7 +8,6 @@ export interface AudioFileLike {
 
 export type AudioFileValidation = { ok: true } | { ok: false; error: string };
 
-export const MAX_TRACK_BYTES: number;
 export const AUDIO_EXTENSIONS: readonly string[];
 export const LOOP_MODES: readonly LoopMode[];
 export const DEFAULT_LOOP_MODE: LoopMode;

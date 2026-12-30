@@ -2,7 +2,7 @@
 // Storage lives in src/lib/music-store.ts (IndexedDB); everything here is
 // side-effect free so it can be unit-tested in Node.
 
-export const MAX_TRACK_BYTES = 60 * 1024 * 1024; // 60 MB per file
+// No per-file size cap: tracks are limited only by device storage.
 
 export const AUDIO_EXTENSIONS = ["mp3", "m4a", "wav", "ogg", "flac", "aac", "webm", "opus"];
 
@@ -56,12 +56,6 @@ export function validateAudioFile(file) {
   const size = Number(file.size);
   if (!Number.isFinite(size) || size <= 0) {
     return { ok: false, error: `“${name}” is empty, so it was not added.` };
-  }
-  if (size > MAX_TRACK_BYTES) {
-    return {
-      ok: false,
-      error: `“${name}” is ${formatBytes(size)}, over the ${formatBytes(MAX_TRACK_BYTES)} per-file limit, so it was not added.`,
-    };
   }
   const type = String(file.type || "").toLowerCase();
   const extension = fileExtension(name);
