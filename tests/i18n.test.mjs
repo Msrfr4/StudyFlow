@@ -67,3 +67,12 @@ test("user-content render paths are marked data-no-translate", () => {
   assert.match(ambience, /data-no-translate dir="auto">\{track\.title\}/);
   assert.match(select, /option\.noTranslate/);
 });
+
+test("statistics insights translate as whole Arabic templates", () => {
+  assert.equal(translateText("Robotics took 54% of your focus this week"), "Robotics: 54% من تركيزك هذا الأسبوع");
+  assert.equal(translateText("356 minutes across 15 sessions in the last 7 days."), "356 دقيقة في 15 جلسة خلال آخر 7 أيام.");
+  assert.equal(translateText("Unassigned"), "بدون مادة");
+  assert.equal(translateText("this week"), "هذا الأسبوع");
+  assert.equal(translateText("all time"), "كل الوقت");
+  assert.equal(translateText("vs 0"), "مقابل 0");
+});
