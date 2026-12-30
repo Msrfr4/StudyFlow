@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Full Arabic interface option in Settings → Language (English remains the default): every page, dialog, toast and mini window switches to Arabic right-to-left instantly, with Arabic dates; the choice persists and travels in backups.
+- The app tour now runs on first open on desktop and phone alike (once per tour version), replayable any time from Settings → App tour.
+
 ## 1.6.1 — 2026-12-30
 
 - My music: removed the 60 MB per-file limit entirely. YouTube import now downloads the best available audio track at full quality with no size cap (long mixes over 60 MB import correctly instead of silently producing no file), and uploaded audio files are likewise uncapped — device storage is the only limit. The 3-hour duration limit for YouTube imports remains.

@@ -1,3 +1,4 @@
+import { languageLocale, storedLanguage } from "../engine/i18n.js";
 import { useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
@@ -33,12 +34,12 @@ const FOCUSABLE_SELECTOR = [
 function formatKey(dateKey: string): string {
   const parts = parseDateKey(dateKey);
   if (!parts) return "";
-  return new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" })
+  return new Intl.DateTimeFormat(languageLocale(storedLanguage()), { weekday: "short", month: "short", day: "numeric", year: "numeric" })
     .format(new Date(parts.year, parts.month - 1, parts.day));
 }
 
 function monthLabelFor(year: number, month: number): string {
-  return new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" })
+  return new Intl.DateTimeFormat(languageLocale(storedLanguage()), { month: "long", year: "numeric" })
     .format(new Date(year, month - 1, 1));
 }
 

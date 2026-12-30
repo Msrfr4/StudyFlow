@@ -17,7 +17,7 @@
  *  Bump the version whenever the tour changes enough that everyone
  *  should see it once more (v3 = spotlight per-page tour; v2 was the
  *  bottom-sheet slideshow). */
-export const TOUR_STORAGE_KEY = "studyflow-app-tour-seen-v3";
+export const TOUR_STORAGE_KEY = "studyflow-app-tour-seen-v4";
 
 /** Value written by markTourSeen. Any other non-empty value except
  *  "0"/"false" also counts as seen, so future writers stay compatible. */
@@ -133,9 +133,9 @@ export function hasSeenTour(storage) {
 }
 
 /**
- * Whether the tour should auto-show on this launch: Android/phone
- * only, and only until this tour version has been seen (finished or
- * skipped). Desktop never auto-shows.
+ * Whether the tour should auto-show on this launch: on first open,
+ * on every platform (desktop and phone), until this tour version has
+ * been seen (finished or skipped).
  *
  * Primary form: shouldShowTour(storage, platformInput) where
  * platformInput is anything isAndroidLike accepts. Both arguments are
@@ -159,7 +159,7 @@ export function shouldShowTour(storage, platformInput) {
     platform = storage;
     store = undefined;
   }
-  if (!isAndroidLike(platform) && !isPhoneLike(platform)) return false;
+  void platform; // first open everywhere, desktop included
   return !hasSeenTour(store);
 }
 

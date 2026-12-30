@@ -50,6 +50,7 @@ export interface Settings {
   availability_start: string; availability_end: string;
   display_name: string;
   profile_avatar: string;
+  language: string;
 }
 export interface ScheduleProposal {
   id: string; title: string; block_type: "study" | "break";

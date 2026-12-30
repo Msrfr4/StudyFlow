@@ -60,6 +60,7 @@ export const SETTINGS_DEFAULTS = {
   onboarding_complete: "false",
   display_name: "",
   profile_avatar: "",
+  language: "en",
 };
 const NUMERIC_SETTINGS = ["daily_goal_minutes", "preferred_session_minutes", "short_break_minutes", "long_break_minutes"];
 
@@ -69,6 +70,7 @@ function sanitizeSettingValue(key, value) {
   const text = typeof value === "string" ? value : value == null ? "" : String(value);
   if (key === "onboarding_complete") return text === "true" || text === "false" ? text : fallback;
   if (key === "theme") return ["deep-tide","vampire","fjord","paper","glacier","charcoal","ink","sage","espresso","obsidian","carbon","storm","dark","light"].includes(text) ? text : fallback;
+  if (key === "language") return text === "ar" ? "ar" : "en";
   if (key === "display_name") return text.replace(/\s+/g, " ").trim().slice(0, 60);
   // Avatar rides in backups only as the small resized data URL the app
   // itself writes (see engine/profile-avatar.js); anything else is dropped.

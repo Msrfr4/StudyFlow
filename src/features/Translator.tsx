@@ -706,7 +706,7 @@ export function TranslatorPage() {
       </section>
 
       {dictionary && (
-        <section className="panel translator-dictionary" aria-label="Dictionary">
+        <section className="panel translator-dictionary" aria-label="Dictionary" data-no-translate>
           <div className="translator-section-head">
             <BookOpen size={16} />
             <strong>{dictionary.word}</strong>

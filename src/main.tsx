@@ -5,6 +5,8 @@ import { MiniTimerWindow, MiniTranslatorWindow } from "./features/MiniWindows";
 import "./styles/app.css";
 import "./styles/mobile.css";
 import "./styles/app-tour.css";
+import "./styles/rtl.css";
+import { applyLanguage, storedLanguage, LANGUAGE_STORAGE_KEY } from "./engine/i18n.js";
 import { STUDYFLOW_LOGO } from "./assets/logo";
 import { normalizeTheme } from "./engine/themes.js";
 
@@ -24,7 +26,9 @@ try { const savedTheme = localStorage.getItem("studyflow-theme"); if (savedTheme
 // theme change; storage events fire in the *other* windows (the native
 // mini timer/translator), so they re-theme immediately instead of
 // keeping the theme from when they were opened.
+applyLanguage(storedLanguage());
 window.addEventListener("storage", (event) => {
+  if (event.key === LANGUAGE_STORAGE_KEY) applyLanguage(event.newValue);
   if (event.key === "studyflow-theme" && event.newValue) {
     document.documentElement.dataset.theme = normalizeTheme(event.newValue);
   }

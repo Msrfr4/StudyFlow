@@ -1,0 +1,48 @@
+/* Arabic RTL: flex/grid layouts mirror automatically with dir=rtl;
+   these rules fix the physical left/right declarations in app.css. */
+html[dir="rtl"] body { font-family: "Segoe UI", Tahoma, Arial, sans-serif; }
+html[dir="rtl"] .sidebar { border-right: 0; border-left: 1px solid var(--border); }
+html[dir="rtl"] .nav-item,
+html[dir="rtl"] .theme-choice button,
+html[dir="rtl"] .soundscape-choice,
+html[dir="rtl"] .amb-card,
+html[dir="rtl"] .amb-track-main,
+html[dir="rtl"] .date-field-trigger,
+html[dir="rtl"] .select-field-trigger,
+html[dir="rtl"] .select-field-option,
+html[dir="rtl"] .brain-dump-toggle,
+html[dir="rtl"] .energy-level-option,
+html[dir="rtl"] .focus-auto-restart,
+html[dir="rtl"] .theme-swatch { text-align: right; }
+html[dir="rtl"] .task-estimate,
+html[dir="rtl"] .timeline-time { text-align: left; }
+html[dir="rtl"] .banner-art { margin-right: 0; margin-left: 30px; }
+html[dir="rtl"] .timeline-card { border-left: 1px solid var(--border); border-right: 2px solid var(--mint); }
+html[dir="rtl"] .timeline-card.break { border-right-color: var(--amber); }
+html[dir="rtl"] .resume-point-content > p { border-left: 0; border-right: 2px solid var(--mint); border-radius: 8px 0 0 8px; }
+html[dir="rtl"] .plan-toast-region { right: auto; left: 24px; }
+html[dir="rtl"] .mini-widget-close { right: auto; left: 6px; }
+html[dir="rtl"] .mini-window-timer .mini-widget-close { right: auto; left: 16px; }
+html[dir="rtl"] .mini-resize-handle { right: auto; left: 4px; cursor: nesw-resize; transform: scaleX(-1); }
+html[dir="rtl"] .sidebar-toggle { margin-right: 0; margin-left: 12px; }
+html[dir="rtl"] .focus-duration-picker > span { margin-right: 0; margin-left: 4px; }
+html[dir="rtl"] .focus-duration-picker button small { margin-left: 0; margin-right: 3px; }
+html[dir="rtl"] .amb-now-controls,
+html[dir="rtl"] .heatmap-today-key,
+html[dir="rtl"] .brain-dump-inbox-row > div { margin-left: 0; margin-right: auto; }
+html[dir="rtl"] .setup-steps { padding-left: 0; padding-right: 17px; }
+html[dir="rtl"] .rhythm-included-list { padding-right: 0; padding-left: 4px; }
+html[dir="rtl"] .select-field-center .select-field-value { padding-left: 0; padding-right: 15px; }
+html[dir="rtl"] .theme-swatch > svg { right: auto; left: 10px; }
+html[dir="rtl"] .eyebrow,
+html[dir="rtl"] .nav-label,
+html[dir="rtl"] .banner-kicker,
+html[dir="rtl"] .timer-state,
+html[dir="rtl"] .timer-center > span:last-child { letter-spacing: 0; }
+html[dir="rtl"] input[type="time"],
+html[dir="rtl"] input[type="number"],
+html[dir="rtl"] .timer-center strong,
+html[dir="rtl"] .date-chip { direction: ltr; unicode-bidi: embed; }
+@media (max-width: 1050px) {
+  html[dir="rtl"] .banner-art { margin-left: -12px; transform-origin: left center; }
+}
