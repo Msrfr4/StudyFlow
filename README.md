@@ -1,172 +1,196 @@
-**English** · [العربية](README.ar.md)
-
 <p align="center">
-  <img src="docs/assets/hero.png" alt="StudyFlow — calm focus, smart planning. Offline-first study companion for Windows, in English and Arabic" width="100%" />
+  <a href="README.md"><strong>English</strong></a> · <a href="README.ar.md">العربية</a>
 </p>
 
-**A study app that decides the next step for you — then gets out of the way.**
-
-A deterministic planner, a calm focus room, and a built-in English ↔ Arabic
-translator. No account, no cloud, no API key: your subjects, tasks, plans and
-focus history live in a local database on your PC.
-
-> *"What you cannot create, you do not understand."* — Richard Feynman.
-> StudyFlow is built the same way: a planner you can read, a scheduler you
-> can audit, and data that never leaves your machine.
-
-**Explore:** [Plan](#plan-the-day-not-the-guilt) ·
-[Focus Room](#a-focus-room-that-starts-itself) ·
-[Translator](#a-translator-with-no-api-key) ·
-[Arabic interface](#english-or-arabic--the-whole-app) ·
-[Themes](#twelve-themes-one-identity) ·
-[Statistics](#statistics-that-tell-the-truth) ·
-[Install](#install) · [Under the hood](#under-the-hood) ·
-[Status](#status) · [License](#license)
-
-| ### 0 accounts | ### 53 languages | ### 12 themes |
-| --- | --- | --- |
-| Nothing to sign up for. Install it and study — the core works fully offline. | In the built-in translator. English ↔ Arabic works offline with bundled models; no API key, ever. | Full-palette themes that recolor the whole app, dark and light, applied instantly. |
+![StudyFlow — studying is hard enough, deciding what to do next shouldn't be](docs/assets/hero.png)
 
 <p align="center">
-  <a href="https://github.com/Msrfr4/StudyFlow/releases"><img src="https://img.shields.io/github/v/release/Msrfr4/StudyFlow?label=latest&labelColor=232326&color=2ea88a" alt="Latest release" /></a>
-  <a href="https://github.com/Msrfr4/StudyFlow/releases"><img src="https://img.shields.io/github/downloads/Msrfr4/StudyFlow/total?label=downloads&labelColor=232326&color=2ea88a" alt="Downloads" /></a>
-  <img src="https://img.shields.io/badge/Windows_10%2F11-x64-232326?labelColor=232326&color=3d4444&logo=windows11&logoColor=white" alt="Windows 10/11 x64" />
-  <a href="https://github.com/Msrfr4/StudyFlow/actions/workflows/windows-release.yml"><img src="https://github.com/Msrfr4/StudyFlow/actions/workflows/windows-release.yml/badge.svg" alt="Windows CI" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-232326?labelColor=232326&color=3d4444" alt="MIT license" /></a>
+  <strong>You sit down to study. StudyFlow has already decided what comes first.</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Msrfr4/StudyFlow/releases/latest"><img src="https://img.shields.io/badge/Download_for_Windows-2EA88A?style=for-the-badge&logo=windows11&logoColor=white" alt="Download for Windows" /></a>
+  Your subjects, tasks, exams and free hours go in once. Every day after that,
+  StudyFlow turns them into a realistic plan, puts the next task in front of
+  you, and gives you a calm room to actually do it in.
 </p>
 
-<p align="center"><sub>Free and open source. The installer is unsigned, so SmartScreen may warn on first run — see <a href="#install">Install</a>.</sub></p>
+<p align="center">
+  <a href="https://github.com/Msrfr4/StudyFlow/releases/latest"><img src="https://img.shields.io/badge/Download_for_Windows-1.7.1-2dd4bf?style=for-the-badge&logo=windows11&logoColor=black" alt="Download StudyFlow for Windows" /></a>
+</p>
 
-| **Never asks "what now?"**<br/>The planner ranks your tasks and exam topics, fits them into your free hours, and proposes a day you approve. Missed work is replanned without shaming. | **Focus without friction**<br/>Open the Focus Room and your next task is already selected — from today's plan, in order. Real-recording soundscapes, your own music, and a floating mini timer. | **Yours, on your device**<br/>No account, no sync, no tracking. Local SQLite storage, plain or password-encrypted backups you control, MIT licensed. |
-| --- | --- | --- |
+<p align="center">
+  <a href="https://github.com/Msrfr4/StudyFlow/releases/latest"><img src="https://img.shields.io/github/v/release/Msrfr4/StudyFlow?label=latest&color=232326&labelColor=232326" alt="Latest release" /></a>
+  <img src="https://img.shields.io/badge/Windows_10%2F11-x64-232326?labelColor=232326" alt="Windows 10/11 x64" />
+  <img src="https://img.shields.io/badge/English_%2B_%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9-full_RTL-232326?labelColor=232326" alt="English and Arabic interface" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-232326?labelColor=232326" alt="MIT license" /></a>
+</p>
 
-## What it does
+---
 
-### Plan the day, not the guilt
+## The part of studying nobody warns you about
 
-Subjects, tasks with subtasks, and exams with topic-by-topic preparation
-tracking. The deterministic scheduler proposes a daily and seven-day plan
-inside your availability windows — respecting busy blocks, breaks and a
-daily capacity cap — and waits for your approval. It never silently
-overwrites locked or manually placed blocks, and whatever cannot fit is
-reported, not dropped.
+The material is rarely the hardest part. It's the ten minutes before you
+start: *What do I study first? How long will this take? Am I behind? Where did
+I stop yesterday?* By the time you've answered, the motivation is gone.
 
-![StudyFlow dashboard](docs/assets/dashboard.jpg)
+StudyFlow exists to delete those ten minutes.
 
-### A focus room that starts itself
+| When you feel… | StudyFlow answers with… |
+| --- | --- |
+| "I don't know where to start" | One clear next step, chosen from your plan, your deadlines and your energy |
+| "My day fell apart" | A replan that moves what's left into the time you actually have — your fixed commitments stay put |
+| "I keep stopping mid-task" | A focus room that remembers where you stopped and picks the thread back up |
+| "Exams are coming and I'm guessing" | Topics, countdowns and preparation time per exam, scheduled backwards from the date |
+| "Am I even improving?" | Honest statistics that show your rhythm — your best hours, your consistent days, your real pace |
 
-25- and 60-minute presets, a custom duration, or open-ended Flowtime.
-Today's next task is auto-selected from your generated plan (or today's tasks
-in the order you created them); "See all tasks" opens the whole week.
-Pause/resume survives restarts, auto-restart counts down with a cancel, and
-floating mini windows keep the timer and translator on top while you work
-in other apps.
+## A day with StudyFlow
 
-**My Music comes first** in the ambience panel: your own audio files, or
-audio imported from a YouTube link by the bundled yt-dlp — paste the link,
-confirm the name, done. Below it, compact **real-recording soundscapes**
-(rain, ocean, forest, piano, fireplace and more; credits in
-[docs/SOUNDSCAPE_CREDITS.md](docs/SOUNDSCAPE_CREDITS.md)) that loop offline.
+**Morning — open it, know your day.** The dashboard greets you with today's
+focus so far, what's open, and suggestions matched to the energy you actually
+have. Low-energy day? It surfaces the quick wins and keeps the urgent work
+visible, instead of pretending you'll do everything.
 
-![StudyFlow Focus Room with My Music first and real-recording soundscapes](docs/assets/focus-room.jpg)
+![Dashboard in the Deep Tide theme](docs/assets/dashboard.jpg)
 
-### A translator with no API key
+**Planning — a schedule built from your real capacity.** Tell StudyFlow when
+you're free and how long you can honestly study. It ranks unfinished work by
+urgency and importance, places sessions around your lectures and locked
+events, and explains the result. Missed a day? One click replans the leftovers
+into the time that remains.
 
-Instant translation with language detection, text-to-speech, history,
-favorites, saved words and a dictionary card. English ↔ Arabic runs
-**fully offline** on bundled Mozilla Bergamot models; other languages
-translate online, or offline after a one-click language pack download.
-The same translator lives in the Focus Room and the floating mini window.
+![Study planner in the Storm theme](docs/assets/planner.jpg)
 
-![StudyFlow translator](docs/assets/translator.jpg)
+**Focus — sit down, press start.** The Focus Room already has your next task
+loaded, in plan order. Pick your rhythm — Pomodoro, deep work, or flowtime —
+set the atmosphere with real-recording soundscapes or your own music, and
+begin. Pause when life interrupts, leave a note on where you stopped, and let
+the next session start itself if you want it to.
 
-### English, or Arabic — the whole app
+![Focus room in the Vampire theme](docs/assets/focus-room.jpg)
 
-English by default. One switch in Settings → Language turns **every page,
-dialog, toast and mini window** Arabic right-to-left, set in bundled
-IBM Plex Sans Arabic — offline, no download. Your own subject and task
-names are never translated; they stay exactly as you wrote them.
-A guided tour introduces the app on first open and can be replayed anytime.
+**Evening — see the day add up.** Every session lands in your statistics: a
+12-week rhythm map, your strongest focus window, how this week compares to
+last. Data that helps you plan tomorrow, not data that judges today.
 
-![StudyFlow dashboard in Arabic, full right-to-left](docs/assets/arabic-dashboard.jpg)
+![Statistics in the Charcoal theme](docs/assets/statistics.jpg)
 
-### Twelve themes, one identity
+## Everything in one place
 
-Deep Tide, Vampire, Fjord, Paper, Glacier, Charcoal, Ink, Sage, Espresso,
-Obsidian, Carbon, Storm. Each theme recolors **everything** — background,
-surfaces, text, borders, accent, dashboard banner and mini windows —
-instantly, in Settings → Appearance. Your name and picture live behind the
-top-right avatar; the app greets you by name.
+### Know what to do next
+- **Subjects, tasks and subtasks** with priorities, estimates and due dates — color-coded your way, including a custom color picker
+- **Energy-aware suggestions** that match tasks to a high, medium or low day
+- **Rescue Mode** for off-track days: forget catching up on everything, find one useful step you can still take
+- **Brain Dump** to empty your head into a list and turn items into tasks later
 
-![StudyFlow settings with My Music above Appearance](docs/assets/settings.jpg)
+![My tasks in the Carbon theme](docs/assets/tasks.jpg)
 
-### Statistics that tell the truth
+### Start in seconds, stay longer
+- **Focus timer** with 25 / 60 / custom lengths that stay in sync with your settings, a prominent pause, and an optional auto-restart with a cancellable countdown
+- **Your next task, pre-loaded** — from today's generated plan first, then today's tasks in the order you created them; "See all tasks" when you want the whole week
+- **Real-recording soundscapes** — rain on glass, ocean, forest, fireplace, piano and more, bundled and ready offline
+- **Your music, your way** — add your own files or paste a YouTube link and StudyFlow downloads the audio into your library; loop-all by default, controls from the Windows media overlay
+- **Mini timer and mini translator** — small always-on-top windows you can resize and park anywhere while you work in other apps
+- **Resume points** — "where did you stop?" notes that greet you when you return to a task
 
-Daily and weekly totals, per-subject breakdowns, streaks that survive
-planned rest days, an activity heatmap, and plain-language insights —
-all computed from your recorded sessions, nothing estimated, nothing sent
-anywhere.
+### Exams without the panic
+- **Exams & deadlines** with countdowns, difficulty and importance ratings
+- **Topic-by-topic preparation** — break an exam into topics with estimates and watch coverage grow
+- **Calendar** that holds lectures, planned blocks and deadlines in one view
 
-![StudyFlow statistics in Arabic](docs/assets/statistics.jpg)
+### Study in your language
+- **Full Arabic interface** — switch in Settings and the whole app flips to RTL in IBM Plex Sans Arabic, while your own subject and task names stay exactly as you wrote them
+- **A translator that lives where you study** — English ↔ Arabic works fully offline, built into the app; 53 languages in total, with downloadable offline packs, history, favorites, saved words, dictionary entries and text-to-speech
 
-## Install
+![Translator in the Paper theme, translating offline](docs/assets/translator.jpg)
 
-1. Download `StudyFlow_1.7.1_x64-setup.exe` from the
-   [**latest release**](https://github.com/Msrfr4/StudyFlow/releases/latest).
-2. Run it. Windows 10/11 (x64) with Microsoft Edge WebView2 (preinstalled
-   on current Windows versions).
-3. SmartScreen may show "Windows protected your PC" because the installer
-   is **not Authenticode-signed** (no paid code-signing certificate). If you
-   downloaded it from this repository's Releases page, choose
-   **More info → Run anyway**. Only do this for builds you trust.
+![The full Arabic interface in the Ink theme](docs/assets/arabic.jpg)
 
-After that, StudyFlow updates itself: it checks GitHub Releases at most
-once a day on launch, asks before installing, and only installs
-signature-verified updates. You can also check manually in
-Settings → Updates.
+### Make it yours
+- **12 themes** that recolor the entire app — Deep Tide, Vampire, Fjord, Paper, Glacier, Charcoal, Ink, Sage, Espresso, Obsidian, Carbon, Storm. Every screenshot on this page is a different one
+- **Your name and picture**, greeted personally, stored on your device
+- **A guided tour** on first open that shows you around, replayable any time from Settings
 
-## Under the hood
+![Theme gallery in the Glacier theme](docs/assets/themes.jpg)
 
-- **Tauri 2 + React + TypeScript + Rust.** One codebase; Windows is the
-  primary, actively developed platform.
-- **SQLite, local-first.** Versioned migrations, parameterized queries,
-  transactional backup restore with table/column allowlists. There is no
-  sync layer — a backup file you move by hand is the only transfer path,
-  plain JSON or AES-256-GCM + Argon2id encrypted.
-- **Deterministic scheduler.** Pure, independently tested engine modules
-  (`src/engine/`) for planning, focus timing, replanning, insights and
-  translation — 368 automated tests, plus Rust backup regression tests
-  (restore round-trip, invalid-backup rollback, wrong-password/tamper).
-- **Bundled, not phoned home.** Bergamot translation models (~51 MB,
-  SHA-256 verified at build), IBM Plex Sans Arabic, real-recording
-  soundscapes and yt-dlp ship inside the installer (~82 MB total).
+### Your data stays yours
+Everything you enter lives in a local database on your PC, and the core app
+works with the internet unplugged. Backups are yours to keep — export a plain
+file or a password-encrypted one (AES-256-GCM), with automatic rotating
+backups as a safety net. When a new version is ready, StudyFlow offers the
+update on launch and installs it for you after you say yes.
 
-Build it yourself: Node 20+, stable Rust, Windows C++ Build Tools, then
-`npm install && npm run tauri:build`. Details in
-[docs/BUILD_WITH_GITHUB.md](docs/BUILD_WITH_GITHUB.md) and
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+## Download
 
-## Status
+1. Grab **`StudyFlow_1.7.1_x64-setup.exe`** from the
+   [latest release](https://github.com/Msrfr4/StudyFlow/releases/latest).
+2. Run it. Windows may show a SmartScreen prompt because the installer isn't
+   code-signed yet — choose **More info → Run anyway**. The source is right
+   here if you want to check what you're installing.
+3. Open StudyFlow, take the one-minute tour, add your subjects — and let it
+   plan your first day.
 
-Honest version: **Windows is the supported platform** and 1.7.1 is the
-current release. Android exists in the same codebase but development is
-**paused** — no APK ships with current releases, and older debug APKs are
-provided as-is. There is no sync and no account system, by design.
-The installer is unsigned (SmartScreen warning above); in-app updates are
-signature-verified. Privacy details — including when the translator uses
-the online MyMemory service — are in [SECURITY.md](SECURITY.md) and
-[docs/AUTO_UPDATE.md](docs/AUTO_UPDATE.md).
+**Requirements:** Windows 10 or 11, 64-bit. The installer is about 82 MB,
+most of it the offline English ↔ Arabic translator and the bundled
+soundscapes, so the app is complete the moment it installs.
 
-Contributions welcome: read [CONTRIBUTING.md](CONTRIBUTING.md) first.
-Data integrity first, offline core stays offline.
+> Android builds exist in this repo but development there is paused for now;
+> Windows is where StudyFlow lives and grows.
+
+## Questions students ask
+
+**Does it work offline?**
+Yes — planning, focus, statistics and English ↔ Arabic translation all work
+without a connection. Online translation is used when available because it
+gives better results for other languages, and it falls back silently.
+
+**What if I miss a day?**
+Nothing breaks and nothing shames you. Replan the missed work into the time
+that remains, or use Rescue Mode to find one small step for today.
+
+**Can I move my data to another PC?**
+Export a backup (encrypted if you like) and restore it on the other machine.
+Restoring replaces that workspace, so keep your backup file safe.
+
+**Is it really free?**
+Yes — MIT licensed, developed in the open. If StudyFlow helps your semester,
+a star helps other students find it.
+
+## Build from source
+
+StudyFlow is a [Tauri 2](https://tauri.app) app: React + TypeScript in front,
+Rust behind, SQLite underneath.
+
+```bash
+npm ci
+npm run tauri:dev     # run it
+npm test              # 368 tests
+npm run tauri:build   # build the Windows installer
+```
+
+The build fetches the offline translation models, the bundled audio engine
+and generates icons, soundscapes and fonts — everything the installer ships
+is reproducible from this repo.
+
+## Thanks to
+
+- [Mozilla Bergamot](https://github.com/mozilla/bergamot-translator) — the offline translation engine (MPL-2.0)
+- The soundscape recordists credited in [docs/SOUNDSCAPE_CREDITS.md](docs/SOUNDSCAPE_CREDITS.md)
+- [IBM Plex Sans Arabic](https://github.com/IBM/plex) — the Arabic interface typeface (OFL 1.1)
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) — powers audio import from links
+
+## Contributing
+
+Issues and pull requests are welcome — especially reports from real study
+days. If something in your workflow feels slow or unclear, that's exactly the
+kind of feedback that shapes the next release. See
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-StudyFlow is released under the [MIT License](LICENSE). Third-party
-components (Bergamot models, IBM Plex Sans Arabic, soundscapes, yt-dlp)
-retain their own licenses; see `docs/SOUNDSCAPE_CREDITS.md` and
-`docs/FONT_LICENSE.md`.
+[MIT](LICENSE) — use it, fork it, make it yours.
+
+---
+
+<p align="center">
+  <strong>Your next study session is already planned. Go start it.</strong>
+</p>
