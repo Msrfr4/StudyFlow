@@ -822,8 +822,8 @@ export function TranslatorPage() {
             {listEntries.map((entry) => (
               <li key={`${entry.id}-${entry.at}`}>
                 <button type="button" onClick={() => state.loadEntry(entry)}>
-                  <span className="translator-entry-source" dir={directionFor(entry.from, entry.source)}>{entry.source}</span>
-                  <span className="translator-entry-target" dir={directionFor(entry.to, entry.target)}>{entry.target}</span>
+                  <span className="translator-entry-source" data-no-translate dir={directionFor(entry.from, entry.source)}>{entry.source}</span>
+                  <span className="translator-entry-target" data-no-translate dir={directionFor(entry.to, entry.target)}>{entry.target}</span>
                   <small>{languageName(entry.from)} → {languageName(entry.to)}</small>
                 </button>
               </li>

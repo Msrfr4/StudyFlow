@@ -38,9 +38,9 @@ const PATTERNS = [
   [/^(\d+) of (\d+)$/, (a, b) => `${a} من ${b}`],
   [/^(\d+)% complete$/, (n) => `اكتمل ${n}%`],
   [/^Step (\d+) of (\d+)$/, (a, b) => `الخطوة ${a} من ${b}`],
-  [/^Close (.+)$/, (s) => `إغلاق ${translateText(s)}`],
-  [/^Delete (.+)$/, (s) => `حذف ${translateText(s)}`],
-  [/^Edit (.+)$/, (s) => `تعديل ${translateText(s)}`],
+  [/^Close (.+)$/, (s) => `إغلاق ${s}`],
+  [/^Delete (.+)$/, (s) => `حذف ${s}`],
+  [/^Edit (.+)$/, (s) => `تعديل ${s}`],
   [/^Good morning, (.+)$/, (s) => `صباح الخير، ${s}`],
   [/^Good afternoon, (.+)$/, (s) => `طاب يومك، ${s}`],
   [/^Good evening, (.+)$/, (s) => `مساء الخير، ${s}`],
@@ -87,10 +87,22 @@ export function translateText(text, dictionary = AR) {
   // Composite node (e.g. a date or a sentence built from fragments):
   // replace known phrases longest-first, then month/weekday names.
   let result = core.split("StudyFlow").join("\uE000");
+  // Quoted segments are user content (e.g. Delete the step “Project
+  // Management”?) — never translate inside the quotes.
+  const quoted = [];
+  result = result.replace(/“[^”]*”/g, (match) => {
+    quoted.push(match);
+    return `\uE001${quoted.length - 1}\uE002`;
+  });
   let changed = false;
   for (const key of sortedPhraseKeys()) {
-    if (result.includes(key) && dictionary[key] && dictionary[key] !== key) {
-      result = result.split(key).join(dictionary[key]);
+    if (!dictionary[key] || dictionary[key] === key) continue;
+    // Whole-phrase only: never substitute inside a larger word
+    // ("Manage" must not rewrite "Management").
+    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, "g");
+    if (re.test(result)) {
+      result = result.replace(re, dictionary[key]);
       changed = true;
     }
   }
@@ -100,6 +112,7 @@ export function translateText(text, dictionary = AR) {
   }
   result = result.replace(/\bAM\b/g, "ص").replace(/\bPM\b/g, "م");
   if (result !== core) changed = true;
+  result = result.replace(/\uE001(\d+)\uE002/g, (_, i) => quoted[Number(i)] ?? _);
   result = result.split("\uE000").join("StudyFlow");
   return changed ? leading + result + trailing : text;
 }
@@ -129,6 +142,10 @@ function translateNode(node) {
   }
   if (node.nodeType !== 1 || skipped(node)) return;
   let saved = originalAttrs.get(node);
+  if (node.hasAttribute?.("data-no-translate-attrs")) {
+    for (const child of node.childNodes) translateNode(child);
+    return;
+  }
   for (const attr of ATTRS) {
     const value = node.getAttribute?.(attr);
     if (value == null) continue;

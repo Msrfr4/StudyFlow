@@ -913,7 +913,7 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
                 <button
                   type="button"
                   className={`amb-track-art ${trackArtClass(track.title)}`}
-                  aria-label={actionLabel}
+                  aria-label={actionLabel} data-no-translate-attrs
                   aria-pressed={isPlaying}
                   onClick={() => void playTrack(track)}
                 >
@@ -924,8 +924,8 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
                       : isPlaying ? <Pause size={13} fill="currentColor" /> : <Play size={13} fill="currentColor" />}
                   </span>
                 </button>
-                <button type="button" className="amb-track-main" aria-label={actionLabel} onClick={() => void playTrack(track)}>
-                  <strong>{track.title}</strong>
+                <button type="button" className="amb-track-main" aria-label={actionLabel} data-no-translate-attrs onClick={() => void playTrack(track)}>
+                  <strong data-no-translate dir="auto">{track.title}</strong>
                   <small>{isLoading ? "Loading…" : isPlaying ? "Now playing" : `${formatTrackTime(track.duration)} · ${formatBytes(track.size)}`}</small>
                 </button>
                 {isPlaying ? <Equalizer /> : <span className="amb-track-time">{formatTrackTime(track.duration)}</span>}
@@ -964,7 +964,7 @@ export function FocusAmbience({ onPlayingChange }: { onPlayingChange?: (playing:
             <NowIcon size={19} />
           </span>
           <div className="amb-now-meta">
-            <strong>{nowPlayingMusic ? currentTrack.title : selectedOption.label}</strong>
+            <strong data-no-translate={nowPlayingMusic || undefined} dir={nowPlayingMusic ? "auto" : undefined}>{nowPlayingMusic ? currentTrack.title : selectedOption.label}</strong>
             <small>{nowPlayingMusic ? "My music" : selectedOption.subtitle}</small>
           </div>
           <div className="amb-now-controls">
@@ -1242,7 +1242,7 @@ export function MyMusicSettings() {
                   ? <CheckCircle2 size={14} />
                   : <CircleAlert size={14} />}
               <span>
-                <strong>{item.name}</strong>
+                <strong data-no-translate dir="auto">{item.name}</strong>
                 {item.state === "uploading" && <small>Adding…</small>}
                 {item.state === "done" && <small>Added to your library</small>}
                 {item.message && <small>{item.message}</small>}
@@ -1279,7 +1279,7 @@ export function MyMusicSettings() {
                 <Music size={17} />
               </span>
               <div className="music-track-meta">
-                <strong>{track.title}</strong>
+                <strong data-no-translate dir="auto">{track.title}</strong>
                 <small>
                   {formatTrackTime(track.duration)} · {formatBytes(track.size)} · Added{" "}
                   {new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" }).format(new Date(track.addedAt))}
@@ -1288,7 +1288,7 @@ export function MyMusicSettings() {
               <button
                 type="button"
                 className="music-delete-button"
-                aria-label={`Delete ${track.title}`}
+                aria-label={`Delete ${track.title}`} data-no-translate-attrs
                 title="Delete from this device"
                 onClick={() => void handleDelete(track)}
               >
