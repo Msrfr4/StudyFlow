@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
-import { GripHorizontal, X } from "lucide-react";
+import { GripHorizontal, Pause, Play, X } from "lucide-react";
 import { FocusTranslator } from "./Translator";
-import { deriveMiniTimerState, parseMiniSize, resizeMiniSize, clampMiniSize, miniSizeStorageKey, miniPosStorageKey, MINI_SIZE_PRESETS } from "../engine/mini-widgets.js";
+import { deriveMiniTimerState, miniTimerToggleAction, parseMiniSize, resizeMiniSize, clampMiniSize, miniSizeStorageKey, miniPosStorageKey, MINI_SIZE_PRESETS } from "../engine/mini-widgets.js";
 import type { MiniKind, MiniSize } from "../engine/mini-widgets.js";
 
 // Native always-on-top mini windows (desktop). Each is its own Tauri window
@@ -191,6 +191,27 @@ export function MiniTimerWindow() {
   const label = state.running ? "IN THE ZONE" : state.complete ? "COMPLETE" : state.elapsed > 0 ? "PAUSED" : "READY";
   const modeLabel = isFlowtime ? "FLOWTIME" : state.mode === "deep" ? "DEEP WORK"
     : state.mode === "short" ? "SHORT BREAK" : state.mode === "long" ? "LONG BREAK" : "FOCUS";
+  const toggleAction = miniTimerToggleAction(state);
+  const toggleLabel = toggleAction === "pause" ? "Pause timer" : toggleAction === "resume" ? "Resume timer" : "Start timer";
+  const [toggling, setToggling] = useState(false);
+  async function togglePause() {
+    if (toggleAction === "none" || toggling) return;
+    setToggling(true);
+    const before = snapshot;
+    // Optimistic flip so the button answers instantly even while the
+    // main window is minimized; its next snapshot push confirms it.
+    const at = Date.now();
+    const derived = deriveMiniTimerState(before, at);
+    setSnapshot({ ...derived, running: toggleAction !== "pause",
+      endsAt: toggleAction !== "pause" && derived.mode !== "flowtime" ? at + derived.remaining * 1000 : null,
+      sentAt: at });
+    setNowMs(at);
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      await invoke("toggle_mini_timer_pause");
+    } catch { setSnapshot(before); }
+    finally { setToggling(false); }
+  }
   return <div className="mini-window mini-window-timer" onPointerDown={startWindowDrag}>
     <button type="button" className="mini-widget-close" aria-label="Close mini timer" onClick={() => void closeMini("mini-timer")}><X size={13}/></button>
     <MiniSizePresets kind="timer" size={size} onPick={next => void applySize(next)}/>
@@ -207,6 +228,11 @@ export function MiniTimerWindow() {
         <span>{modeLabel}</span>
       </div>
     </div>
+    <button type="button" className="mini-timer-toggle" aria-label={toggleLabel} title={toggleLabel}
+      aria-pressed={state.running} disabled={toggleAction === "none" || toggling}
+      onClick={() => void togglePause()} onPointerDown={e => e.stopPropagation()}>
+      {state.running ? <Pause size={16}/> : <Play size={16}/>}
+    </button>
   </div>;
 }
 

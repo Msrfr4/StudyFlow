@@ -2,6 +2,8 @@ export declare function clampWidgetPos(x: number, y: number, width: number, heig
 export declare function toggleMiniWidgets(timerOpen: boolean, translatorOpen: boolean): { timerOpen: boolean; translatorOpen: boolean };
 export declare function parseWidgetPos(raw: string | null, fallback: { x: number; y: number }, viewport?: { width: number; height: number; widgetWidth?: number; widgetHeight?: number }): { x: number; y: number };
 export interface MiniTimerSnapshot { remaining: number; elapsed: number; target: number; mode: string; running: boolean; complete: boolean; endsAt?: number | null; sentAt?: number; version?: number }
+export type MiniTimerToggleAction = "pause" | "resume" | "start" | "none";
+export declare function miniTimerToggleAction(state: Partial<MiniTimerSnapshot> | null | undefined): MiniTimerToggleAction;
 export declare function deriveMiniTimerState<T extends MiniTimerSnapshot>(state: T, nowMs: number): T;
 export type MiniKind = "timer" | "translator";
 export interface MiniSize { width: number; height: number }

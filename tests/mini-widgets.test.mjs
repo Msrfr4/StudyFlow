@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clampWidgetPos, toggleMiniWidgets, parseWidgetPos, deriveMiniTimerState } from "../src/engine/mini-widgets.js";
+import { clampWidgetPos, toggleMiniWidgets, parseWidgetPos, deriveMiniTimerState, miniTimerToggleAction } from "../src/engine/mini-widgets.js";
 
 test("clamp keeps widget inside viewport", () => {
   assert.deepEqual(clampWidgetPos(-50, -50, 180, 180, 390, 844), { x: 8, y: 8 });
@@ -73,4 +73,14 @@ test("corner drag resizes, timer follows dominant axis", () => {
       assert.deepEqual(clampMiniSize(kind, preset.width, preset.height), { width: preset.width, height: preset.height });
     }
   }
+});
+
+test("mini timer pause/play button action by state", () => {
+  assert.equal(miniTimerToggleAction({ running: true, elapsed: 60, complete: false }), "pause");
+  assert.equal(miniTimerToggleAction({ running: false, elapsed: 60, complete: false }), "resume");
+  assert.equal(miniTimerToggleAction({ running: false, elapsed: 0, complete: false }), "start");
+  // A completed session is never restarted from the mini pop-up.
+  assert.equal(miniTimerToggleAction({ running: false, elapsed: 1500, complete: true }), "none");
+  assert.equal(miniTimerToggleAction(null), "none");
+  assert.equal(miniTimerToggleAction(undefined), "none");
 });

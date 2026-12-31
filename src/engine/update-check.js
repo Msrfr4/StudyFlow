@@ -13,7 +13,7 @@
  * src-tauri/Cargo.toml, and src-tauri/tauri.conf.json — a Node test
  * asserts this matches package.json so a version bump cannot drift.
  */
-export const CURRENT_APP_VERSION = "1.7.1";
+export const CURRENT_APP_VERSION = "1.7.2";
 
 export const STUDYFLOW_RELEASES_URL =
   "https://github.com/Msrfr4/StudyFlow/releases";

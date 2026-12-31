@@ -25,7 +25,7 @@ import {
   Activity, AlarmClock, ArrowRight, ArrowUpRight, BookOpen, CalendarDays, Maximize2, Minimize2,
   Check, CheckCircle2, ChevronDown, Circle, Clock3,
   GraduationCap, GripHorizontal, Languages, LayoutDashboard, Leaf, LifeBuoy, ListChecks, MessageSquare, Moon, MoreHorizontal, Pencil, PictureInPicture2, Plus, Settings2,
-  Sparkles, Sun, Target, Flag, Trash2, TrendingUp, TrendingDown, ArrowUp, ArrowDown, Minus, Flame, Trophy, X, Zap, UserRound, PanelLeft,
+  Pause, Play, Sparkles, Sun, Target, Flag, Trash2, TrendingUp, TrendingDown, ArrowUp, ArrowDown, Minus, Flame, Trophy, X, Zap, UserRound, PanelLeft,
 } from "lucide-react";
 import {
   applyGeneratedBlocks, convertBrainDumpItemToTask, createDemoData, deleteSubject, deleteTask, getAnalytics, getStudyRhythmData,
@@ -49,7 +49,7 @@ import type { MissedWorkReplan } from "./engine/replan.js";
 import { calculateStudyRhythm } from "./engine/streaks.js";
 import type { StudyRhythmResult } from "./engine/streaks.js";
 import { playTimerAlert } from "./engine/timer-alert.js";
-import { clampWidgetPos, parseWidgetPos, toggleMiniWidgets, parseMiniSize, resizeMiniSize, miniSizeStorageKey, MINI_SIZE_PRESETS } from "./engine/mini-widgets.js";
+import { clampWidgetPos, parseWidgetPos, toggleMiniWidgets, miniTimerToggleAction, parseMiniSize, resizeMiniSize, miniSizeStorageKey, MINI_SIZE_PRESETS } from "./engine/mini-widgets.js";
 import { bestDay, buildHeatmap, buildInsights, examCountdowns, longestStreak, subjectBalance, weeklyComparison } from "./engine/insights.js";
 import { daysUntil, formatDate, formatDuration, formatTime, localDateKey, formatClock } from "./lib/format";
 import type { BrainDumpItem, Exam, ExamTopic, FocusSession, Lecture, PlannedBlock, ScheduleProposal, Settings, Subject, Subtask, Task } from "./lib/types";
@@ -567,6 +567,31 @@ export default function App() {
       });
       if(cancelled){unlisten?.();return;}
       for(const action of await takePendingFocusNotificationActions())handle(action);
+    })();
+    return()=>{cancelled=true;unlisten?.();};
+  },[]);
+  // Pause/play tapped in the circular mini timer: Rust forwards the tap
+  // instant here; the main window remains the single owner of the
+  // session, so pause/resume/start reuse the exact in-app handlers
+  // (timestamp recovery, Rescue/Discard semantics unchanged).
+  useEffect(()=>{
+    let cancelled=false;let unlisten:(()=>void)|undefined;
+    void (async()=>{
+      try{
+        const {listen}=await import("@tauri-apps/api/event");
+        const un=await listen<number>("mini-timer-toggle-pause",event=>{
+          if(finishInFlightRef.current)return;
+          const at=typeof event.payload==="number"&&Number.isFinite(event.payload)&&event.payload>0?event.payload:Date.now();
+          const current=focusRef.current;
+          const action=miniTimerToggleAction({running:current.running,elapsed:focusElapsedRef.current,complete:current.mode!=="flowtime"&&focusElapsedRef.current>=current.targetSeconds&&focusElapsedRef.current>0});
+          const handlers=focusNotificationHandlersRef.current;
+          if(action==="pause")handlers.pauseFocus(at);
+          else if(action==="resume")handlers.resumeFocus(at);
+          else if(action==="start")handlers.resumeFocus(at);
+        });
+        if(cancelled){un();return;}
+        unlisten=un;
+      }catch{/* Browser preview: no native mini window. */}
     })();
     return()=>{cancelled=true;unlisten?.();};
   },[]);
@@ -1116,6 +1141,7 @@ function FocusPage({blocks,displayName,focus,remaining,tasks,sessions,todaySecon
    <button type="button" className="mini-widget-close" aria-label="Close mini timer" onClick={()=>setMiniTimerOpen(false)} onPointerDown={event=>event.stopPropagation()}><X size={13}/></button>
    <span className="mini-timer-presets">{miniSizePresets("timer",miniTimerSize)}</span>{miniResizeHandle("timer")}
    <div className="timer-stage mini-timer-stage"><div className="timer-aura"/><div className="timer-halo halo-one"/><svg className="timer-svg" viewBox="0 0 300 300"><circle cx="150" cy="150" r="132" className="timer-track"/><circle cx="150" cy="150" r="132" className="timer-progress" style={{strokeDasharray:829,strokeDashoffset:829*(1-pct/100)}}/></svg><div className="timer-center mini-timer-center"><span className="timer-state">{focus.running?"IN THE ZONE":sessionComplete?"COMPLETE":focus.elapsedSeconds>0?"PAUSED":"READY"}</span><strong>{formatClock(remaining)}</strong><span>{isFlowtime?"FLOWTIME":focus.mode==="pomodoro"?"FOCUS":focus.mode==="deep"?"DEEP WORK":focus.mode==="short"?"SHORT BREAK":"LONG BREAK"}</span></div></div>
+   <button type="button" className="mini-timer-toggle" aria-label={focus.running?"Pause timer":focus.elapsedSeconds>0?"Resume timer":"Start timer"} title={focus.running?"Pause timer":focus.elapsedSeconds>0?"Resume timer":"Start timer"} aria-pressed={focus.running} disabled={sessionComplete||finishing} onClick={()=>{if(focus.running)onPause();else if(focus.elapsedSeconds>0)onResume();else onStart();}} onPointerDown={event=>event.stopPropagation()}>{focus.running?<Pause size={16}/>:<Play size={16}/>}</button>
   </div>}
   {miniTranslatorOpen&&<div className="mini-translator-widget" role="dialog" aria-label="Mini translator" style={{left:miniTranslatorPos.x,top:miniTranslatorPos.y,width:Math.min(miniTranslatorSize.width,window.innerWidth-16),height:miniTranslatorSize.height}}>
    <div className="mini-widget-head" onPointerDown={onMiniPointerDown("translator")} onPointerMove={onMiniPointerMove} onPointerUp={onMiniPointerUp} onPointerCancel={onMiniPointerUp}>
