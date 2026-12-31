@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.2 — 2026-12-31
+
+- Circular mini timer pop-up now has a pause/play button: pause a running session, resume a paused one, or start from ready, without bringing the main window forward. Works in the native always-on-top mini window and the in-app floating timer, in English and Arabic; a completed session still finishes from the main window.
+
 ## 1.7.1 — 2026-12-30
 
 - Focus Room auto-selects the next task (generated plan order first, then today's tasks by creation order; explicit choices, including "No task", are respected, and finishing a session advances to the next task). Task picker suggests today's tasks with a "See all tasks" grouped expansion.

@@ -53,6 +53,17 @@ export function deriveMiniTimerState(state, nowMs) {
   return { ...state, remaining, elapsed, complete: remaining <= 0 && target > 0 };
 }
 
+// What the circular mini timer's pause/play button should do for a given
+// snapshot: pause a running session, resume a paused one, start a fresh
+// one from READY, and nothing once complete (Finish lives in the main
+// window, so a completed session can never be silently restarted here).
+export function miniTimerToggleAction(state) {
+  if (!state || typeof state !== "object") return "none";
+  if (state.running) return "pause";
+  if (state.complete) return "none";
+  return (Number(state.elapsed) || 0) > 0 ? "resume" : "start";
+}
+
 // --- Mini size (resize) -------------------------------------------------
 // Timer stays square (circular face); translator resizes freely.
 // Sizes are logical px, shared by native windows and in-app floaters via

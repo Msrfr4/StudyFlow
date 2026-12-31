@@ -56,6 +56,7 @@ fn json_to_sql(value: &Value) -> Result<SqlValue, String> {
 // but label checks hold even if a capability is loosened later.
 pub(crate) fn main_window_only(label: &str) -> bool { label == "main" }
 fn mini_timer_read_allowed(label: &str) -> bool { matches!(label, "main" | "mini-timer") }
+fn mini_timer_toggle_allowed(label: &str) -> bool { label == "mini-timer" }
 fn close_mini_allowed(caller: &str, target: &str) -> bool {
     matches!(target, "mini-timer" | "mini-translator") && (caller == "main" || caller == target)
 }
@@ -497,6 +498,23 @@ fn get_mini_timer_state(window: tauri::WebviewWindow, state: State<'_, Mutex<Min
     Ok(state.lock().map(|shared| shared.timer.clone()).unwrap_or_default())
 }
 
+/// Pause/play pressed in the circular mini timer: forward the tap (with
+/// its instant, so elapsed time is settled as of the tap) to the main
+/// window, which owns the session state. The mini window gains no
+/// database or session access of its own.
+#[tauri::command]
+fn toggle_mini_timer_pause(app: AppHandle, window: tauri::WebviewWindow) -> Result<(), String> {
+    if !mini_timer_toggle_allowed(window.label()) {
+        return Err("Not available in this window.".into());
+    }
+    let at_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    app.emit_to(tauri::EventTarget::window("main"), "mini-timer-toggle-pause", at_ms)
+        .map_err(|e| e.to_string())
+}
+
 #[cfg(desktop)]
 fn build_mini_window(app: &AppHandle, label: &str) -> Result<(), String> {
     // Default size/position only: the mini window itself restores the
@@ -723,6 +741,7 @@ pub fn run() {
             get_mini_timer_state,
             toggle_mini_windows,
             close_mini_window,
+            toggle_mini_timer_pause,
             focus_notification::sync_focus_notification,
             focus_notification::take_pending_focus_notification_actions,
             media_notification::sync_media_notification,
@@ -1044,6 +1063,9 @@ mod tests {
         assert!(!close_mini_allowed("mini-timer", "mini-translator"));
         assert!(!close_mini_allowed("mini-translator", "main"));
         assert!(!close_mini_allowed("main", "main"));
+        assert!(mini_timer_toggle_allowed("mini-timer"));
+        assert!(!mini_timer_toggle_allowed("main"));
+        assert!(!mini_timer_toggle_allowed("mini-translator"));
     }
 
     fn settings_tables(rows: Value) -> serde_json::Map<String, Value> {
